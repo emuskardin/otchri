@@ -1,0 +1,463 @@
+"""Otchri MCP server: adapter and mapper loading, concrete queries, learning jobs, refinement, model queries."""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import inspect
+import json
+import logging
+import sys
+import time
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+import anyio
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from otchri.adapter.host import AdapterError
+from otchri.analysis import model as analysis
+from otchri.analysis import properties
+from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project
+from otchri.learning.jobs import Jobs
+from otchri.learning.refine import probe_params as probe_param_classes
+from otchri.learning.refine import volatility
+
+INSTRUCTIONS = """\
+Otchri learns a state machine (Mealy machine) of a stateful system by active automata learning (AALpy).
+You supply the abstraction: an adapter that turns abstract inputs into concrete requests, and later a mapper that
+turns concrete observations into abstract output symbols. Otchri runs the queries, stores every concrete trace,
+learns, and tells you where the abstraction breaks.
+
+Assumption: the system, as your abstraction shows it, is finite-state (its behaviour is a regular language).
+Behaviour that depends on an unbounded count or nesting (how many items or lines, balanced add/remove, depth,
+ever-new ids) is not, and learning keeps adding states. Abstract it to a few bounded classes (mapper), drive it with
+fresh or bounded values (adapter), or leave it out of the alphabet.
+
+Learn one feature at a time: cost grows quickly with the input alphabet (and less with the outputs), so pick a
+small alphabet per run (about 4-8 inputs) with start_learning(alphabet=[...]) rather than the whole system at once.
+
+Workflow: adapter (adapter_contract, load_adapter, validate_adapter) -> mapper (probe_volatility, mapper_contract,
+set_mapper) -> learn (start_learning, job_status; on needs_refinement read the report and refine the outputs with
+set_mapper or the inputs with split_input, then restart) -> analyze (get_hypothesis, shortest_path, model_query,
+check_property, compare_models, confirm with run_word). Read the `playbook` tool first (also served
+as the `otchri_learn` prompt). Every query resets the target first.
+"""
+
+MAPPER_CONTRACT = """\
+A mapper is one Python file defining `abstract(raw) -> str`, where `raw` is exactly what an adapter action returned.
+The string is the abstract output symbol the learner sees.
+
+Rules:
+- Start coarse and refine only on evidence: Otchri reports a conflict, with the concrete traces, when two
+  behaviors you merged need to be told apart. A coarse first mapper gives a small, readable model.
+- Deterministic and pure: same raw, same symbol. No I/O, no randomness, no state between calls.
+- Keep what reflects behavior: status codes, error codes, entity states, presence/absence of things.
+- Drop per-request noise: ids, tokens, timestamps, request ids, free-text messages whose wording varies.
+- Unbounded values (counters, list lengths, totals) become small classes ("empty" / "nonempty") or are dropped.
+  Learning assumes a finite-state (regular) system: an output that depends on an unbounded count makes the learner
+  see infinitely many states.
+- Short, readable symbols help you read the model later, e.g. "200 cart", "401 unauthenticated".
+- It runs in a separate process; it may import the standard library.
+- Terminal outputs: if some symbol means the system will answer nothing else afterwards (a closed connection, a
+  crashed process), list it in a module-level `TERMINAL = {"NO_CONN"}`. Once a query sees it, the rest of the query
+  is not run and its outputs are taken to be the same symbol, which saves most queries on network protocols. A
+  sample of such queries still runs to the end; a different output there stops learning with the evidence.
+
+Example:
+    def abstract(raw):
+        body = raw["body"]
+        if "error" in body:
+            return f"{raw['status']} {body['error']['code']}"
+        return f"{raw['status']} ok"
+"""
+
+log = logging.getLogger("otchri")
+
+RAW_LIMIT = 4000  # characters of one raw observation shown in a tool result
+
+
+def _clip(raw: Any, limit: int = RAW_LIMIT) -> Any:
+    text = json.dumps(raw)
+    if len(text) <= limit:
+        return raw
+    return {"__truncated__": True, "chars": len(text), "head": text[:limit]}
+
+
+def _summary(value: Any, limit: int = 3000) -> Any:
+    text = json.dumps(value, default=str)
+    return value if len(text) <= limit else text[:limit] + "…"
+
+
+def build_server(project: Project) -> MCPServer:
+    server = MCPServer(name="otchri", instructions=INSTRUCTIONS)
+    jobs = Jobs(project)
+
+    def guard(fn):
+        """Turn expected failures into tool errors, and log every call to the project's event log and the
+        server log. Works for plain and async tools."""
+        expected = (NoAdapter, NoMapper, BudgetExceeded, AdapterError, ValueError, FileNotFoundError)
+
+        def record(k, started, result=None, exc=None):
+            args = {a: v for a, v in k.items() if not isinstance(v, Context)}
+            took = round(time.time() - started, 3)
+            if exc is None:
+                project.store.log_event("tool", {"name": fn.__name__, "args": _summary(args, 1000), "ok": True,
+                                                 "result": _summary(result), "s": took})
+                log.info("tool %s ok (%.1fs)", fn.__name__, took)
+                return result
+            project.store.log_event("tool", {"name": fn.__name__, "args": _summary(args, 1000), "ok": False,
+                                             "error": f"{type(exc).__name__}: {exc}", "s": took})
+            log.info("tool %s failed: %s: %s", fn.__name__, type(exc).__name__, str(exc)[:200])
+            raise ToolError(f"{type(exc).__name__}: {exc}") from exc
+
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def wrapped_async(*a, **k):
+                started = time.time()
+                try:
+                    result = await fn(*a, **k)
+                except expected as exc:
+                    return record(k, started, exc=exc)
+                return record(k, started, result)
+
+            return wrapped_async
+
+        @functools.wraps(fn)
+        def wrapped(*a, **k):
+            started = time.time()
+            try:
+                result = fn(*a, **k)
+            except expected as exc:
+                return record(k, started, exc=exc)
+            return record(k, started, result)
+
+        return wrapped
+
+    idle = jobs.ensure_idle
+
+    @server.tool(description="How to write an adapter: the contract, rules, and an example.")
+    def adapter_contract() -> str:
+        import otchri.adapter as contract
+
+        rules = (
+            "\n\nRules:\n"
+            "- One file, exactly one Adapter subclass, at least one @action.\n"
+            "- reset() must restore the target's initial state AND clear per-run state kept on self.\n"
+            "- Each @action is one abstract input. Return the raw observation (JSON-serializable): status, body,\n"
+            "  relevant headers. Do NOT abstract or filter here; the mapper does that later, re-appliable to\n"
+            "  stored traces.\n"
+            "- Behave like a real client: keep the credentials/ids you were given and keep using them (e.g. still\n"
+            "  send the old token after logout); that is how state bugs become observable.\n"
+            "- Target settings (base URL, credentials) go in `config`, passed to load_adapter, read via self.config.\n"
+            "- When an input takes a value that may matter (a quantity, a role, a file content, a payload), declare\n"
+            "  its classes with @action(params=...) instead of hard-coding one value: Otchri draws a class per\n"
+            "  step, stores it, and reports a conflict when classes behave differently, which you resolve with\n"
+            "  split_input.\n"
+            "- Keep the system finite-state as the abstraction sees it (learning assumes a regular language). An\n"
+            "  input whose effect depends on how often it ran, or that must be balanced by another (add/remove,\n"
+            "  push/pop), makes behaviour counter-like or context-free, and the model never converges. Inputs that\n"
+            "  write content should write fresh content each time (or one of a bounded set of classes): writing the\n"
+            "  same content repeatedly makes 'equal or not' depend on a count.\n"
+        )
+        return (contract.__doc__ or "") + rules
+
+    @server.tool(description="Load (or replace) the adapter from a Python file. Its source is snapshotted into the "
+                             "project and versioned by content hash with `config`; it runs in a separate worker "
+                             "process. Returns the adapter id and the input alphabet.")
+    @guard
+    def load_adapter(path: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
+        return project.load_adapter(path, config)
+
+    @server.tool(description="Run every input once from the initial state and report what each returns or why it "
+                             "failed. Use after load_adapter, before learning.")
+    @guard
+    def validate_adapter() -> dict[str, Any]:
+        idle()
+        report = project.validate_adapter()
+        for entry in report["inputs"].values():
+            if "raw" in entry:
+                entry["raw"] = _clip(entry["raw"])
+        return report
+
+    @server.tool(description="Reset the target, apply the abstract inputs in order, and return the raw observation "
+                             "of each step. The concrete trace is stored for later (re-)abstraction.")
+    @guard
+    def run_word(inputs: list[str]) -> dict[str, Any]:
+        idle()
+        res = project.run_word(inputs)
+        for step in res["steps"]:
+            step["raw"] = _clip(step["raw"])
+        return res
+
+    @server.tool(description="Recent stored runs (newest first), optionally only for the current adapter.")
+    @guard
+    def list_runs(limit: int = 20, current_adapter_only: bool = True) -> list[dict[str, Any]]:
+        return project.store.list_runs(project.adapter_id if current_adapter_only else None, limit)
+
+    @server.tool(description="One stored run with its raw observations.")
+    @guard
+    def get_run(run_id: int) -> dict[str, Any]:
+        run = project.store.run(run_id)
+        if run is None:
+            raise ValueError(f"no run {run_id}")
+        for step in run["steps"]:
+            step["raw"] = _clip(step["raw"])
+        return run
+
+    @server.tool(description="Set budget limits (max_queries, max_steps, max_wall_s); null removes a limit.")
+    @guard
+    def set_budget(max_queries: int | None = None, max_steps: int | None = None,
+                   max_wall_s: float | None = None) -> dict[str, Any]:
+        return project.set_budget(max_queries=max_queries, max_steps=max_steps, max_wall_s=max_wall_s)
+
+    @server.tool(description="Queries, steps and wall time used so far, with limits and what remains.")
+    def budget_status() -> dict[str, Any]:
+        return project.budget_status()
+
+    @server.tool(description="How to write a mapper (concrete observation -> abstract output symbol).")
+    def mapper_contract() -> str:
+        return MAPPER_CONTRACT
+
+    @server.tool(description="Run the same input word several times and report, per step, which raw fields change "
+                             "between identical runs (ids, tokens, timestamps, reworded messages). Those must not "
+                             "reach the output symbols. With a mapper set, also says whether its symbols are stable.")
+    @guard
+    def probe_volatility(inputs: list[str], repeats: int = 3) -> dict[str, Any]:
+        idle()
+        return volatility(project, inputs, repeats)
+
+    @server.tool(description="Input refinement, step 1: run an input under each of its parameter classes (after "
+                             "each prefix, followed by each suffix) and group the classes that behave alike. The "
+                             "groups are a proposal for split_input. Inputs are abstract or concrete words.")
+    @guard
+    def probe_params(input: str, prefixes: list[list[str]] | None = None,  # noqa: A002
+                     suffixes: list[list[str]] | None = None) -> dict[str, Any]:
+        idle()
+        return probe_param_classes(project, input, prefixes, suffixes)
+
+    @server.tool(description="Input refinement, step 2: split an abstract input into one input per group of "
+                             "parameter classes, e.g. split_input('add_item', {'valid': {'qty': ['one', 'many']}, "
+                             "'invalid': {'qty': ['zero', 'negative']}}) gives add_item[valid] and "
+                             "add_item[invalid]; split_input('add_item[invalid]', ...) refines one group further. A "
+                             "group is {param: [classes]} or a list of {param: class}. Without groups: one input per "
+                             "class. Stored traces and scenarios are re-abstracted without new queries; returns the "
+                             "new inputs and the view (conflicts left).")
+    @guard
+    def split_input(input: str, groups: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: A002
+        idle()
+        return project.set_partition(project.input_abstraction().split(input, groups), reason=f"split {input}")
+
+    @server.tool(description="Merge abstract inputs of one action into one, e.g. merge_input(['add_item[one]', "
+                             "'add_item[many]'], 'positive'); merging all of them (or naming just the action) makes "
+                             "it one coarse input again. Use on merge_candidates from job_status.")
+    @guard
+    def merge_input(inputs: list[str], name: str | None = None) -> dict[str, Any]:
+        idle()
+        return project.set_partition(project.input_abstraction().merge(inputs, name), reason=f"merge {inputs}")
+
+    @server.tool(description="Install a mapper file (abstract(raw) -> str). Every stored trace is re-abstracted "
+                             "immediately, without querying the system: returns distinct outputs, symbols per input "
+                             "and conflicts under the new mapper.")
+    @guard
+    def set_mapper(path: str) -> dict[str, Any]:
+        return project.set_mapper(path)
+
+    @server.tool(description="Stored traces as seen through the current mapper: distinct outputs, symbols per "
+                             "input, conflicts.")
+    @guard
+    def observations() -> dict[str, Any]:
+        return project.view().summary(terminal=project.terminal_outputs())
+
+    @server.tool(description="Propose test scenarios for the equivalence oracle: input words that look risky to you "
+                             "(e.g. 'pay, cancel, checkout again', 'logout then reuse the session'), each with a "
+                             "rationale. Learning jobs check them against every hypothesis and run random-W walks "
+                             "that start where each scenario ends.")
+    @guard
+    def propose_scenarios(scenarios: list[dict[str, Any]]) -> dict[str, Any]:
+        """Each scenario: {"inputs": [...], "rationale": "..."}."""
+        current = project.add_scenarios(scenarios)
+        return {"scenarios": len(current), "all": current}
+
+    @server.tool(description="Start a background learning job: algorithm 'kv' (default) or 'lsharp'; oracle "
+                             "'random_w' (AALpy's random-W method), 'scenarios' (your proposed scenarios only) or "
+                             "'combined' (scenarios, walks seeded by them, then random_w); 'auto' = combined when "
+                             "you proposed scenarios, else random_w. `alphabet` selects the inputs of one feature: "
+                             "learn features one at a time (about 4-8 inputs each), since cost grows quickly with the "
+                             "input alphabet. Stops early with a refinement report when the abstraction breaks: a "
+                             "conflict, more than max_outputs symbols, or a hypothesis over max_states. `workers` > 1 "
+                             "runs equivalence tests on that many copies of the adapter at once (self.worker tells "
+                             "each copy its index; give each its own directory, account or server). Otchri first "
+                             "checks that the copies answer the same together as alone, and learns on one worker "
+                             "if they do not.")
+    @guard
+    def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
+                       walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
+                       seed: int = 1, workers: int = 1) -> dict[str, Any]:
+        job = jobs.start(algorithm=algorithm, oracle=oracle, alphabet=alphabet, walks_per_state=walks_per_state,
+                         walk_len=walk_len, max_states=max_states, max_outputs=max_outputs, seed=seed,
+                         workers=workers)
+        return job.status_dict()
+
+    @server.tool(description="Status of a learning job (default: the latest): round, hypothesis size, queries, last "
+                             "counterexample, `progress` (phase, equivalence tests done of planned, states per "
+                             "round, rate, a one-line summary, and a warning when the model keeps growing), and the "
+                             "refinement report when it needs refinement. wait_s (max 120) blocks until the job "
+                             "leaves 'running' or the time is up, sending the summary as progress notifications.")
+    @guard
+    async def job_status(job_id: str | None = None, wait_s: float = 0,
+                         ctx: Context | None = None) -> dict[str, Any]:
+        job = jobs.get(job_id)
+        deadline = time.time() + min(max(wait_s, 0), 120)
+        last = None
+        while job.status == "running" and time.time() < deadline:
+            summary = job.progress()["summary"]
+            if ctx is not None and summary != last:
+                await ctx.report_progress(job.round, None, summary)
+                last = summary
+            await anyio.sleep(0.5)
+        return job.status_dict()
+
+    @server.tool(description="Ask a running learning job to stop at its next query.")
+    @guard
+    def stop_job(job_id: str | None = None) -> dict[str, Any]:
+        job = jobs.get(job_id)
+        job.stop_event.set()
+        job.thread.join(timeout=30)
+        return job.status_dict()
+
+    @server.tool(description="The learned model of a job (or its latest hypothesis while running). format: 'text' "
+                             "(compact listing per state), 'json', or 'dot'.")
+    @guard
+    def get_hypothesis(job_id: str | None = None, format: str = "text") -> Any:  # noqa: A002
+        model = _model(job_id)
+        if format == "json":
+            return model
+        if format == "dot":
+            return analysis.to_dot(model)
+        if format == "text":
+            return analysis.to_text(model, jobs.get(job_id).labels)
+        raise ValueError("format must be text, json or dot")
+
+    @server.tool(description="Shortest input word (from the initial state, or `start`) whose last output contains "
+                             "`output` (or matches it as a regex with regex=true), according to the learned model.")
+    @guard
+    def shortest_path(output: str, regex: bool = False, start: str | None = None,
+                      job_id: str | None = None) -> dict[str, Any]:
+        found = analysis.shortest_path(_model(job_id), output, regex=regex, start=start)
+        return found if found is not None else {"word": None, "reason": f"no reachable output matches {output!r}"}
+
+    @server.tool(description="Predicted outputs and states of the learned model for an input word (no system "
+                             "query). Compare with run_word to check a prediction on the real system.")
+    @guard
+    def model_query(inputs: list[str], start: str | None = None, job_id: str | None = None) -> dict[str, Any]:
+        return analysis.run(_model(job_id), inputs, start)
+
+    @server.tool(description="Check a safety property on the learned model; a violation comes with the shortest "
+                             "witness word. Patterns are regexes searched in each transition written 'input / "
+                             "output'. kind 'never': target never happens. 'requires': every target is preceded by "
+                             "`requires` since the last `reset`. 'absent_after': after `trigger`, target does not "
+                             "happen until `release`.")
+    @guard
+    def check_property(kind: str, target: str, requires: str | None = None, reset: str | None = None,
+                       trigger: str | None = None, release: str | None = None,
+                       job_id: str | None = None) -> dict[str, Any]:
+        return properties.check(_model(job_id), kind, target, requires=requires, reset=reset, trigger=trigger,
+                                release=release)
+
+    @server.tool(description="Give states of the learned model short meaningful names (e.g. {'s3': 'paid, cart "
+                             "empty'}); they appear in get_hypothesis text and in replays.")
+    @guard
+    def label_states(labels: dict[str, str], job_id: str | None = None) -> dict[str, str]:
+        job = jobs.get(job_id)
+        known = {s["id"] for s in (job.latest_model or {}).get("states", [])}
+        unknown = sorted(set(labels) - known)
+        if unknown:
+            raise ValueError(f"unknown states {unknown}")
+        job.labels.update(labels)
+        project.store.log_event("labels", {"job": job.id, "labels": job.labels})
+        return job.labels
+
+    @server.tool(description="All learning jobs of this session: id, status, adapter, mapper, alphabet, states. "
+                             "Use the ids with compare_models.")
+    @guard
+    def list_jobs() -> list[dict[str, Any]]:
+        out = []
+        for j in jobs.jobs.values():
+            m = j.latest_model
+            out.append({"job_id": j.id, "status": j.status, "adapter_id": j.params["adapter_id"],
+                        "mapper_id": j.params["mapper_id"], "alphabet": j.params["alphabet"],
+                        "states": len(m["states"]) if m else None})
+        return out
+
+    @server.tool(description="Differential learning: compare the models of two jobs, e.g. two implementations or "
+                             "two interfaces of the same system learned with the same alphabet and mapper "
+                             "(load_adapter the second one, then start_learning again). Returns the shortest input "
+                             "word for each kind of difference (last input, output in a, output in b). Replay a "
+                             "word on both implementations with run_word before reporting it.")
+    @guard
+    def compare_models(job_a: str, job_b: str, limit: int = 10) -> dict[str, Any]:
+        ja, jb = jobs.get(job_a), jobs.get(job_b)
+        res = analysis.differences(_model(job_a), _model(job_b), limit=limit)
+        res["a"] = {"job_id": ja.id, "adapter_id": ja.params["adapter_id"]}
+        res["b"] = {"job_id": jb.id, "adapter_id": jb.params["adapter_id"]}
+        return res
+
+    @server.tool(description="Shortest input words that tell two states of one model apart (different outputs), "
+                             "e.g. to understand why the learner separated them.")
+    @guard
+    def distinguishing_sequence(state_a: str, state_b: str, job_id: str | None = None,
+                                limit: int = 3) -> dict[str, Any]:
+        model = _model(job_id)
+        res = analysis.differences(model, model, start_a=state_a, start_b=state_b, limit=limit)
+        return {"equivalent": res["equivalent"], "differences": res["differences"]}
+
+    def _model(job_id: str | None) -> dict[str, Any]:
+        model = jobs.get(job_id).latest_model
+        if model is None:
+            raise ValueError("the job has no hypothesis yet")
+        return model
+
+    @server.tool(description="The Otchri playbook: the recommended workflow from interface to findings. Read first.")
+    def playbook() -> str:
+        return resources.files("otchri.server").joinpath("playbook.md").read_text()
+
+    @server.prompt(name="otchri_learn", description="Playbook: learn a target's state machine and find suspicious "
+                                                     "behavior.")
+    def otchri_learn(target: str = "") -> str:
+        text = resources.files("otchri.server").joinpath("playbook.md").read_text()
+        return text + (f"\n\nTarget: {target}\n" if target else "")
+
+    return server
+
+
+def setup_logging(path: Path) -> None:
+    """Progress lines (tool calls, learning rounds) on stderr, which MCP clients show as server logs, and in the
+    project's log file. stdout carries the MCP protocol and is never written to."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s otchri %(message)s", "%H:%M:%S")
+    for handler in (logging.StreamHandler(sys.stderr), logging.FileHandler(path)):
+        handler.setFormatter(fmt)
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="otchri", description="Otchri MCP server")
+    parser.add_argument("--project", required=True, type=Path, help="project directory (created if missing)")
+    parser.add_argument("--step-timeout", type=float, default=30.0)
+    parser.add_argument("--reset-timeout", type=float, default=60.0)
+    args = parser.parse_args(argv)
+    project = Project(args.project, step_timeout=args.step_timeout, reset_timeout=args.reset_timeout)
+    setup_logging(project.root / "logs" / "otchri.log")
+    try:
+        build_server(project).run()
+    finally:
+        project.close()
+
+
+if __name__ == "__main__":
+    main()

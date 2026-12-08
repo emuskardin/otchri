@@ -1,0 +1,60 @@
+# Byte-compiled / optimized files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+build/
+dist/
+wheels/
+sdist/
+*.egg-info/
+*.egg
+.eggs/
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Unit test and coverage reports
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+
+# Type checkers and linters
+.mypy_cache/
+.pyright/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment files
+.env
+.env.*
+
+# IDEs and OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Otchri projects: trace stores, logs, and everything a demo recording produces (agent files, transcript)
+otchri-project/
+demo/*/project/
+
+# Demo recording leftovers: machine-specific config, logs, generated keys
+demo/*/mcp.json
+demo/*/stderr.txt
+demo/ssh/servers.log
+demo/ssh/keys/

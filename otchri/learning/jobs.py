@@ -1,0 +1,575 @@
+"""Active learning over a project: AALpy KV (default) or L#, with RandomWMethod equivalence queries.
+
+Every query the learner makes goes through the project's adapter and mapper and is stored as a concrete trace. The
+observation tree is seeded from all stored traces under the current mapper, so after a refinement nothing already
+observed is queried again. Learning stops early, with a refinement report, when the abstraction breaks:
+a conflict, too many distinct outputs, or a hypothesis over the state budget.
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import random
+import threading
+import time
+import uuid
+import warnings
+from collections import Counter, deque
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor, wait
+from typing import Any
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", SyntaxWarning)
+    from aalpy.base import SUL, Oracle
+    from aalpy.learning_algs import run_KV, run_Lsharp
+
+from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
+from otchri.analysis.model import equivalent_inputs
+from otchri.core.inputs import InputAbstraction
+from otchri.core.obstree import Conflict
+from otchri.core.project import BudgetExceeded, Project, Run, View
+from otchri.learning import oracles, parallel
+from otchri.learning.refine import conflict_report, terminal_report, variety_report
+
+ALGORITHMS = {"kv": run_KV, "lsharp": run_Lsharp}
+GROWTH_WINDOW = 8  # rounds over which steady growth of the hypothesis is reported
+FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one feature at a time
+TERMINAL_CHECK_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
+log = logging.getLogger("otchri")
+
+
+def _still_growing(states: list[int]) -> int:
+    """States added over the last GROWTH_WINDOW rounds when the hypothesis grew in most of them, else 0."""
+    if len(states) <= GROWTH_WINDOW:
+        return 0
+    window = states[-GROWTH_WINDOW - 1:]
+    grew = sum(b > a for a, b in zip(window, window[1:], strict=False))
+    return window[-1] - window[0] if grew >= GROWTH_WINDOW - 2 else 0
+
+
+def _duration(seconds: float) -> str:
+    m, s = divmod(int(seconds), 60)
+    return f"{m}m{s:02d}s" if m else f"{s}s"
+
+
+def _cause(event: dict[str, Any]) -> str:
+    report = event.get("report")
+    return f" ({report.get('kind')}: {report.get('cause', '')})" if isinstance(report, dict) else ""
+
+
+class Stop(Exception):  # noqa: N818 - control flow, not an error
+    """Raised inside the learner to end a job early; ``kind`` and ``detail`` say why."""
+
+    def __init__(self, kind: str, detail: dict[str, Any] | None = None, conflict: Conflict | None = None):
+        super().__init__(kind)
+        self.kind, self.detail, self.conflict = kind, detail or {}, conflict
+
+
+def model_to_dict(mealy) -> dict[str, Any]:
+    """A Mealy machine as plain data. States are s0..sN in BFS order; each has its shortest access sequence."""
+    alphabet = sorted(mealy.get_input_alphabet())
+    order, access, queue = [mealy.initial_state], {mealy.initial_state: []}, deque([mealy.initial_state])
+    while queue:
+        s = queue.popleft()
+        for a in alphabet:
+            t = s.transitions[a]
+            if t not in access:
+                access[t] = access[s] + [a]
+                order.append(t)
+                queue.append(t)
+    name = {s: f"s{i}" for i, s in enumerate(order)}
+    return {
+        "initial": "s0",
+        "inputs": alphabet,
+        "states": [{"id": name[s], "access": access[s]} for s in order],
+        "transitions": [{"src": name[s], "input": a, "output": s.output_fun[a], "dst": name[s.transitions[a]]}
+                        for s in order for a in alphabet],
+    }
+
+
+class ProjectSUL(SUL):
+    """The system as AALpy sees it: abstract inputs are concretized (parameter classes drawn with ``rng``), stored
+    traces answer queries first, and every new query is recorded (Project's Run) and checked against the
+    observation tree.
+
+    Past a terminal output (the mapper's TERMINAL) a query stops; the rest of its outputs repeat the terminal
+    one. One in TERMINAL_CHECK_EVERY such queries runs to the end anyway, to catch a wrong declaration.
+
+    ``first_cex`` runs equivalence tests on ``hosts``, one adapter worker each, ``len(hosts)`` at a time."""
+
+    def __init__(self, project: Project, view: View, stop: threading.Event, max_outputs: int,
+                 rng: random.Random, counts: dict[str, int], terminal: frozenset[str] = frozenset()):
+        super().__init__()
+        self.project, self.tree, self.abstraction = project, view.tree, view.abstraction
+        self.mapper_id = view.mapper_id
+        self.stop, self.max_outputs, self.rng, self.counts = stop, max_outputs, rng, counts
+        self.terminal = terminal
+        self.outputs = set(self.tree.outputs())  # kept current here instead of re-walking the tree per query
+        self.purpose = "membership"
+        self.hosts: list[AdapterHost | None] = [None]  # None: the project's own adapter host
+        self.pool: ThreadPoolExecutor | None = None
+        self.parallel_runs: list[int] = []  # runs made next to other workers
+        self._lock = threading.Lock()  # tree, outputs, counts: shared by the parallel workers
+        self._cut = 0  # queries stopped at a terminal output
+
+    # AALpy's SUL interface: queries are answered whole (query), never step by step
+    def pre(self) -> None:
+        raise NotImplementedError("ProjectSUL answers whole queries")
+
+    def step(self, letter: str) -> str:
+        raise NotImplementedError("ProjectSUL answers whole queries")
+
+    def post(self) -> None:
+        raise NotImplementedError("ProjectSUL answers whole queries")
+
+    def query(self, word: tuple) -> list:
+        cached = self.lookup(word)
+        if cached is not None:  # observed before (possibly under an earlier mapper), or past a terminal output
+            return cached
+        self.num_queries += 1
+        self.num_steps += len(word)
+        return self.execute(tuple(word))
+
+    def lookup(self, word) -> list[str] | None:
+        with self._lock:
+            cached = self.tree.lookup(list(word), self.terminal)
+            if cached is not None:
+                self.counts["reused"] += 1
+        return cached
+
+    def execute(self, word: tuple, host: AdapterHost | None = None, expected: list[str] | None = None,
+                steps: list | None = None, parallel: bool = False) -> list[str]:
+        """Run ``word`` from reset and record it. Returns its outputs; when ``expected`` is given, only up to the
+        first output that differs from it."""
+        if self.stop.is_set():
+            raise Stop("stopped", {"reason": "stop_job was called"})
+        self.project._check_budget(0)
+        steps = steps or [self.abstraction.parse(a, self.rng) for a in word]
+        run, symbols, dead, cut = Run(self.project, self.purpose, host), [], None, False
+        try:
+            run.reset()
+            for i, (action, combo) in enumerate(steps):
+                symbol = self.project.map_raws([run.step(action, combo)])[0]
+                symbols.append(symbol)
+                if dead is not None and symbol != dead:
+                    break  # a terminal output was not terminal: recorded below, then reported
+                if expected is not None and symbol != expected[i]:
+                    break
+                if dead is None and symbol in self.terminal and i + 1 < len(word):
+                    dead = symbol
+                    with self._lock:
+                        self._cut += 1
+                        cut = (self._cut - 1) % TERMINAL_CHECK_EVERY != 0  # the first, and one in N, run on
+                    if cut:
+                        break
+        except (AdapterError, AdapterTimeout) as exc:
+            run.finish(exc)
+            raise
+        run_id = run.finish()
+        self._record(word[:len(symbols)], symbols, run_id, parallel)
+        if dead is not None and symbols[-1] != dead:
+            raise Stop("terminal_violation", {"inputs": list(word[:len(symbols)]), "outputs": symbols,
+                                              "terminal": dead, "run_id": run_id})
+        if cut:
+            with self._lock:
+                self.counts["skipped_steps"] += len(word) - len(symbols)
+            symbols += [dead] * (len(word) - len(symbols))
+        return symbols
+
+    def _record(self, inputs: tuple, symbols: list[str], run_id: int, parallel: bool) -> None:
+        with self._lock:
+            self.counts["queries"] += 1
+            self.counts["steps"] += len(symbols)
+            if parallel:
+                self.parallel_runs.append(run_id)
+            self.project._symbols[(self.mapper_id, run_id)] = tuple(symbols)
+            conflicts = self.tree.insert(list(inputs), symbols, run_id)
+            if conflicts:
+                raise Stop("conflict", conflict=conflicts[0])
+            self.outputs.update(symbols)
+            if len(self.outputs) > self.max_outputs:
+                raise Stop("output_variety", {"max_outputs": self.max_outputs})
+
+    # -- equivalence tests ---------------------------------------------------------------------------------------
+    def first_cex(self, tests: Iterable[tuple], hypothesis) -> tuple[tuple, tuple] | None:
+        """Run test words, in order, ``len(hosts)`` at a time. Returns the first test (in order) on which the
+        system and ``hypothesis`` disagree, with its shortest disagreeing prefix."""
+        batch: list[tuple] = []
+        for word in tests:
+            batch.append(tuple(word))
+            if len(batch) == len(self.hosts):
+                found = self._check_batch(batch, hypothesis)
+                if found:
+                    return found
+                batch = []
+        return self._check_batch(batch, hypothesis) if batch else None
+
+    def _check_batch(self, batch: list[tuple], hypothesis) -> tuple[tuple, tuple] | None:
+        expected = []
+        for word in batch:
+            hypothesis.reset_to_initial()
+            expected.append([hypothesis.step(a) for a in word])
+        results: list[list[str] | None] = [self.lookup(w) for w in batch]
+        todo = [i for i, r in enumerate(results) if r is None]
+        if len(todo) > 1 and len(self.hosts) > 1:
+            free: queue.SimpleQueue = queue.SimpleQueue()
+            for h in self.hosts:
+                free.put(h)
+            # parameter classes are drawn here, in order, so a parallel run draws what a sequential one would
+            steps = {i: [self.abstraction.parse(a, self.rng) for a in batch[i]] for i in todo}
+
+            def run(i: int) -> list[str]:
+                host = free.get()
+                try:
+                    return self.execute(batch[i], host, expected[i], steps[i], parallel=True)
+                finally:
+                    free.put(host)
+
+            futures = {i: self.pool.submit(run, i) for i in todo}
+            wait(list(futures.values()))
+            for i in todo:  # the first failure in test order, after every worker has finished
+                results[i] = futures[i].result()
+        for i, word in enumerate(batch):
+            if results[i] is None:  # one test to run: on worker 0, and only up to a counterexample
+                results[i] = self.execute(word, expected=expected[i])
+            for j, (o, e) in enumerate(zip(results[i], expected[i], strict=False)):
+                if o != e:
+                    return word, word[:j + 1]
+        return None
+
+
+class RecordingOracle(Oracle):
+    """Wraps an equivalence oracle: marks its queries as equivalence queries and records each counterexample.
+    Hypotheses are recorded by the learner's on_hypothesis callback (Job._on_hypothesis)."""
+
+    def __init__(self, inner: Oracle, sul: ProjectSUL, emit: Callable[[dict[str, Any]], None],
+                 round_of: Callable[[], int]):
+        self.inner, self.project_sul, self.emit, self.round_of = inner, sul, emit, round_of
+        super().__init__(inner.alphabet, inner.sul)
+
+    @property
+    def sul(self):
+        return self.inner.sul
+
+    @sul.setter
+    def sul(self, value):  # the learner swaps in its cache wrapper; the inner oracle must query through it
+        self.inner.sul = value
+
+    def find_cex(self, hypothesis):
+        self.project_sul.purpose = "equivalence"
+        try:
+            cex = self.inner.find_cex(hypothesis)
+        finally:
+            self.project_sul.purpose = "membership"
+        if cex is not None:
+            self.emit({"type": "counterexample", "round": self.round_of(), "cex": list(cex),
+                       "oracle": getattr(self.inner, "source", type(self.inner).__name__)})
+        return cex
+
+
+class Job:
+    def __init__(self, project: Project, params: dict[str, Any]):
+        self.id = "job_" + uuid.uuid4().hex[:8]
+        self.project, self.params = project, params
+        self.status = "running"
+        self.events: list[dict[str, Any]] = []
+        self.model: dict[str, Any] | None = None
+        self.report: dict[str, Any] | None = None
+        self.error: str | None = None
+        self.stats: dict[str, Any] = {}
+        self.labels: dict[str, str] = {}
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True, name=self.id)
+        # real queries and steps; queries answered by the store (or past a terminal output); steps not run after one
+        self.counts = {"queries": 0, "steps": 0, "reused": 0, "skipped_steps": 0}
+        self.abstraction: InputAbstraction | None = None
+        self.round = 0
+        self._latest: dict[str, Any] | None = None  # the latest hypothesis (earlier ones are in the event log)
+        self.started_at = time.time()
+        self.phase = "starting"
+        self._eq_base = 0  # tests answered when the current equivalence check began
+        self._eq_planned = 0
+        self._sul: ProjectSUL | None = None
+        self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
+        self.independence: dict[str, Any] | None = None
+
+    # -- event stream --------------------------------------------------------------------------------------------
+    def _emit(self, event: dict[str, Any]) -> None:
+        event = {"job": self.id, **event, "t": time.time(), **self.counts}
+        self.project.store.log_event("learning", event)
+        kind = event["type"]
+        if kind == "hypothesis":
+            self.phase = "equivalence"
+            self._eq_base = self.counts["queries"] + self.counts["reused"]
+            self._eq_planned = self._planned_tests(event["states"])
+        elif kind == "counterexample":
+            self.phase = "membership"
+        if "model" in event:
+            self._latest = event["model"]
+            event = {k: v for k, v in event.items() if k != "model"}  # in memory, only the latest model is kept
+        self.events.append(event)
+        log.info("%s %s", self.id, self.progress()["summary"] if kind in ("hypothesis", "counterexample")
+                 else f"{kind} {event.get('states', '')}{_cause(event)}")
+
+    @property
+    def latest_model(self) -> dict[str, Any] | None:
+        return self.model if self.model is not None else self._latest
+
+    def _planned_tests(self, states: int) -> int:
+        """About how many tests the equivalence oracle runs on a hypothesis of ``states`` states."""
+        n = self.params["walks_per_state"] * states
+        if self.params["oracle"] != "random_w":
+            n += (1 + oracles.WALKS_PER_SCENARIO) * len(self.params["scenarios"])
+        return n
+
+    def progress(self) -> dict[str, Any]:
+        """Where the job is and how it is going, for the agent (and the server log)."""
+        hyps = [e["states"] for e in self.events if e["type"] == "hypothesis"]
+        elapsed = time.time() - self.started_at
+        real = self.counts["queries"]
+        out: dict[str, Any] = {"phase": self.phase, "round": self.round, "elapsed_s": round(elapsed),
+                               "queries_per_s": round(real / elapsed, 1) if elapsed else 0.0,
+                               "states_per_round": hyps[-12:]}
+        if self.status != "running":
+            out["phase"] = self.status
+            summary = f"{self.status}: {hyps[-1] if hyps else 0} states after {self.round} rounds"
+        elif self.phase == "equivalence":
+            done = self.counts["queries"] + self.counts["reused"] - self._eq_base
+            out["equivalence_tests"] = {"done": done, "planned": self._eq_planned}
+            summary = (f"round {self.round}: checking the {hyps[-1]}-state hypothesis, test {done} of "
+                       f"~{self._eq_planned}")
+        elif self.phase == "membership":
+            summary = f"round {self.round + 1}: refining the hypothesis after a counterexample"
+        else:
+            summary = "building the first hypothesis"
+        summary += f"; {real} queries ({out['queries_per_s']}/s), {_duration(elapsed)}"
+        if self.workers > 1:
+            out["workers"] = self.workers
+            summary += f", {self.workers} workers"
+        growing = _still_growing(hyps)
+        if growing:
+            out["warning"] = (
+                f"The hypothesis grew by {growing} states over the last {GROWTH_WINDOW} rounds and has not "
+                "levelled off. Learning assumes the system, as your abstraction shows it, is finite-state "
+                "(regular). Behaviour that depends on an unbounded count or nesting (items, lines, balanced "
+                "add/remove, depth) has no finite model and keeps adding states: abstract it away (bounded "
+                "classes in the mapper, fresh or bounded values in the adapter) or leave the input out. If the "
+                "system is simply large, let it run or raise max_states.")
+            summary += f"; still growing (+{growing} states in {GROWTH_WINDOW} rounds)"
+        out["summary"] = summary
+        return out
+
+    def status_dict(self) -> dict[str, Any]:
+        hyps = [e for e in self.events if e["type"] == "hypothesis"]
+        cexs = [e for e in self.events if e["type"] == "counterexample"]
+        out = {"job_id": self.id, "status": self.status, "params": self.params,
+               "round": self.round,
+               "hypothesis_states": hyps[-1]["states"] if hyps else None,
+               "system_queries": self.counts["queries"], "system_steps": self.counts["steps"],
+               "reused_from_store": self.counts["reused"],
+               "steps_skipped_after_terminal": self.counts["skipped_steps"],
+               "last_counterexample": cexs[-1]["cex"] if cexs else None,
+               "counterexamples_by_oracle": dict(Counter(e["oracle"] for e in cexs)),
+               "progress": self.progress()}
+        if self.stats:
+            out["stats"] = self.stats
+        if self.params.get("workers", 1) > 1:
+            out["parallel"] = {"workers": self.workers, "requested": self.params.get("workers", 1),
+                               "independence": self.independence}
+        if len(self.params["alphabet"]) > FEATURE_SIZE:
+            out["note"] = (f"{len(self.params['alphabet'])} inputs in one job. Learning cost grows quickly with the "
+                           "input alphabet; unless this question needs them all together, learn one feature at a "
+                           f"time (about 4-{FEATURE_SIZE} inputs, start_learning(alphabet=[...])) and combine "
+                           "features only where they interact.")
+        if self.report:
+            out["refinement_report"] = self.report
+        if self.status == "done" and self.model and self.abstraction:
+            mergeable = []
+            for group in equivalent_inputs(self.model):
+                by_action: dict[str, list[str]] = {}
+                for sym in group:
+                    by_action.setdefault(self.abstraction.resolve(sym)[0], []).append(sym)
+                mergeable += [syms for syms in by_action.values() if len(syms) > 1]
+            if mergeable:
+                out["merge_candidates"] = {"groups": mergeable, "note": "inputs of one action that act identically "
+                                           "in every state: merge_input them for a smaller model"}
+        if self.error:
+            out["error"] = self.error
+        return out
+
+    def _on_hypothesis(self, hypothesis, learner_round: int) -> None:
+        """AALpy calls this before each equivalence query; the hypothesis is serialised here, while it is valid."""
+        self.round += 1
+        model = model_to_dict(hypothesis)
+        self._emit({"type": "hypothesis", "round": self.round, "learner_round": learner_round,
+                    "states": len(model["states"]), "model": model})
+        if len(model["states"]) > self.params["max_states"]:
+            raise Stop("state_budget", {"max_states": self.params["max_states"], "states": len(model["states"]),
+                                        "model": model})
+
+    # -- parallel workers -------------------------------------------------------------------------------------------
+    def _start_workers(self, view: View, sul: ProjectSUL) -> None:
+        """Start the extra adapter workers, and use them only if they are independent (see parallel.py)."""
+        p, n = self.project, self.params.get("workers", 1)
+        known = p.store.get_meta("independence", {}).get(p.adapter_id)
+        try:
+            hosts = p.worker_hosts(n)
+        except (AdapterError, AdapterTimeout) as exc:
+            self.independence = {"ok": False, "workers": n, "errors": [f"starting the workers: {exc}"],
+                                 "next": "Give each worker its own resources (self.worker), or use workers=1."}
+            self._emit({"type": "independence", **self.independence})
+            return
+        sul.hosts = hosts
+        if known and known["ok"] and known["workers"] >= n:
+            self.independence = {**known, "checked": "earlier, for this adapter version"}
+        else:
+            self._emit({"type": "independence_check", "workers": n})
+            self.independence = parallel.check(p, view, hosts, self.params["alphabet"], self.params["walk_len"],
+                                               self.params["seed"])
+            self._remember_independence(self.independence)
+        self._emit({"type": "independence", **self.independence})
+        if not self.independence["ok"]:
+            self._stop_workers(sul)
+            return
+        self.workers = n
+        sul.pool = ThreadPoolExecutor(max_workers=n, thread_name_prefix=self.id)
+
+    def _stop_workers(self, sul: ProjectSUL) -> None:
+        if sul.pool is not None:
+            sul.pool.shutdown(wait=True)
+            sul.pool = None
+        for host in sul.hosts[1:]:
+            if host is not None:
+                host.close()
+        sul.hosts = sul.hosts[:1]
+
+    def _remember_independence(self, result: dict[str, Any]) -> None:
+        record = {k: result[k] for k in ("ok", "workers") if k in result}
+        known = self.project.store.get_meta("independence", {})
+        self.project.store.set_meta("independence", known | {self.project.adapter_id: {**record, "t": time.time()}})
+
+    # -- the run ---------------------------------------------------------------------------------------------------
+    def _run(self) -> None:
+        p, params = self.project, self.params
+        started = time.perf_counter()
+        try:
+            with p._lock:
+                view = p.view()
+                self.abstraction = view.abstraction
+                if view.conflicts:
+                    raise Stop("conflict", conflict=view.conflicts[0])
+                terminal = p.terminal_outputs()
+                violations = view.tree.terminal_violations(terminal)
+                if violations:
+                    raise Stop("terminal_violation", violations[0])
+                random.seed(params["seed"])
+                alphabet = params["alphabet"]
+                sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
+                                             random.Random(params["seed"]), self.counts, terminal)
+                if params.get("workers", 1) > 1:
+                    self._start_workers(view, sul)
+                inner = oracles.build(params["oracle"], alphabet, sul, scenarios=params["scenarios"],
+                                      walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
+                                      seed=params["seed"])
+                oracle = RecordingOracle(inner, sul, self._emit, lambda: self.round)
+                self._emit({"type": "started", "params": params, "seeded_traces": len(view.runs)})
+                # Otchri's observation tree is the cache and the nondeterminism check: unlike AALpy's CacheSUL
+                # it keeps the run ids a refinement report needs, and it persists across jobs and mappers.
+                # Always Mealy, never DFA/Moore, even for accept/reject outputs: far fewer states, and the number
+                # of states drives the cost of learning.
+                mealy, info = ALGORITHMS[params["algorithm"]](alphabet, sul, oracle, automaton_type="mealy",
+                                                               cache_and_non_det_check=False, return_data=True,
+                                                               print_level=0, on_hypothesis=self._on_hypothesis)
+            self.model = model_to_dict(mealy)
+            self.stats = {k: v for k, v in info.items() if isinstance(v, int | float | str)}
+            self.status = "done"
+            self._emit({"type": "final", "states": len(self.model["states"]), "model": self.model})
+        except Stop as stop:
+            interference = None
+            if stop.kind == "conflict" and self._sul is not None and self._sul.parallel_runs:
+                try:
+                    with p._lock:
+                        interference = parallel.confirm(p, p.view(), stop.conflict, self._sul.parallel_runs,
+                                                        self.params["seed"])
+                except (AdapterError, AdapterTimeout) as exc:  # cannot tell: report the plain conflict
+                    log.info("%s interference check failed: %s", self.id, exc)
+            if interference:
+                self.report = interference
+                self._remember_independence({"ok": False, "workers": self.workers, "found_during": self.id})
+            elif stop.kind == "conflict":
+                self.report = conflict_report(p, stop.conflict)
+            elif stop.kind == "terminal_violation":
+                self.report = terminal_report(p, stop.detail)
+            elif stop.kind in ("output_variety", "state_budget"):
+                self.report = variety_report(p.view(), stop.kind, stop.detail)
+            else:
+                self.report = {"kind": stop.kind, **stop.detail}
+            self.status = "stopped" if stop.kind == "stopped" else "needs_refinement"  # last: pollers see the report
+            self._emit({"type": "refinement" if self.status == "needs_refinement" else "stopped",
+                        "report": self.report})
+        except BudgetExceeded as exc:
+            self.status, self.error = "stopped", str(exc)
+            self._emit({"type": "stopped", "error": self.error})
+        except Exception as exc:  # a job thread must always end with a status
+            self.status, self.error = "failed", f"{type(exc).__name__}: {exc}"
+            self._emit({"type": "failed", "error": self.error})
+        finally:
+            self.stats["wall_s"] = round(time.perf_counter() - started, 3)
+            if self._sul is not None:
+                self._stop_workers(self._sul)
+
+
+class Jobs:
+    """At most one running learning job per project: the target has one state."""
+
+    def __init__(self, project: Project):
+        self.project = project
+        self.jobs: dict[str, Job] = {}
+
+    def start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
+              walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
+              seed: int = 1, workers: int = 1) -> Job:
+        if algorithm not in ALGORITHMS:
+            raise ValueError(f"algorithm must be one of {sorted(ALGORITHMS)}")
+        if not 1 <= workers <= parallel.MAX_WORKERS:
+            raise ValueError(f"workers must be between 1 and {parallel.MAX_WORKERS}")
+        scenarios = [s["inputs"] for s in self.project.scenarios()]
+        if oracle == "auto":
+            oracle = "combined" if scenarios else "random_w"
+        if oracle not in oracles.ORACLES:
+            raise ValueError(f"oracle must be 'auto' or one of {oracles.ORACLES}")
+        self.ensure_idle()
+        self.project._require_mapper()
+        inputs = self.project.inputs()
+        alphabet = alphabet or sorted(inputs)
+        unknown = [a for a in alphabet if a not in inputs]
+        if unknown:
+            raise ValueError(f"unknown inputs {unknown}")
+        scenarios = [w for w in scenarios if all(a in alphabet for a in w)]
+        if oracle != "random_w" and not scenarios:
+            raise ValueError(f"oracle {oracle!r} needs scenarios over this alphabet: propose_scenarios first")
+        job = Job(self.project, {"algorithm": algorithm, "oracle": oracle, "scenarios": scenarios,
+                                 "alphabet": alphabet, "walks_per_state": walks_per_state,
+                                 "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs,
+                                 "seed": seed, "workers": workers, "adapter_id": self.project.adapter_id,
+                                 "mapper_id": self.project.mapper_id})
+        self.jobs[job.id] = job
+        job.thread.start()
+        return job
+
+    def ensure_idle(self) -> None:
+        """The target has one state: refuse to touch it while a job is learning."""
+        running = [j for j in self.jobs.values() if j.status == "running"]
+        if running:
+            raise ValueError(f"learning job {running[0].id} is running and owns the target; wait or stop_job")
+
+    def get(self, job_id: str | None = None) -> Job:
+        if job_id is None:
+            if not self.jobs:
+                raise ValueError("no learning job yet: start_learning first")
+            return list(self.jobs.values())[-1]
+        if job_id not in self.jobs:
+            raise ValueError(f"no job {job_id}")
+        return self.jobs[job_id]
