@@ -28,8 +28,9 @@ def finished_jobs(db: Path) -> dict[str, dict]:
             job["labels"] = e["labels"]
         elif e["type"] == "started":
             job["params"] = e["params"]
-        elif e["type"] == "final":
-            job["model"] = e["model"]
+        elif e["type"] == "final" or (e["type"] == "time_limit" and "model" in e):
+            job["model"] = e["model"]  # a time-limited job keeps its hypothesis only when it is likely final
+            job["status"] = e["type"]
     con.close()
     return {j: v for j, v in jobs.items() if "model" in v}
 
@@ -43,7 +44,8 @@ def main() -> None:
     jobs = finished_jobs(args.project / "otchri.sqlite")
     if not args.job:
         for jid, j in jobs.items():
-            print(jid, len(j["model"]["states"]), "states", j["params"]["adapter_id"], j["params"]["alphabet"])
+            print(jid, len(j["model"]["states"]), "states", j["status"], j["params"]["adapter_id"],
+                  j["params"]["alphabet"])
         return
     args.out.mkdir(parents=True, exist_ok=True)
     for spec in args.job:

@@ -52,7 +52,7 @@ pythonpath = [".", "tests"]
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["demo/*/project", "demo/ssh/agent"]
+extend-exclude = ["demo/*/project"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

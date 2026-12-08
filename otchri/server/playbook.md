@@ -56,7 +56,12 @@ needs it. One adapter can define all actions; `start_learning(alphabet=[...])` p
    `self.worker` (its own temporary directory, account, server or port). A shared server-side cart, database or a
    reset that wipes shared data makes them interfere. Otchri checks this first (each copy must answer the same
    together as alone) and learns on one worker if they do not; interference found later stops the job with an
-   `interference` report. If the status is `needs_refinement`, read the
+   `interference` report. On a slow system, give the job a `time_limit_s`. The last equivalence check usually
+   takes longest, because it searches its whole budget and finds nothing. When time runs out during that check, the
+   status is `time_limit` and the `time_limit` report says whether the hypothesis is `likely_final`: it passed more
+   tests than any earlier check needed to refute one. If so, use the model and note that its check was cut short.
+   If not, learn again with more time or workers; stored traces make the restart quick. If the status is
+   `needs_refinement`, read the
    refinement report's `cause` and make the smallest change that explains the evidence; stored traces are reused,
    so restarting is cheap:
    - `input`: the two runs chose different parameter classes for one input. `probe_params` groups the classes

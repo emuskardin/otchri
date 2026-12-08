@@ -4,6 +4,10 @@ Every query the learner makes goes through the project's adapter and mapper and 
 observation tree is seeded from all stored traces under the current mapper, so after a refinement nothing already
 observed is queried again. Learning stops early, with a refinement report, when the abstraction breaks:
 a conflict, too many distinct outputs, or a hypothesis over the state budget.
+
+A job can also be given a time limit. The last equivalence check usually takes longest (it searches its whole budget
+for a counterexample that is not there), so a job that runs out of time while checking a hypothesis reports that
+hypothesis, and whether it has already passed more tests than any earlier check needed to refute one.
 """
 
 from __future__ import annotations
@@ -37,6 +41,8 @@ ALGORITHMS = {"kv": run_KV, "lsharp": run_Lsharp}
 GROWTH_WINDOW = 8  # rounds over which steady growth of the hypothesis is reported
 FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one feature at a time
 TERMINAL_CHECK_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
+LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests than any earlier check needed...
+LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
 log = logging.getLogger("otchri")
 
 
@@ -113,6 +119,7 @@ class ProjectSUL(SUL):
         self.parallel_runs: list[int] = []  # runs made next to other workers
         self._lock = threading.Lock()  # tree, outputs, counts: shared by the parallel workers
         self._cut = 0  # queries stopped at a terminal output
+        self.deadline: float | None = None  # time.time() after which no new query starts
 
     # AALpy's SUL interface: queries are answered whole (query), never step by step
     def pre(self) -> None:
@@ -145,6 +152,8 @@ class ProjectSUL(SUL):
         first output that differs from it."""
         if self.stop.is_set():
             raise Stop("stopped", {"reason": "stop_job was called"})
+        if self.deadline is not None and time.time() > self.deadline:
+            raise Stop("time_limit")
         self.project._check_budget(0)
         steps = steps or [self.abstraction.parse(a, self.rng) for a in word]
         run, symbols, dead, cut = Run(self.project, self.purpose, host), [], None, False
@@ -291,6 +300,7 @@ class Job:
         self.phase = "starting"
         self._eq_base = 0  # tests answered when the current equivalence check began
         self._eq_planned = 0
+        self._cex_tests: list[int] = []  # per refuted hypothesis: equivalence tests it took to find the counterexample
         self._sul: ProjectSUL | None = None
         self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
         self.independence: dict[str, Any] | None = None
@@ -306,6 +316,7 @@ class Job:
             self._eq_planned = self._planned_tests(event["states"])
         elif kind == "counterexample":
             self.phase = "membership"
+            self._cex_tests.append(self.counts["queries"] + self.counts["reused"] - self._eq_base)
         if "model" in event:
             self._latest = event["model"]
             event = {k: v for k, v in event.items() if k != "model"}  # in memory, only the latest model is kept
@@ -348,6 +359,10 @@ class Job:
         if self.workers > 1:
             out["workers"] = self.workers
             summary += f", {self.workers} workers"
+        limit = self.params.get("time_limit_s")
+        if limit and self.status == "running":
+            out["time_left_s"] = max(0, round(limit - elapsed))
+            summary += f", {_duration(out['time_left_s'])} left"
         growing = _still_growing(hyps)
         if growing:
             out["warning"] = (
@@ -384,8 +399,8 @@ class Job:
                            f"time (about 4-{FEATURE_SIZE} inputs, start_learning(alphabet=[...])) and combine "
                            "features only where they interact.")
         if self.report:
-            out["refinement_report"] = self.report
-        if self.status == "done" and self.model and self.abstraction:
+            out["time_limit" if self.status == "time_limit" else "refinement_report"] = self.report
+        if self.status in ("done", "time_limit") and self.model and self.abstraction:
             mergeable = []
             for group in equivalent_inputs(self.model):
                 by_action: dict[str, list[str]] = {}
@@ -397,6 +412,34 @@ class Job:
                                            "in every state: merge_input them for a smaller model"}
         if self.error:
             out["error"] = self.error
+        return out
+
+    def _time_limit_report(self) -> dict[str, Any]:
+        """What the job had when its time ran out, and how far to trust the latest hypothesis."""
+        hyps = [e for e in self.events if e["type"] == "hypothesis"]
+        out: dict[str, Any] = {"kind": "time_limit", "time_limit_s": self.params.get("time_limit_s"),
+                               "phase": self.phase, "round": self.round,
+                               "hypothesis_states": hyps[-1]["states"] if hyps else None}
+        if self.phase != "equivalence" or not hyps:
+            out["likely_final"] = False
+            out["note"] = ("Time ran out while the learner was refining a hypothesis after a counterexample (or "
+                           "before the first one): the latest hypothesis is known to be incomplete. Raise "
+                           "time_limit_s, use workers, or learn a smaller feature.")
+            return out
+        passed = self.counts["queries"] + self.counts["reused"] - self._eq_base
+        longest = max(self._cex_tests, default=0)
+        likely = passed >= max(LIKELY_FINAL_FACTOR * longest, LIKELY_FINAL_MIN_TESTS)
+        out |= {"equivalence_tests": {"passed": passed, "planned": self._eq_planned},
+                "longest_earlier_search": longest, "likely_final": likely}
+        out["note"] = (
+            f"Time ran out while checking the {out['hypothesis_states']}-state hypothesis: it passed {passed} of "
+            f"~{self._eq_planned} planned tests, and no earlier hypothesis survived more than {longest}. "
+            + ("It is likely the final model: the last equivalence check, the one that finds nothing, is usually "
+               "the longest. Use it (get_hypothesis, compare_models, check_property all take this job), and say "
+               "in your results that its equivalence check was cut short."
+               if likely else
+               "Too few tests to call it final: use it with care, or learn again with a longer time limit or "
+               "more workers. Stored traces are reused, so a new job gets back here quickly."))
         return out
 
     def _on_hypothesis(self, hypothesis, learner_round: int) -> None:
@@ -468,6 +511,8 @@ class Job:
                 alphabet = params["alphabet"]
                 sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
                                              random.Random(params["seed"]), self.counts, terminal)
+                if params.get("time_limit_s"):
+                    sul.deadline = self.started_at + params["time_limit_s"]
                 if params.get("workers", 1) > 1:
                     self._start_workers(view, sul)
                 inner = oracles.build(params["oracle"], alphabet, sul, scenarios=params["scenarios"],
@@ -504,6 +549,14 @@ class Job:
                 self.report = terminal_report(p, stop.detail)
             elif stop.kind in ("output_variety", "state_budget"):
                 self.report = variety_report(p.view(), stop.kind, stop.detail)
+            elif stop.kind == "time_limit":
+                self.report = self._time_limit_report()
+                if self.report["likely_final"]:
+                    self.model = self._latest
+                self.status = "time_limit"  # last: pollers see the report
+                self._emit({"type": "time_limit", "states": self.report["hypothesis_states"],
+                            "report": self.report, **({"model": self.model} if self.model else {})})
+                return
             else:
                 self.report = {"kind": stop.kind, **stop.detail}
             self.status = "stopped" if stop.kind == "stopped" else "needs_refinement"  # last: pollers see the report
@@ -530,11 +583,13 @@ class Jobs:
 
     def start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
               walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
-              seed: int = 1, workers: int = 1) -> Job:
+              seed: int = 1, workers: int = 1, time_limit_s: float | None = None) -> Job:
         if algorithm not in ALGORITHMS:
             raise ValueError(f"algorithm must be one of {sorted(ALGORITHMS)}")
         if not 1 <= workers <= parallel.MAX_WORKERS:
             raise ValueError(f"workers must be between 1 and {parallel.MAX_WORKERS}")
+        if time_limit_s is not None and time_limit_s <= 0:
+            raise ValueError("time_limit_s must be positive (or left out for no limit)")
         scenarios = [s["inputs"] for s in self.project.scenarios()]
         if oracle == "auto":
             oracle = "combined" if scenarios else "random_w"
@@ -553,7 +608,8 @@ class Jobs:
         job = Job(self.project, {"algorithm": algorithm, "oracle": oracle, "scenarios": scenarios,
                                  "alphabet": alphabet, "walks_per_state": walks_per_state,
                                  "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs,
-                                 "seed": seed, "workers": workers, "adapter_id": self.project.adapter_id,
+                                 "seed": seed, "workers": workers, "time_limit_s": time_limit_s,
+                                 "adapter_id": self.project.adapter_id,
                                  "mapper_id": self.project.mapper_id})
         self.jobs[job.id] = job
         job.thread.start()

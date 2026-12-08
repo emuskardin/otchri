@@ -88,7 +88,7 @@ Use absolute paths: clients may start the server from another directory.
 |---|---|
 | [Web shop](demo/shop) (the GIF) | A session that survives logout; an order confirmed without payment; negative and zero quantities accepted |
 | [Git](demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
-| [SSH](demo/ssh): AsyncSSH against Paramiko | in progress |
+| [SSH](demo/ssh): AsyncSSH against Paramiko | Both authenticate without the ssh-userauth service request; Paramiko disconnects after 10 failed logins, AsyncSSH never does; 11 transport differences |
 
 </div>
 

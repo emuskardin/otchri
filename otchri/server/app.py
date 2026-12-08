@@ -291,14 +291,17 @@ def build_server(project: Project) -> MCPServer:
                              "runs equivalence tests on that many copies of the adapter at once (self.worker tells "
                              "each copy its index; give each its own directory, account or server). Otchri first "
                              "checks that the copies answer the same together as alone, and learns on one worker "
-                             "if they do not.")
+                             "if they do not. `time_limit_s` ends the job after that many seconds with status "
+                             "'time_limit' and keeps the latest hypothesis; since the last equivalence check (the "
+                             "one that finds nothing) is usually the longest, the `time_limit` report says whether "
+                             "that hypothesis is likely final.")
     @guard
     def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                        walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
-                       seed: int = 1, workers: int = 1) -> dict[str, Any]:
+                       seed: int = 1, workers: int = 1, time_limit_s: float | None = None) -> dict[str, Any]:
         job = jobs.start(algorithm=algorithm, oracle=oracle, alphabet=alphabet, walks_per_state=walks_per_state,
                          walk_len=walk_len, max_states=max_states, max_outputs=max_outputs, seed=seed,
-                         workers=workers)
+                         workers=workers, time_limit_s=time_limit_s)
         return job.status_dict()
 
     @server.tool(description="Status of a learning job (default: the latest): round, hypothesis size, queries, last "

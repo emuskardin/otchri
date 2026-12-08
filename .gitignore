@@ -55,9 +55,3 @@ coverage.xml
 # Otchri projects: trace stores, logs, and everything a demo recording produces (agent files, transcript)
 otchri-project/
 demo/*/project/
-
-# Demo recording leftovers: machine-specific config, logs, generated keys
-demo/*/mcp.json
-demo/*/stderr.txt
-demo/ssh/servers.log
-demo/ssh/keys/
