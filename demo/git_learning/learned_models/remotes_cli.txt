@@ -1,0 +1,183 @@
+31 states, inputs: add_f0, change_f0, commit, create_f0, delete_f0, pull, push; initial s0
+
+s0  (reached by: ε)
+  create_f0 / ok -> s1
+  stays: add_f0/fail, change_f0/fail, commit/fail, delete_f0/fail, pull/fail, push/fail
+
+s1  (reached by: create_f0)
+  add_f0 / ok -> s2
+  delete_f0 / ok -> s0
+  stays: change_f0/ok, commit/fail, create_f0/fail, pull/fail, push/fail
+
+s2  (reached by: create_f0 add_f0)
+  change_f0 / ok -> s3
+  commit / ok -> s4
+  delete_f0 / ok -> s5
+  stays: add_f0/ok, create_f0/fail, pull/fail, push/fail
+
+s3  (reached by: create_f0 add_f0 change_f0)
+  add_f0 / ok -> s2
+  commit / ok -> s6
+  delete_f0 / ok -> s5
+  stays: change_f0/ok, create_f0/fail, pull/fail, push/fail
+
+s4  (reached by: create_f0 add_f0 commit)
+  change_f0 / ok -> s6
+  delete_f0 / ok -> s7
+  push / ok -> s8
+  stays: add_f0/ok, commit/fail, create_f0/fail, pull/fail
+
+s5  (reached by: create_f0 add_f0 delete_f0)
+  add_f0 / ok -> s0
+  commit / ok -> s7
+  create_f0 / ok -> s3
+  stays: change_f0/fail, delete_f0/fail, pull/fail, push/fail
+
+s6  (reached by: create_f0 add_f0 change_f0 commit)
+  add_f0 / ok -> s9
+  delete_f0 / ok -> s7
+  push / ok -> s10
+  stays: change_f0/ok, commit/fail, create_f0/fail, pull/fail
+
+s7  (reached by: create_f0 add_f0 commit delete_f0)
+  add_f0 / ok -> s11
+  create_f0 / ok -> s6
+  push / ok -> s12
+  stays: change_f0/fail, commit/fail, delete_f0/fail, pull/fail
+
+s8  (reached by: create_f0 add_f0 commit push)
+  change_f0 / ok -> s10
+  delete_f0 / ok -> s12
+  stays: add_f0/ok, commit/fail, create_f0/fail, pull/ok, push/ok
+
+s9  (reached by: create_f0 add_f0 change_f0 commit add_f0)
+  change_f0 / ok -> s13
+  commit / ok -> s4
+  delete_f0 / ok -> s14
+  push / ok -> s15
+  stays: add_f0/ok, create_f0/fail, pull/fail
+
+s10  (reached by: create_f0 add_f0 change_f0 commit push)
+  add_f0 / ok -> s15
+  delete_f0 / ok -> s12
+  stays: change_f0/ok, commit/fail, create_f0/fail, pull/ok, push/ok
+
+s11  (reached by: create_f0 add_f0 commit delete_f0 add_f0)
+  commit / ok -> s16
+  create_f0 / ok -> s17
+  push / ok -> s18
+  stays: add_f0/fail, change_f0/fail, delete_f0/fail, pull/fail
+
+s12  (reached by: create_f0 add_f0 commit delete_f0 push)
+  add_f0 / ok -> s18
+  create_f0 / ok -> s10
+  stays: change_f0/fail, commit/fail, delete_f0/fail, pull/ok, push/ok
+
+s13  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0)
+  add_f0 / ok -> s9
+  commit / ok -> s6
+  delete_f0 / ok -> s14
+  push / ok -> s19
+  stays: change_f0/ok, create_f0/fail, pull/fail
+
+s14  (reached by: create_f0 add_f0 change_f0 commit add_f0 delete_f0)
+  add_f0 / ok -> s11
+  commit / ok -> s7
+  create_f0 / ok -> s13
+  push / ok -> s20
+  stays: change_f0/fail, delete_f0/fail, pull/fail
+
+s15  (reached by: create_f0 add_f0 change_f0 commit add_f0 push)
+  change_f0 / ok -> s19
+  commit / ok -> s8
+  delete_f0 / ok -> s20
+  stays: add_f0/ok, create_f0/fail, pull/ok, push/ok
+
+s16  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit)
+  create_f0 / ok -> s21
+  push / ok -> s22
+  stays: add_f0/fail, change_f0/fail, commit/fail, delete_f0/fail, pull/fail
+
+s17  (reached by: create_f0 add_f0 commit delete_f0 add_f0 create_f0)
+  add_f0 / ok -> s9
+  commit / ok -> s21
+  delete_f0 / ok -> s11
+  push / ok -> s23
+  stays: change_f0/ok, create_f0/fail, pull/fail
+
+s18  (reached by: create_f0 add_f0 commit delete_f0 add_f0 push)
+  commit / ok -> s22
+  create_f0 / ok -> s23
+  stays: add_f0/fail, change_f0/fail, delete_f0/fail, pull/ok, push/ok
+
+s19  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0 push)
+  add_f0 / ok -> s15
+  commit / ok -> s10
+  delete_f0 / ok -> s20
+  stays: change_f0/ok, create_f0/fail, pull/ok, push/ok
+
+s20  (reached by: create_f0 add_f0 change_f0 commit add_f0 delete_f0 push)
+  add_f0 / ok -> s18
+  commit / ok -> s12
+  create_f0 / ok -> s19
+  stays: change_f0/fail, delete_f0/fail, pull/ok, push/ok
+
+s21  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0)
+  add_f0 / ok -> s24
+  delete_f0 / ok -> s16
+  push / ok -> s25
+  stays: change_f0/ok, commit/fail, create_f0/fail, pull/fail
+
+s22  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit push)
+  create_f0 / ok -> s25
+  stays: add_f0/fail, change_f0/fail, commit/fail, delete_f0/fail, pull/ok, push/ok
+
+s23  (reached by: create_f0 add_f0 commit delete_f0 add_f0 create_f0 push)
+  add_f0 / ok -> s15
+  commit / ok -> s25
+  delete_f0 / ok -> s18
+  stays: change_f0/ok, create_f0/fail, pull/ok, push/ok
+
+s24  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 add_f0)
+  change_f0 / ok -> s26
+  commit / ok -> s4
+  delete_f0 / ok -> s27
+  push / ok -> s28
+  stays: add_f0/ok, create_f0/fail, pull/fail
+
+s25  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 push)
+  add_f0 / ok -> s28
+  delete_f0 / ok -> s22
+  stays: change_f0/ok, commit/fail, create_f0/fail, pull/ok, push/ok
+
+s26  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 add_f0 change_f0)
+  add_f0 / ok -> s24
+  commit / ok -> s6
+  delete_f0 / ok -> s27
+  push / ok -> s29
+  stays: change_f0/ok, create_f0/fail, pull/fail
+
+s27  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 add_f0 delete_f0)
+  add_f0 / ok -> s16
+  commit / ok -> s7
+  create_f0 / ok -> s26
+  push / ok -> s30
+  stays: change_f0/fail, delete_f0/fail, pull/fail
+
+s28  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 add_f0 push)
+  change_f0 / ok -> s29
+  commit / ok -> s8
+  delete_f0 / ok -> s30
+  stays: add_f0/ok, create_f0/fail, pull/ok, push/ok
+
+s29  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 add_f0 change_f0 push)
+  add_f0 / ok -> s28
+  commit / ok -> s10
+  delete_f0 / ok -> s30
+  stays: change_f0/ok, create_f0/fail, pull/ok, push/ok
+
+s30  (reached by: create_f0 add_f0 commit delete_f0 add_f0 commit create_f0 add_f0 delete_f0 push)
+  add_f0 / ok -> s22
+  commit / ok -> s12
+  create_f0 / ok -> s29
+  stays: change_f0/fail, delete_f0/fail, pull/ok, push/ok

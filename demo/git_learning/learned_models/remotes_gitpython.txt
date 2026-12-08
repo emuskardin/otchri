@@ -1,0 +1,29 @@
+6 states, inputs: add_f0, change_f0, commit, create_f0, delete_f0, pull, push; initial s0
+
+s0  (reached by: ε)
+  commit / ok -> s1
+  create_f0 / ok -> s2
+  stays: add_f0/fail, change_f0/fail, delete_f0/fail, pull/fail, push/fail
+
+s1  (reached by: commit)
+  create_f0 / ok -> s3
+  push / ok -> s4
+  stays: add_f0/fail, change_f0/fail, commit/ok, delete_f0/fail, pull/fail
+
+s2  (reached by: create_f0)
+  commit / ok -> s3
+  delete_f0 / ok -> s0
+  stays: add_f0/ok, change_f0/ok, create_f0/fail, pull/fail, push/fail
+
+s3  (reached by: commit create_f0)
+  delete_f0 / ok -> s1
+  push / ok -> s5
+  stays: add_f0/ok, change_f0/ok, commit/ok, create_f0/fail, pull/fail
+
+s4  (reached by: commit push)
+  create_f0 / ok -> s5
+  stays: add_f0/fail, change_f0/fail, commit/ok, delete_f0/fail, pull/ok, push/ok
+
+s5  (reached by: commit create_f0 push)
+  delete_f0 / ok -> s4
+  stays: add_f0/ok, change_f0/ok, commit/ok, create_f0/fail, pull/ok, push/ok

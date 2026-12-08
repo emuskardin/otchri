@@ -1,0 +1,21 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="add_f0 / fail\nchange_f0 / fail\ndelete_f0 / fail\npull / fail\npush / fail"];
+  s0 -> s1 [label="commit / ok"];
+  s0 -> s2 [label="create_f0 / ok"];
+  s1 -> s1 [label="add_f0 / fail\nchange_f0 / fail\ncommit / ok\ndelete_f0 / fail\npull / fail"];
+  s1 -> s3 [label="create_f0 / ok"];
+  s1 -> s4 [label="push / ok"];
+  s2 -> s2 [label="add_f0 / ok\nchange_f0 / ok\ncreate_f0 / fail\npull / fail\npush / fail"];
+  s2 -> s3 [label="commit / ok"];
+  s2 -> s0 [label="delete_f0 / ok"];
+  s3 -> s3 [label="add_f0 / ok\nchange_f0 / ok\ncommit / ok\ncreate_f0 / fail\npull / fail"];
+  s3 -> s1 [label="delete_f0 / ok"];
+  s3 -> s5 [label="push / ok"];
+  s4 -> s4 [label="add_f0 / fail\nchange_f0 / fail\ncommit / ok\ndelete_f0 / fail\npull / ok\npush / ok"];
+  s4 -> s5 [label="create_f0 / ok"];
+  s5 -> s5 [label="add_f0 / ok\nchange_f0 / ok\ncommit / ok\ncreate_f0 / fail\npull / ok\npush / ok"];
+  s5 -> s4 [label="delete_f0 / ok"];
+}

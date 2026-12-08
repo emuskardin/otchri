@@ -1,0 +1,531 @@
+88 states, inputs: add_f0, change_f0, checkout_branch, checkout_master, commit, create_branch, create_f0, delete_f0; initial s0
+
+s0  (reached by: ε)
+  commit / ok -> s1
+  create_f0 / ok -> s2
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/fail, create_branch/fail, delete_f0/fail
+
+s1  (reached by: commit)
+  create_branch / ok -> s3
+  create_f0 / ok -> s4
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/ok, commit/ok, delete_f0/fail
+
+s2  (reached by: create_f0)
+  add_f0 / ok -> s5
+  commit / ok -> s4
+  delete_f0 / ok -> s0
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/fail, create_branch/fail, create_f0/fail
+
+s3  (reached by: commit create_branch)
+  checkout_branch / ok -> s6
+  commit / ok -> s7
+  create_f0 / ok -> s8
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, create_branch/ok, delete_f0/fail
+
+s4  (reached by: commit create_f0)
+  add_f0 / ok -> s9
+  create_branch / ok -> s8
+  delete_f0 / ok -> s1
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, commit/ok, create_f0/fail
+
+s5  (reached by: create_f0 add_f0)
+  change_f0 / ok -> s10
+  commit / ok -> s11
+  delete_f0 / ok -> s12
+  stays: add_f0/ok, checkout_branch/fail, checkout_master/fail, create_branch/fail, create_f0/fail
+
+s6  (reached by: commit create_branch checkout_branch)
+  checkout_master / ok -> s3
+  commit / ok -> s13
+  create_f0 / ok -> s14
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, create_branch/ok, delete_f0/fail
+
+s7  (reached by: commit create_branch commit)
+  checkout_branch / ok -> s13
+  create_f0 / ok -> s15
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, commit/ok, create_branch/fail, delete_f0/fail
+
+s8  (reached by: commit create_branch create_f0)
+  add_f0 / ok -> s16
+  checkout_branch / ok -> s14
+  commit / ok -> s15
+  delete_f0 / ok -> s3
+  stays: change_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s9  (reached by: commit create_f0 add_f0)
+  change_f0 / ok -> s17
+  commit / ok -> s11
+  create_branch / ok -> s16
+  delete_f0 / ok -> s18
+  stays: add_f0/ok, checkout_branch/fail, checkout_master/ok, create_f0/fail
+
+s10  (reached by: create_f0 add_f0 change_f0)
+  add_f0 / ok -> s5
+  commit / ok -> s19
+  delete_f0 / ok -> s12
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/fail, create_branch/fail, create_f0/fail
+
+s11  (reached by: create_f0 add_f0 commit)
+  change_f0 / ok -> s19
+  create_branch / ok -> s20
+  delete_f0 / ok -> s21
+  stays: add_f0/ok, checkout_branch/fail, checkout_master/ok, commit/ok, create_f0/fail
+
+s12  (reached by: create_f0 add_f0 delete_f0)
+  commit / ok -> s21
+  create_f0 / ok -> s10
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/fail, create_branch/fail, delete_f0/fail
+
+s13  (reached by: commit create_branch checkout_branch commit)
+  checkout_master / ok -> s7
+  create_f0 / ok -> s22
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, commit/ok, create_branch/ok, delete_f0/fail
+
+s14  (reached by: commit create_branch checkout_branch create_f0)
+  add_f0 / ok -> s23
+  checkout_master / ok -> s8
+  commit / ok -> s22
+  delete_f0 / ok -> s6
+  stays: change_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s15  (reached by: commit create_branch commit create_f0)
+  add_f0 / ok -> s24
+  checkout_branch / ok -> s22
+  delete_f0 / ok -> s7
+  stays: change_f0/ok, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s16  (reached by: commit create_branch create_f0 add_f0)
+  change_f0 / ok -> s25
+  checkout_branch / ok -> s23
+  commit / ok -> s26
+  delete_f0 / ok -> s27
+  stays: add_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s17  (reached by: commit create_f0 add_f0 change_f0)
+  add_f0 / ok -> s9
+  commit / ok -> s19
+  create_branch / ok -> s25
+  delete_f0 / ok -> s18
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, create_f0/fail
+
+s18  (reached by: commit create_f0 add_f0 delete_f0)
+  commit / ok -> s21
+  create_branch / ok -> s27
+  create_f0 / ok -> s17
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/ok, delete_f0/fail
+
+s19  (reached by: create_f0 add_f0 change_f0 commit)
+  add_f0 / ok -> s28
+  create_branch / ok -> s29
+  delete_f0 / ok -> s21
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, commit/ok, create_f0/fail
+
+s20  (reached by: create_f0 add_f0 commit create_branch)
+  change_f0 / ok -> s29
+  checkout_branch / ok -> s30
+  commit / ok -> s31
+  delete_f0 / ok -> s32
+  stays: add_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s21  (reached by: create_f0 add_f0 commit delete_f0)
+  create_branch / ok -> s32
+  create_f0 / ok -> s19
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/ok, commit/ok, delete_f0/fail
+
+s22  (reached by: commit create_branch checkout_branch commit create_f0)
+  add_f0 / ok -> s33
+  checkout_master / ok -> s15
+  delete_f0 / ok -> s13
+  stays: change_f0/ok, checkout_branch/ok, commit/ok, create_branch/ok, create_f0/fail
+
+s23  (reached by: commit create_branch checkout_branch create_f0 add_f0)
+  change_f0 / ok -> s34
+  checkout_master / ok -> s16
+  commit / ok -> s35
+  delete_f0 / ok -> s36
+  stays: add_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s24  (reached by: commit create_branch commit create_f0 add_f0)
+  change_f0 / ok -> s37
+  checkout_branch / ok -> s33
+  commit / ok -> s26
+  delete_f0 / ok -> s38
+  stays: add_f0/ok, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s25  (reached by: commit create_branch create_f0 add_f0 change_f0)
+  add_f0 / ok -> s16
+  checkout_branch / ok -> s34
+  commit / ok -> s39
+  delete_f0 / ok -> s27
+  stays: change_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s26  (reached by: commit create_branch create_f0 add_f0 commit)
+  change_f0 / ok -> s39
+  checkout_branch / ok -> s40
+  delete_f0 / ok -> s41
+  stays: add_f0/ok, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s27  (reached by: commit create_branch create_f0 add_f0 delete_f0)
+  checkout_branch / ok -> s36
+  commit / ok -> s41
+  create_f0 / ok -> s25
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, create_branch/ok, delete_f0/fail
+
+s28  (reached by: create_f0 add_f0 change_f0 commit add_f0)
+  change_f0 / ok -> s42
+  commit / ok -> s11
+  create_branch / ok -> s43
+  delete_f0 / ok -> s44
+  stays: add_f0/ok, checkout_branch/fail, checkout_master/ok, create_f0/fail
+
+s29  (reached by: create_f0 add_f0 change_f0 commit create_branch)
+  add_f0 / ok -> s43
+  checkout_branch / ok -> s45
+  commit / ok -> s46
+  delete_f0 / ok -> s32
+  stays: change_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s30  (reached by: create_f0 add_f0 commit create_branch checkout_branch)
+  change_f0 / ok -> s45
+  checkout_master / ok -> s20
+  commit / ok -> s47
+  delete_f0 / ok -> s48
+  stays: add_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s31  (reached by: create_f0 add_f0 commit create_branch commit)
+  change_f0 / ok -> s46
+  checkout_branch / ok -> s47
+  delete_f0 / ok -> s49
+  stays: add_f0/ok, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s32  (reached by: create_f0 add_f0 commit create_branch delete_f0)
+  checkout_branch / ok -> s48
+  commit / ok -> s49
+  create_f0 / ok -> s29
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, create_branch/ok, delete_f0/fail
+
+s33  (reached by: commit create_branch checkout_branch commit create_f0 add_f0)
+  change_f0 / ok -> s50
+  checkout_master / ok -> s24
+  commit / ok -> s35
+  delete_f0 / ok -> s51
+  stays: add_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s34  (reached by: commit create_branch checkout_branch create_f0 add_f0 change_f0)
+  add_f0 / ok -> s23
+  checkout_master / ok -> s25
+  commit / ok -> s52
+  delete_f0 / ok -> s36
+  stays: change_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s35  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit)
+  change_f0 / ok -> s52
+  checkout_master / ok -> s53
+  delete_f0 / ok -> s54
+  stays: add_f0/ok, checkout_branch/ok, commit/ok, create_branch/ok, create_f0/fail
+
+s36  (reached by: commit create_branch checkout_branch create_f0 add_f0 delete_f0)
+  checkout_master / ok -> s27
+  commit / ok -> s54
+  create_f0 / ok -> s34
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, create_branch/ok, delete_f0/fail
+
+s37  (reached by: commit create_branch commit create_f0 add_f0 change_f0)
+  add_f0 / ok -> s24
+  checkout_branch / ok -> s50
+  commit / ok -> s39
+  delete_f0 / ok -> s38
+  stays: change_f0/ok, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s38  (reached by: commit create_branch commit create_f0 add_f0 delete_f0)
+  checkout_branch / ok -> s51
+  commit / ok -> s41
+  create_f0 / ok -> s37
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, create_branch/fail, delete_f0/fail
+
+s39  (reached by: commit create_branch create_f0 add_f0 change_f0 commit)
+  add_f0 / ok -> s55
+  delete_f0 / ok -> s41
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s40  (reached by: commit create_branch create_f0 add_f0 commit checkout_branch)
+  checkout_master / ok -> s26
+  create_f0 / ok -> s56
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, commit/ok, create_branch/ok, delete_f0/fail
+
+s41  (reached by: commit create_branch create_f0 add_f0 commit delete_f0)
+  checkout_branch / ok -> s40
+  create_f0 / ok -> s39
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, commit/ok, create_branch/fail, delete_f0/fail
+
+s42  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0)
+  add_f0 / ok -> s28
+  commit / ok -> s19
+  create_branch / ok -> s57
+  delete_f0 / ok -> s44
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, create_f0/fail
+
+s43  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch)
+  change_f0 / ok -> s57
+  checkout_branch / ok -> s58
+  commit / ok -> s59
+  delete_f0 / ok -> s60
+  stays: add_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s44  (reached by: create_f0 add_f0 change_f0 commit add_f0 delete_f0)
+  commit / ok -> s21
+  create_branch / ok -> s60
+  create_f0 / ok -> s42
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/ok, delete_f0/fail
+
+s45  (reached by: create_f0 add_f0 change_f0 commit create_branch checkout_branch)
+  add_f0 / ok -> s58
+  checkout_master / ok -> s29
+  commit / ok -> s61
+  delete_f0 / ok -> s48
+  stays: change_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s46  (reached by: create_f0 add_f0 change_f0 commit create_branch commit)
+  add_f0 / ok -> s62
+  checkout_branch / ok -> s61
+  delete_f0 / ok -> s49
+  stays: change_f0/ok, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s47  (reached by: create_f0 add_f0 commit create_branch checkout_branch commit)
+  change_f0 / ok -> s61
+  checkout_master / ok -> s31
+  delete_f0 / ok -> s63
+  stays: add_f0/ok, checkout_branch/ok, commit/ok, create_branch/ok, create_f0/fail
+
+s48  (reached by: create_f0 add_f0 commit create_branch checkout_branch delete_f0)
+  checkout_master / ok -> s32
+  commit / ok -> s63
+  create_f0 / ok -> s45
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, create_branch/ok, delete_f0/fail
+
+s49  (reached by: create_f0 add_f0 commit create_branch commit delete_f0)
+  checkout_branch / ok -> s63
+  create_f0 / ok -> s46
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, commit/ok, create_branch/fail, delete_f0/fail
+
+s50  (reached by: commit create_branch checkout_branch commit create_f0 add_f0 change_f0)
+  add_f0 / ok -> s33
+  checkout_master / ok -> s37
+  commit / ok -> s52
+  delete_f0 / ok -> s51
+  stays: change_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s51  (reached by: commit create_branch checkout_branch commit create_f0 add_f0 delete_f0)
+  checkout_master / ok -> s38
+  commit / ok -> s54
+  create_f0 / ok -> s50
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, create_branch/ok, delete_f0/fail
+
+s52  (reached by: commit create_branch checkout_branch create_f0 add_f0 change_f0 commit)
+  add_f0 / ok -> s64
+  delete_f0 / ok -> s54
+  stays: change_f0/ok, checkout_branch/ok, checkout_master/fail, commit/ok, create_branch/ok, create_f0/fail
+
+s53  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit checkout_master)
+  checkout_branch / ok -> s35
+  create_f0 / ok -> s65
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, commit/ok, create_branch/fail, delete_f0/fail
+
+s54  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit delete_f0)
+  checkout_master / ok -> s53
+  create_f0 / ok -> s52
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, commit/ok, create_branch/ok, delete_f0/fail
+
+s55  (reached by: commit create_branch create_f0 add_f0 change_f0 commit add_f0)
+  change_f0 / ok -> s66
+  commit / ok -> s26
+  delete_f0 / ok -> s67
+  stays: add_f0/ok, checkout_branch/fail, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s56  (reached by: commit create_branch create_f0 add_f0 commit checkout_branch create_f0)
+  add_f0 / ok -> s68
+  delete_f0 / ok -> s40
+  stays: change_f0/ok, checkout_branch/ok, checkout_master/fail, commit/ok, create_branch/ok, create_f0/fail
+
+s57  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0 create_branch)
+  add_f0 / ok -> s43
+  checkout_branch / ok -> s69
+  commit / ok -> s70
+  delete_f0 / ok -> s60
+  stays: change_f0/ok, checkout_master/ok, create_branch/ok, create_f0/fail
+
+s58  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch checkout_branch)
+  change_f0 / ok -> s69
+  checkout_master / ok -> s43
+  commit / ok -> s71
+  delete_f0 / ok -> s72
+  stays: add_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s59  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch commit)
+  change_f0 / ok -> s70
+  checkout_branch / ok -> s71
+  delete_f0 / ok -> s73
+  stays: add_f0/ok, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s60  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch delete_f0)
+  checkout_branch / ok -> s72
+  commit / ok -> s73
+  create_f0 / ok -> s57
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, create_branch/ok, delete_f0/fail
+
+s61  (reached by: create_f0 add_f0 change_f0 commit create_branch checkout_branch commit)
+  add_f0 / ok -> s74
+  checkout_master / ok -> s46
+  delete_f0 / ok -> s63
+  stays: change_f0/ok, checkout_branch/ok, commit/ok, create_branch/ok, create_f0/fail
+
+s62  (reached by: create_f0 add_f0 change_f0 commit create_branch commit add_f0)
+  change_f0 / ok -> s75
+  checkout_branch / ok -> s74
+  commit / ok -> s59
+  delete_f0 / ok -> s76
+  stays: add_f0/ok, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s63  (reached by: create_f0 add_f0 commit create_branch checkout_branch commit delete_f0)
+  checkout_master / ok -> s49
+  create_f0 / ok -> s61
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, commit/ok, create_branch/ok, delete_f0/fail
+
+s64  (reached by: commit create_branch checkout_branch create_f0 add_f0 change_f0 commit add_f0)
+  change_f0 / ok -> s77
+  commit / ok -> s35
+  delete_f0 / ok -> s78
+  stays: add_f0/ok, checkout_branch/ok, checkout_master/fail, create_branch/ok, create_f0/fail
+
+s65  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit checkout_master create_f0)
+  add_f0 / ok -> s79
+  delete_f0 / ok -> s53
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s66  (reached by: commit create_branch create_f0 add_f0 change_f0 commit add_f0 change_f0)
+  add_f0 / ok -> s55
+  commit / ok -> s39
+  delete_f0 / ok -> s67
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s67  (reached by: commit create_branch create_f0 add_f0 change_f0 commit add_f0 delete_f0)
+  commit / ok -> s41
+  create_f0 / ok -> s66
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/ok, create_branch/fail, delete_f0/fail
+
+s68  (reached by: commit create_branch create_f0 add_f0 commit checkout_branch create_f0 add_f0)
+  change_f0 / ok -> s80
+  commit / ok -> s71
+  delete_f0 / ok -> s81
+  stays: add_f0/ok, checkout_branch/ok, checkout_master/fail, create_branch/ok, create_f0/fail
+
+s69  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0 create_branch checkout_branch)
+  add_f0 / ok -> s58
+  checkout_master / ok -> s57
+  commit / ok -> s82
+  delete_f0 / ok -> s72
+  stays: change_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s70  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0 create_branch commit)
+  add_f0 / ok -> s79
+  delete_f0 / ok -> s73
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, commit/ok, create_branch/fail, create_f0/fail
+
+s71  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch checkout_branch commit)
+  change_f0 / ok -> s82
+  checkout_master / ok -> s59
+  delete_f0 / ok -> s83
+  stays: add_f0/ok, checkout_branch/ok, commit/ok, create_branch/ok, create_f0/fail
+
+s72  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch checkout_branch delete_f0)
+  checkout_master / ok -> s60
+  commit / ok -> s83
+  create_f0 / ok -> s69
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, create_branch/ok, delete_f0/fail
+
+s73  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch commit delete_f0)
+  checkout_branch / ok -> s71
+  create_f0 / ok -> s70
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, commit/ok, create_branch/fail, delete_f0/fail
+
+s74  (reached by: create_f0 add_f0 change_f0 commit create_branch checkout_branch commit add_f0)
+  change_f0 / ok -> s84
+  checkout_master / ok -> s62
+  commit / ok -> s71
+  delete_f0 / ok -> s85
+  stays: add_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s75  (reached by: create_f0 add_f0 change_f0 commit create_branch commit add_f0 change_f0)
+  add_f0 / ok -> s62
+  checkout_branch / ok -> s84
+  commit / ok -> s70
+  delete_f0 / ok -> s76
+  stays: change_f0/ok, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s76  (reached by: create_f0 add_f0 change_f0 commit create_branch commit add_f0 delete_f0)
+  checkout_branch / ok -> s85
+  commit / ok -> s73
+  create_f0 / ok -> s75
+  stays: add_f0/fail, change_f0/fail, checkout_master/ok, create_branch/fail, delete_f0/fail
+
+s77  (reached by: commit create_branch checkout_branch create_f0 add_f0 change_f0 commit add_f0 change_f0)
+  add_f0 / ok -> s64
+  commit / ok -> s52
+  delete_f0 / ok -> s78
+  stays: change_f0/ok, checkout_branch/ok, checkout_master/fail, create_branch/ok, create_f0/fail
+
+s78  (reached by: commit create_branch checkout_branch create_f0 add_f0 change_f0 commit add_f0 delete_f0)
+  commit / ok -> s54
+  create_f0 / ok -> s77
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, checkout_master/fail, create_branch/ok, delete_f0/fail
+
+s79  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit checkout_master create_f0 add_f0)
+  change_f0 / ok -> s86
+  commit / ok -> s59
+  delete_f0 / ok -> s87
+  stays: add_f0/ok, checkout_branch/fail, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s80  (reached by: commit create_branch create_f0 add_f0 commit checkout_branch create_f0 add_f0 change_f0)
+  add_f0 / ok -> s68
+  commit / ok -> s82
+  delete_f0 / ok -> s81
+  stays: change_f0/ok, checkout_branch/ok, checkout_master/fail, create_branch/ok, create_f0/fail
+
+s81  (reached by: commit create_branch create_f0 add_f0 commit checkout_branch create_f0 add_f0 delete_f0)
+  commit / ok -> s83
+  create_f0 / ok -> s80
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, checkout_master/fail, create_branch/ok, delete_f0/fail
+
+s82  (reached by: create_f0 add_f0 change_f0 commit add_f0 change_f0 create_branch checkout_branch commit)
+  add_f0 / ok -> s68
+  delete_f0 / ok -> s83
+  stays: change_f0/ok, checkout_branch/ok, checkout_master/fail, commit/ok, create_branch/ok, create_f0/fail
+
+s83  (reached by: create_f0 add_f0 change_f0 commit add_f0 create_branch checkout_branch commit delete_f0)
+  checkout_master / ok -> s59
+  create_f0 / ok -> s82
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, commit/ok, create_branch/ok, delete_f0/fail
+
+s84  (reached by: create_f0 add_f0 change_f0 commit create_branch checkout_branch commit add_f0 change_f0)
+  add_f0 / ok -> s74
+  checkout_master / ok -> s75
+  commit / ok -> s82
+  delete_f0 / ok -> s85
+  stays: change_f0/ok, checkout_branch/ok, create_branch/ok, create_f0/fail
+
+s85  (reached by: create_f0 add_f0 change_f0 commit create_branch checkout_branch commit add_f0 delete_f0)
+  checkout_master / ok -> s76
+  commit / ok -> s83
+  create_f0 / ok -> s84
+  stays: add_f0/fail, change_f0/fail, checkout_branch/ok, create_branch/ok, delete_f0/fail
+
+s86  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit checkout_master create_f0 add_f0 change_f0)
+  add_f0 / ok -> s79
+  commit / ok -> s70
+  delete_f0 / ok -> s87
+  stays: change_f0/ok, checkout_branch/fail, checkout_master/ok, create_branch/fail, create_f0/fail
+
+s87  (reached by: commit create_branch checkout_branch create_f0 add_f0 commit checkout_master create_f0 add_f0 delete_f0)
+  commit / ok -> s73
+  create_f0 / ok -> s86
+  stays: add_f0/fail, change_f0/fail, checkout_branch/fail, checkout_master/ok, create_branch/fail, delete_f0/fail

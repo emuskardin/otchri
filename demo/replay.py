@@ -1,12 +1,16 @@
 """Render a recorded Otchri session (a project's event log) as an animated GIF.
 
     uv run python demo/replay.py --project demo/shop/project --out docs/demo.gif \
-        --finding "session survives logout=login,logout,orders" \
-        --finding "order confirmed without payment=login,add_item,checkout,pay,cancel,add_item,checkout,confirm"
+        --finding "session survives logout=login[valid],logout,add_item" \
+        --finding "order confirmed without payment=login[valid],add_item,checkout,pay,cancel,add_item,checkout,confirm"
+
+Input names are the agent's (here it split login into login[valid] and login[wrong_pw]); without --finding, the
+violated properties the agent checked are traced.
 
 Left: what the agent did, from the server's event log. Right: the hypothesis of each learning round, drawn on the
-final model's layout so states appear in place. Counterexamples are highlighted; then each finding's input sequence
-is traced on the final model. Nothing is scripted: every line and every graph comes from the recorded events.
+final model of the same feature (the same input alphabet), so states appear in place. Counterexamples are
+highlighted; then each finding's input sequence is traced on the final model whose inputs it uses. Nothing is
+scripted: every line and every graph comes from the recorded events.
 """
 
 from __future__ import annotations
@@ -43,8 +47,8 @@ F_LOG = font("DejaVuSansMono.ttf", 16)
 F_LOG_B = font("DejaVuSansMono-Bold.ttf", 16)
 F_HEAD = font("DejaVuSans-Bold.ttf", 26)
 F_SUB = font("DejaVuSans.ttf", 17)
-F_INTRO = font("DejaVuSans.ttf", 21)
-F_INTRO_B = font("DejaVuSans-Bold.ttf", 21)
+F_CARD = font("DejaVuSans-Bold.ttf", 44)
+F_CARD_SUB = font("DejaVuSans.ttf", 24)
 F_NODE = font("DejaVuSans-Bold.ttf", 13)
 F_EDGE = font("DejaVuSans.ttf", 12)
 
@@ -61,7 +65,7 @@ class Layout:
 
 
 def wrap(text: str, width: int = 18) -> list[str]:
-    return textwrap.wrap(text, width, max_lines=2, placeholder="…")
+    return textwrap.wrap(text, width, max_lines=3, placeholder="…")
 
 
 def layout(model: dict, box: tuple[int, int, int, int], labels: dict[str, str]) -> Layout:
@@ -92,24 +96,42 @@ def layout(model: dict, box: tuple[int, int, int, int], labels: dict[str, str]) 
         elif parts[0] == "edge":
             n = int(parts[3])
             edges_in[(parts[1], parts[2])] = [(float(parts[4 + 2 * i]), float(parts[5 + 2 * i])) for i in range(n)]
-    s = min((x1 - x0) / gw, (y1 - y0) / gh)  # px per inch
+    s = min((x1 - x0) / gw, (y1 - y0) / gh, 100)  # px per inch; small models are not blown up
     ox, oy = x0 + ((x1 - x0) - gw * s) / 2, y0 + ((y1 - y0) - gh * s) / 2
 
     def tx(px, py):
         return ox + px * s, oy + (gh - py) * s
 
     nodes = {k: (*tx(x, y), w * s / 2, h * s / 2) for k, (x, y, w, h) in nodes_in.items()}
-    edges = {}
-    for key, pts in edges_in.items():
-        pts = [tx(*p) for p in pts]
-        curve = bezier(pts)
-        mid = curve[len(curve) // 2]
-        edges[key] = {"pts": pts, "label": (", ".join(sorted(set(groups[key]))), *mid)}
     pt = s / 72  # px per point
     # Pillow draws DejaVu a little wider than dot measures it: shrink slightly so text stays inside its box
     size = round(11 * pt * 0.9)
-    return Layout(nodes, edges, font("DejaVuSans.ttf", size), font("DejaVuSans-Bold.ttf", size),
-                  font("DejaVuSans.ttf", round(10 * pt * 0.95)), lines)
+    edge_font = font("DejaVuSans.ttf", round(10 * pt * 0.95))
+    taken = [(x - hw - 3, y - hh - 3, x + hw + 3, y + hh + 3) for x, y, hw, hh in nodes.values()]
+    edges = {}
+    for key, pts in edges_in.items():
+        pts = [tx(*p) for p in pts]
+        text = ", ".join(sorted(set(groups[key])))
+        x, y, rect = _place(text, bezier(pts), edge_font, taken)
+        taken.append(rect)
+        edges[key] = {"pts": pts, "label": (text, x, y)}
+    return Layout(nodes, edges, font("DejaVuSans.ttf", size), font("DejaVuSans-Bold.ttf", size), edge_font, lines)
+
+
+def _place(text: str, curve: list[tuple[float, float]], f: ImageFont.FreeTypeFont,
+           taken: list[tuple[float, float, float, float]]) -> tuple[float, float, tuple]:
+    """A point on ``curve`` for an edge label that overlaps no box and no other label: the middle if it is free,
+    else the free point nearest to it (the middle when none is free)."""
+    tw, th = f.getlength(text) + 4, f.size + 3
+    n = len(curve)
+    order = sorted(range(n // 6, n - n // 6), key=lambda i: abs(i - n // 2))
+    def rect(i):
+        x, y = curve[i]
+        return (x - tw / 2, y - th / 2, x + tw / 2, y + th / 2)
+    def free(r):
+        return all(r[2] < t[0] or r[0] > t[2] or r[3] < t[1] or r[1] > t[3] for t in taken)
+    best = next((i for i in order if free(rect(i))), n // 2)
+    return (*curve[best], rect(best))
 
 
 def bezier(pts: list[tuple[float, float]], steps: int = 14) -> list[tuple[float, float]]:
@@ -137,11 +159,12 @@ class Frame:
     hl_loops: list[tuple[str, str]] = field(default_factory=list)  # (state, input) self-loop steps on a path
     ghosts: set[str] = field(default_factory=set)  # states a counterexample reveals, not yet in the hypothesis
     info: list[tuple[str, list[str]]] = field(default_factory=list)  # shown while there is no graph yet
-    intro: list[str] = field(default_factory=list)  # opening text: what is being learned
+    card: list[str] = field(default_factory=list)  # opening title card: a headline, then one line of context
     hl_colour: str = AMBER
     caption: str = ""
     duration: float = 1.0
-    labels: dict[str, str] = field(default_factory=dict)
+    labels: set[str] = field(default_factory=set)  # models whose states the agent has named
+    model: str | None = None  # which feature's final model the right panel shows
 
     def copy(self, **kw) -> Frame:
         f = copy.deepcopy(self)
@@ -150,7 +173,33 @@ class Frame:
         return f
 
 
-def draw(frame: Frame, lay: Layout, title: str) -> Image.Image:
+def fit(d: ImageDraw.ImageDraw, text: str, f: ImageFont.FreeTypeFont, width: float) -> str:
+    """``text``, cut with an ellipsis to at most ``width`` pixels."""
+    if d.textlength(text, font=f) <= width:
+        return text
+    while text and d.textlength(text + "…", font=f) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def draw_card(lines: list[str]) -> Image.Image:
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    head, rest = lines[0], lines[1:]
+    sizes = [(F_CARD, head)] + [(F_CARD_SUB, t) for t in rest]
+    total = sum(f.size + 22 for f, _ in sizes)
+    y = (H - total) / 2
+    for i, (f, text) in enumerate(sizes):
+        tw = d.textlength(text, font=f)
+        d.text(((W - tw) / 2, y), text, font=f, fill=INK if i == 0 else "#3d434d")
+        y += f.size + (34 if i == 0 else 16)
+    return img
+
+
+def draw(frame: Frame, lays: dict[str, Layout], title: str) -> Image.Image:
+    if frame.card:
+        return draw_card(frame.card)
+    lay = lays.get(frame.model) or Layout({}, {}, F_EDGE, F_EDGE, F_EDGE, {})
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
     # log panel
@@ -159,7 +208,8 @@ def draw(frame: Frame, lay: Layout, title: str) -> Image.Image:
     d.text((28 + d.textlength("otchri", font=F_HEAD) + 12, 33), "agent session", font=F_SUB, fill=MUTED)
     y, line_h, max_lines = 84, 26, 27
     for text, colour, bold in frame.log[-max_lines:]:
-        d.text((28, y), text, font=F_LOG_B if bold else F_LOG, fill=colour)
+        f = F_LOG_B if bold else F_LOG
+        d.text((28, y), fit(d, text, f, LEFT - 28 - 18), font=f, fill=colour)
         y += line_h
     # graph header
     d.text((LEFT + 32, 26), title, font=F_HEAD, fill=INK)
@@ -168,14 +218,6 @@ def draw(frame: Frame, lay: Layout, title: str) -> Image.Image:
         tw = d.textlength(frame.stats, font=F_SUB)
         d.text((W - 32 - tw, 62), frame.stats, font=F_SUB, fill=INK)
     d.line([LEFT + 32, 94, W - 32, 94], fill=RULE, width=1)
-    if not frame.visible and frame.intro:
-        y = 136
-        for i, text in enumerate(frame.intro):
-            f = F_INTRO_B if i == 0 else F_INTRO
-            for line in textwrap.wrap(text, 62):
-                d.text((LEFT + 32, y), line, font=f, fill=INK if i == 0 else "#3d434d")
-                y += 32
-            y += 18
     if not frame.visible and frame.info:
         y = 130
         for heading, items in frame.info:
@@ -222,7 +264,7 @@ def draw(frame: Frame, lay: Layout, title: str) -> Image.Image:
         on = n in frame.hl_nodes
         d.rounded_rectangle([x - hw, y0 - hh, x + hw, y0 + hh], radius=7, fill=BG,
                             outline=frame.hl_colour if on else INK, width=4 if on else 2)
-        lines = lay.lines[n] if n in frame.labels else [n]
+        lines = lay.lines[n] if frame.model in frame.labels else [n]
         fh = lay.node_font.size + 2
         ty = y0 - fh * len(lines) / 2
         for i, text in enumerate(lines):
@@ -244,7 +286,7 @@ def draw(frame: Frame, lay: Layout, title: str) -> Image.Image:
                    (cx - r * 0.35 - 7, cy + r * 0.95 + 6)], fill=frame.hl_colour)
         text = ", ".join(inputs)
         d.text((cx + r + 4, cy - 9), text, font=F_SUB, fill=frame.hl_colour)
-    if "s0" in frame.visible:
+    if "s0" in frame.visible and "s0" in lay.nodes:
         x, y0, hw, _ = lay.nodes["s0"]
         d.polygon([(x - hw - 2, y0), (x - hw - 14, y0 - 6), (x - hw - 14, y0 + 6)], fill=INK)
     if frame.caption:
@@ -347,8 +389,27 @@ def property_findings(events: list[dict]) -> list[tuple[str, list[str]]]:
 NO_HIGHLIGHT = {"hl_edges": [], "hl_nodes": [], "hl_loops": []}
 
 
-def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str]]],
-             intro: list[str] | None = None) -> list[Frame]:
+def feature(alphabet: list[str]) -> str:
+    return " ".join(sorted(alphabet))
+
+
+def finals_by_feature(events: list[dict]) -> tuple[dict[str, dict], dict[str, str], dict[str, dict[str, str]]]:
+    """The last final model per feature (input alphabet), the feature of each job, and the agent's state labels per
+    feature."""
+    finals, job_feature, labels = {}, {}, {}
+    for ev in events:
+        d = ev["data"]
+        if ev["kind"] == "learning" and d["type"] == "started":
+            job_feature[d["job"]] = feature(d["params"]["alphabet"])
+        elif ev["kind"] == "learning" and d["type"] == "final":
+            finals[job_feature[d["job"]]] = d["model"]
+        elif ev["kind"] == "labels" and d.get("job") in job_feature:
+            labels[job_feature[d["job"]]] = d["labels"]
+    return finals, job_feature, labels
+
+
+def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str, str],
+             findings: list[tuple[str, list[str]]], card: list[str] | None = None) -> list[Frame]:
     frames: list[Frame] = []
     # jobs that only re-confirm the previous model with a larger budget are shown as one line
     recheck, last_states = set(), None
@@ -358,9 +419,9 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
             if last_states == d["states"]:
                 recheck.add(d["job"])
             last_states = d["states"]
-    if intro:
-        frames.append(Frame(phase="the task", intro=intro, duration=5.0))
-    cur = Frame(phase="the agent reads the API description and writes an adapter", duration=1.2)
+    if card:
+        frames.append(Frame(card=card, duration=2.8))
+    cur = Frame(phase="the agent reads the API description and writes an adapter", duration=0.6)
     frames.append(cur)
     mapper_n, adapter_n, learned = 0, 0, False
 
@@ -369,8 +430,8 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
         cur = cur.copy(**kw)
         frames.append(cur)
 
-    def log(text, colour=INK, bold=False, duration=0.8, **kw):
-        push(log=cur.log + [(_clip(text), colour, bold)], duration=duration, **kw)
+    def log(text, colour=INK, bold=False, duration=0.35, **kw):
+        push(log=cur.log + [(text, colour, bold)], duration=duration, **kw)
 
     last_tool = None
     for ev in events:
@@ -383,11 +444,13 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
             log(f"  e.g. {first}", MUTED)
             continue
         if kind == "labels":
-            push(labels=dict(data["labels"]), duration=1.2, phase="the agent names the states")
+            key = job_feature.get(data.get("job"))
+            push(labels=cur.labels | {key}, model=key if key in finals else cur.model, duration=1.0,
+                 phase="the agent names the states")
             continue
         if kind == "learning" and data.get("job") in recheck:
             if data["type"] == "final":
-                log(f"  ✓ larger budget: still {data['states']} states, stable", GREEN, duration=1.2)
+                log(f"  ✓ larger budget: still {data['states']} states, stable", GREEN, duration=0.8)
             continue
         if kind == "tool":
             name = data["name"]
@@ -396,7 +459,11 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
                 continue
             res = _result(ev)
             if not data["ok"]:
-                log(f"  ✗ {name}: {data.get('error', '')}", RED, duration=1.2)
+                err = data.get("error", "")
+                if "is running" in err:  # the server refused while a job owned the target: harmless
+                    log(f"  {name} waits: a learning job is running", MUTED)
+                else:
+                    log(f"  ✗ {name}: {err}", RED, duration=1.2)
                 continue
             if name == "load_adapter":
                 adapter_n += 1
@@ -449,14 +516,18 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
             last_tool = name
         elif kind == "learning":
             t = data["type"]
+            final = finals.get(job_feature.get(data.get("job")))
             if t == "started":
                 p = data["params"]
-                log(f"learn  {p['algorithm'].upper()} + random W-method", BLUE, True,
+                log(f"learn  {p['algorithm'].upper()}  ·  {len(p['alphabet'])} inputs: "
+                    f"{', '.join(p['alphabet'])}", BLUE, True,
                     phase="active automata learning (AALpy)", **NO_HIGHLIGHT, visible=set(),
-                    edges=set(), wrong=set(), caption="")
+                    edges=set(), wrong=set(), caption="", model=job_feature[data["job"]], stats="")
+            elif final is None and t != "refinement":
+                continue  # a job that did not finish: no model to draw its rounds on
             elif t == "hypothesis":
                 vis, edges, wrong = project_hypothesis(data["model"], final)
-                log(f"  round {data['round']}: hypothesis with {data['states']} states", INK, duration=0.9,
+                log(f"  round {data['round']}: hypothesis with {data['states']} states", INK, duration=0.35,
                     visible=vis, edges=edges, wrong=wrong, **NO_HIGHLIGHT, caption="", ghosts=set(),
                     stats=f"round {data['round']}  ·  {data['states']} states  ·  {data['queries']} queries",
                     phase="hypothesis: what the learner believes so far")
@@ -466,7 +537,7 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
                 who = ("agent's scenario" if src.startswith("scenario:") else
                        "walk from a scenario" if src.startswith("scenario-seeded") else "random W-method")
                 tail = _clip(_arrow(data["cex"][-3:]), 60)
-                log(f"    counterexample from {who}", AMBER, duration=0.9, hl_edges=hl, hl_nodes=nodes[-1:],
+                log(f"    counterexample from {who}", AMBER, duration=0.35, hl_edges=hl, hl_nodes=nodes[-1:],
                     hl_colour=AMBER, ghosts=set(nodes) - cur.visible, caption=f"system disagrees after: {tail}")
             elif t == "refinement":
                 rep = data["report"]
@@ -480,24 +551,33 @@ def timeline(events: list[dict], final: dict, findings: list[tuple[str, list[str
             elif t == "final":
                 learned = True
                 vis, edges, wrong = project_hypothesis(data["model"], final)
-                log(f"  ✓ model learned  ·  {data['states']} states", GREEN, True, duration=2.0, visible=vis,
+                log(f"  ✓ model learned  ·  {data['states']} states", GREEN, True, duration=1.2, visible=vis,
                     ghosts=set(),
                     edges=edges, wrong=set(), **NO_HIGHLIGHT, caption="",
                     stats=f"{data['states']} states  ·  {data['queries']} queries",
                     phase="the learned state machine")
-    # findings: trace each violating input sequence on the final model
+    # findings: trace each violating input sequence on the final model whose inputs it uses
     for title, word in findings:
-        log(f"finding: {title}", RED, True, duration=0.8, **NO_HIGHLIGHT, hl_colour=RED,
-            phase="findings, each a reproducible input sequence", caption=title)
+        keys = [k for k, m in finals.items() if set(word) <= set(m["inputs"])]
+        if not keys:
+            print(f"finding {title!r} uses inputs no learned model has; left out")
+            continue
+        key = max(keys, key=lambda k: len(finals[k]["states"]))
+        final = finals[key]
+        vis, edges, _ = project_hypothesis(final, final)
+        log(f"finding: {title}", RED, True, duration=0.6, **NO_HIGHLIGHT, hl_colour=RED,
+            phase="findings, each a reproducible input sequence", caption=title, model=key, visible=vis,
+            edges=edges, wrong=set(), ghosts=set(),
+            stats=f"{len(final['states'])} states  ·  {len(final['inputs'])} inputs")
         outs = run_model(final, word)["steps"]
         states = [final["initial"]] + [st["state"] for st in outs]
         for i in range(1, len(word) + 1):
             hl, loops = _path(states[:i + 1], word[:i])
-            push(hl_edges=hl, hl_nodes=[states[i]], hl_loops=loops, duration=0.4)
-        push(duration=1.4, caption=f"{_arrow(word[-2:])}  ⇒  {outs[-1]['output']}")
-        log(f"  {_arrow(word)}" if len(_arrow(word)) <= 44 else f"  …{_arrow(word[-4:])}", MUTED, duration=0.6)
-        log(f"  ⇒ {outs[-1]['output']}", RED, duration=1.0)
-    cur.duration = 5.0
+            push(hl_edges=hl, hl_nodes=[states[i]], hl_loops=loops, duration=0.22)
+        push(duration=1.2, caption=f"{_arrow(word[-2:])}  ⇒  {outs[-1]['output']}")
+        log(f"  {_arrow(word)}" if len(_arrow(word)) <= 44 else f"  …{_arrow(word[-4:])}", MUTED, duration=0.4)
+        log(f"  ⇒ {outs[-1]['output']}", RED, duration=0.8)
+    cur.duration = 4.0
     return frames
 
 
@@ -535,7 +615,8 @@ def _path(states: list[str], word: list[str]) -> tuple[list[tuple[str, str]], li
     return edges, loops
 
 
-def render(frames: list[Frame], lay: Layout, title: str, out: Path, dump: Path | None = None) -> Image.Image:
+def render(frames: list[Frame], lay: dict[str, Layout], title: str, out: Path,
+           dump: Path | None = None) -> Image.Image:
     """Draw every frame once into the GIF (and as PNGs into ``dump``); returns the last frame."""
     last = draw(frames[-1], lay, title)
     palette_src = last.quantize(colors=64, method=Image.Quantize.MEDIANCUT)
@@ -554,12 +635,10 @@ def render(frames: list[Frame], lay: Layout, title: str, out: Path, dump: Path |
     return last
 
 
-SHOP_INTRO = [
-    "The target: a small web shop REST API with login, a cart, checkout, payment, cancel and confirm.",
-    "Claude Code gets only the shop's OpenAPI description, a test account and the Otchri MCP server.",
-    "It writes the adapter and mapper, then Otchri learns the API's state machine with AALpy: which "
-    "requests succeed after which others. The agent then checks properties on the learned model, such as "
-    "'an order is confirmed only after payment', and replays each violation on the real shop.",
+SHOP_CARD = [
+    "Mission: find the state bugs in a web shop API",
+    "Claude Code gets the OpenAPI description, a test account and Otchri. Nothing else.",
+    "It learns the shop's state machine, checks it, and replays every bug on the real shop.",
 ]
 
 
@@ -569,26 +648,21 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--title", default="learning a web shop API")
     ap.add_argument("--finding", action="append", default=[], help="'title=input,input,...'")
-    ap.add_argument("--intro", action="append", default=[],
-                    help="opening text, one paragraph per flag; the first is shown in bold")
+    ap.add_argument("--card", action="append", default=[],
+                    help="opening title card, one line per flag: a headline, then context lines")
     ap.add_argument("--frames", type=Path, help="also write the last frame as PNG here")
     ap.add_argument("--dump", type=Path, help="also write every frame as PNG into this directory")
     args = ap.parse_args()
     store = TraceStore(args.project / "otchri.sqlite")
     events = store.events()
-    finals = [e["data"]["model"] for e in events if e["kind"] == "learning" and e["data"]["type"] == "final"]
+    finals, job_feature, labels = finals_by_feature(events)
     if not finals:
         raise SystemExit("no finished learning job in this project")
-    final = finals[-1]
     findings = [(title, word.split(",")) for title, _, word in (f.partition("=") for f in args.finding)]
     findings = findings or property_findings(events)
-    labels = {}
-    for e in events:
-        if e["kind"] == "labels":
-            labels = e["data"]["labels"]
-    lay = layout(final, (LEFT + 40, 112, W - 40, H - 58), labels)
-    frames = timeline(events, final, findings, args.intro or SHOP_INTRO)
-    last = render(frames, lay, args.title, args.out, args.dump)
+    lays = {k: layout(m, (LEFT + 40, 112, W - 40, H - 58), labels.get(k, {})) for k, m in finals.items()}
+    frames = timeline(events, finals, job_feature, findings, args.card or SHOP_CARD)
+    last = render(frames, lays, args.title, args.out, args.dump)
     if args.frames:
         last.save(args.frames)
     print(f"{len(frames)} frames, {sum(f.duration for f in frames):.1f}s -> {args.out} "
