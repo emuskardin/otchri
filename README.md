@@ -107,6 +107,14 @@ uv sync --all-extras && uv run pytest -q
 Pull requests are welcome. For a significant change, please open an issue first. For questions and bugs, open an
 issue.
 
+## License
+
+Otchri is provided for research and for testing systems you are authorized to test. The [MIT license](LICENCE.txt)
+covers only the code and documents in this repository. What you use Otchri for, and on which systems, is your
+responsibility and outside its scope: Otchri grants no rights in the software you analyze, and observing a target,
+and building or distributing anything from what you observed, remain subject to that target's terms and the law
+that applies to you.
+
 ## Cite
 
 Otchri is built on AALpy. If you use it in research, please cite AALpy:
