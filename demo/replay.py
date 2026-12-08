@@ -636,9 +636,9 @@ def render(frames: list[Frame], lay: dict[str, Layout], title: str, out: Path,
 
 
 SHOP_CARD = [
-    "Mission: find the state bugs in a web shop API",
-    "Claude Code gets the OpenAPI description, a test account and Otchri. Nothing else.",
-    "It learns the shop's state machine, checks it, and replays every bug on the real shop.",
+    "Goal: find the state bugs in a web shop API",
+    "Given: its OpenAPI description, a test account, Otchri",
+    "Idea: learn the shop's state machine, then check it",
 ]
 
 
