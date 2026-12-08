@@ -16,6 +16,9 @@ sdist/
 .eggs/
 MANIFEST
 
+# Lock file: installs follow the newest releases within pyproject.toml's ranges
+uv.lock
+
 # Virtual environments
 .venv/
 venv/

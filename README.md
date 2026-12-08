@@ -44,8 +44,9 @@ claude mcp add otchri -- uv run --project "$PWD" otchri --project ./otchri-proje
 Then ask: *learn the state machine of http://localhost:8080 with otchri and look for behavior that looks wrong;
 start with the playbook tool.* Only point it at systems you are allowed to test.
 
-Otchri needs Python 3.12+ and uses AALpy's master branch until the next AALpy release (uv installs it from the lock
-file; with pip, install `https://github.com/DES-Lab/AALpy/archive/master.zip` first). `--project` is the directory
+Otchri needs Python 3.12+ and uses AALpy's master branch until the next AALpy release (uv installs it; with pip,
+install `https://github.com/DES-Lab/AALpy/archive/master.zip` first). To pick up the newest AALpy master later:
+`uv sync --upgrade-package aalpy`. `--project` is the directory
 for traces, adapter and mapper versions, and the event log.
 
 <details>
