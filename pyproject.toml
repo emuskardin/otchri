@@ -20,9 +20,11 @@ otchri = "otchri.server.app:main"
 [project.optional-dependencies]
 demo = [
     "asyncssh>=2.24.2",
+    "duckdb>=2.0.1",
     "fastapi>=0.165.2",
     "gitpython>=3.2.1",
     "httpx>=0.29.0",
+    "nodejs-wheel>=24.19.0",
     "paramiko>=5.1.0",
     "uvicorn>=0.56.0",
 ]
@@ -40,6 +42,7 @@ aalpy = { url = "https://github.com/DES-Lab/AALpy/archive/master.zip" }
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "nodejs-wheel>=24.19.0",
     "pillow>=13.0.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",

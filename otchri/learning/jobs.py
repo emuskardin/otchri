@@ -121,7 +121,7 @@ class ProjectSUL(SUL):
         self._cut = 0  # queries stopped at a terminal output
         self.deadline: float | None = None  # time.time() after which no new query starts
 
-    # AALpy's SUL interface: queries are answered whole (query), never step by step
+    # AALpy's SUL interface: whole queries (query), and L#'s adaptive queries; never step by step
     def pre(self) -> None:
         raise NotImplementedError("ProjectSUL answers whole queries")
 
@@ -146,15 +146,49 @@ class ProjectSUL(SUL):
                 self.counts["reused"] += 1
         return cached
 
-    def execute(self, word: tuple, host: AdapterHost | None = None, expected: list[str] | None = None,
-                steps: list | None = None, parallel: bool = False) -> list[str]:
-        """Run ``word`` from reset and record it. Returns its outputs; when ``expected`` is given, only up to the
-        first output that differs from it."""
+    def adaptive_query(self, word, ads) -> tuple[list, list[str]]:
+        """L#'s adaptive query: after ``word``, each next input depends on the last output (an adaptive
+        distinguishing sequence, ``ads``). Run on the system step by step, as AALpy's SUL.adaptive_query does
+        (Mealy), and recorded like any other query."""
+        self._check_can_start()
+        word, outputs = list(word), []
+        run = Run(self.project, self.purpose)
+
+        def step(letter) -> str:
+            action, combo = self.abstraction.parse(letter, self.rng)
+            symbol = self.project.map_raws([run.step(action, combo)])[0]
+            outputs.append(symbol)
+            return symbol
+
+        try:
+            run.reset()
+            for letter in word:
+                step(letter)
+            last = None  # as in AALpy: the sequence starts from the state after `word`
+            while (letter := ads.next_input(last)) is not None:
+                if letter == ():  # DFA/Moore only
+                    last = outputs[-1] if outputs else None
+                    continue
+                word.append(letter)
+                last = step(letter)
+        except (AdapterError, AdapterTimeout) as exc:
+            run.finish(exc)
+            raise
+        self._record(tuple(word), outputs, run.finish(), parallel=False)
+        return word, outputs
+
+    def _check_can_start(self) -> None:
         if self.stop.is_set():
             raise Stop("stopped", {"reason": "stop_job was called"})
         if self.deadline is not None and time.time() > self.deadline:
             raise Stop("time_limit")
         self.project._check_budget(0)
+
+    def execute(self, word: tuple, host: AdapterHost | None = None, expected: list[str] | None = None,
+                steps: list | None = None, parallel: bool = False) -> list[str]:
+        """Run ``word`` from reset and record it. Returns its outputs; when ``expected`` is given, only up to the
+        first output that differs from it."""
+        self._check_can_start()
         steps = steps or [self.abstraction.parse(a, self.rng) for a in word]
         run, symbols, dead, cut = Run(self.project, self.purpose, host), [], None, False
         try:

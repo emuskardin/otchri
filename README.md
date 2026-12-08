@@ -89,6 +89,7 @@ Use absolute paths: clients may start the server from another directory.
 | [Web shop](demo/shop) (the GIF) | A session that survives logout; an order confirmed without payment; negative and zero quantities accepted |
 | [Git](demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
 | [SSH](demo/ssh): AsyncSSH against Paramiko | Both authenticate without the ssh-userauth service request; Paramiko disconnects after 10 failed logins, AsyncSSH never does; 11 transport differences |
+| [Transactions](demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
 
 </div>
 
