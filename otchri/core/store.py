@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS events (
 MIGRATIONS = (
     ("steps", "params", "TEXT NOT NULL DEFAULT '{}'"),  # chosen parameter class per step
     ("adapters", "params", "TEXT NOT NULL DEFAULT '{}'"),  # action -> {param: [class names]}
+    ("adapters", "inherits", "TEXT"),  # an earlier version shown to behave the same: its traces count for this one
 )
 
 COMPLETE, ERROR = "complete", "error"
@@ -119,12 +120,34 @@ class TraceStore:
 
     def adapter(self, aid: str) -> dict[str, Any] | None:
         row = self._one(
-            "SELECT id, source, config, origin, inputs, created, params FROM adapters WHERE id=?", (aid,)
+            "SELECT id, source, config, origin, inputs, created, params, inherits FROM adapters WHERE id=?", (aid,)
         )
         if row is None:
             return None
         return {"id": row[0], "source": row[1], "config": json.loads(row[2]), "origin": row[3],
-                "inputs": json.loads(row[4]), "created": row[5], "params": json.loads(row[6])}
+                "inputs": json.loads(row[4]), "created": row[5], "params": json.loads(row[6]), "inherits": row[7]}
+
+    def adapters(self) -> list[dict[str, Any]]:
+        """Every adapter version, oldest first, with its own complete runs."""
+        rows = self._all(
+            "SELECT a.id, a.config, a.origin, a.inputs, a.created, a.inherits, "
+            "(SELECT COUNT(*) FROM runs r WHERE r.adapter_id = a.id AND r.status = ?) "
+            "FROM adapters a ORDER BY a.created", (COMPLETE,))
+        return [{"id": r[0], "config": json.loads(r[1]), "origin": r[2], "inputs": sorted(json.loads(r[3])),
+                 "created": r[4], "inherits": r[5], "own_traces": r[6]} for r in rows]
+
+    def set_inherits(self, aid: str, parent: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE adapters SET inherits=? WHERE id=?", (parent, aid))
+
+    def lineage(self, aid: str) -> list[str]:
+        """``aid`` and the versions it inherits traces from, newest first."""
+        out = [aid]
+        while True:
+            row = self._one("SELECT inherits FROM adapters WHERE id=?", (out[-1],))
+            if row is None or row[0] is None or row[0] in out:
+                return out
+            out.append(row[0])
 
     # -- mappers ---------------------------------------------------------------------------------------------------
     def add_mapper(self, source: str, origin: str) -> str:
@@ -208,10 +231,11 @@ class TraceStore:
                  "created": r[5]} for r in rows]
 
     def traces(self, aid: str, *, include_failed: bool = False, after: int = 0) -> list[Trace]:
-        """Traces recorded with one adapter version (those with a run id above ``after``), oldest first. Failed
-        runs keep their successful prefix."""
-        where = "adapter_id=? AND id>?" + ("" if include_failed else " AND status=?")
-        args = (aid, after) if include_failed else (aid, after, COMPLETE)
+        """Traces recorded with one adapter version, or one it inherits from (those with a run id above
+        ``after``), oldest first. Failed runs keep their successful prefix."""
+        ids = self.lineage(aid)
+        where = f"adapter_id IN ({','.join('?' * len(ids))}) AND id>?" + ("" if include_failed else " AND status=?")
+        args = (*ids, after) if include_failed else (*ids, after, COMPLETE)
         runs = self._all(f"SELECT id, status FROM runs WHERE {where} ORDER BY id", args)
         out = []
         for run_id, status in runs:

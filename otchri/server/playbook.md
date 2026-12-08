@@ -32,6 +32,10 @@ needs it. One adapter can define all actions; `start_learning(alphabet=[...])` p
    Behave like a real client: keep and reuse what the system gave you (tokens, ids), even after logout.
    Declare value classes with `@action(params={...})`. Inputs that write content should write fresh content each
    time: repeating identical content turns "equal or not" into a count, and the model never converges.
+   Every change to the adapter file or its config is a new version, and a new version starts with no stored traces.
+   When a change should not change what the system answers (a refactor, a fix elsewhere, an added input or value
+   class), load it with `same_as` set to the previous version's id: if a sample of the old traces replays the same,
+   the new version keeps them all. `list_adapters` shows the versions.
 
 3. **Mapper: start coarse.** Read `mapper_contract`. Call `probe_volatility` on a short word to see which raw
    fields change between identical runs. Write the coarsest `abstract(raw) -> str` you can justify: usually the

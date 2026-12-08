@@ -18,6 +18,7 @@ from otchri.core.obstree import Conflict, ObservationTree
 from otchri.core.store import COMPLETE, ERROR, Trace, TraceStore, adapter_id, mapper_id
 
 BUDGET_KEYS = ("max_queries", "max_steps", "max_wall_s")
+SAME_AS_SAMPLE = 20  # stored traces of the old version replayed on the new one before it inherits them
 log = logging.getLogger("otchri")
 
 
@@ -153,8 +154,11 @@ class Project:
     def adapter_id(self) -> str | None:
         return self.store.get_meta("current_adapter")
 
-    def load_adapter(self, path: str | Path, config: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Snapshot the adapter source into the project (so its id always matches what runs) and start it."""
+    def load_adapter(self, path: str | Path, config: dict[str, Any] | None = None, *, same_as: str | None = None,
+                     sample: int = SAME_AS_SAMPLE) -> dict[str, Any]:
+        """Snapshot the adapter source into the project (so its id always matches what runs) and start it.
+        With ``same_as`` (an earlier version's id), the new version inherits that version's traces if it answers a
+        sample of them the same way (see ``_inherit``)."""
         origin = Path(path).resolve()
         source = origin.read_text()
         config = config or {}
@@ -179,7 +183,76 @@ class Project:
         out = {"adapter_id": aid, "class": info["adapter"], "inputs": info["inputs"]}
         if info.get("params"):
             out["params"] = info["params"]
+        if same_as is not None:
+            out["same_as"] = self._inherit(aid, same_as, sample)
         return out
+
+    def adapters(self) -> list[dict[str, Any]]:
+        """Every adapter version: where it came from, its config and inputs, its traces (own and inherited)."""
+        versions = self.store.adapters()
+        own = {a["id"]: a["own_traces"] for a in versions}
+        for a in versions:
+            a["traces"] = sum(own.get(x, 0) for x in self.store.lineage(a["id"]))
+            a["current"] = a["id"] == self.adapter_id
+        return versions
+
+    def _inherit(self, aid: str, old: str, sample: int) -> dict[str, Any]:
+        """Replay a sample of ``old``'s stored traces (the longest half, the rest at random) on the loaded version
+        ``aid``, with the same concrete inputs. If every step answers as stored (the same output symbols under the
+        current mapper, or the same raw observation before there is one), ``aid`` inherits ``old``'s traces:
+        learning reuses them instead of querying again. Otherwise nothing is inherited and the first difference is
+        reported. The replays are stored as runs of ``aid`` either way."""
+        if old == aid:
+            return {"ok": True, "inherited_traces": 0, "note": "the same version: nothing to carry over"}
+        info = self.store.adapter(old)
+        if info is None:
+            raise ValueError(f"no adapter {old}: list_adapters shows the versions")
+        missing = sorted(set(info["inputs"]) - set(self.store.adapter(aid)["inputs"]))
+        if missing:
+            return {"ok": False, "reason": f"the new version has no input {missing}; inputs may be added, not "
+                                           "removed or renamed", "inherited_traces": 0}
+        traces = self.store.traces(old)
+        by_length = sorted(traces, key=lambda t: (-len(t.actions), t.run_id))
+        picks = by_length[:sample // 2]
+        rest = by_length[sample // 2:]
+        picks += random.Random(0).sample(rest, min(len(rest), sample - len(picks)))
+        compare = "outputs" if self.mapper_id is not None else "raw"
+
+        def observed(raws) -> list[Any]:
+            return self.map_raws(list(raws)) if compare == "outputs" else [json.dumps(r, sort_keys=True)
+                                                                            for r in raws]
+
+        with self._lock:
+            for t in picks:
+                self._check_budget(len(t.actions))
+                run, error = Run(self, "same_as_check"), None
+                try:
+                    run.reset()
+                    for action, combo in zip(t.actions, t.params, strict=True):
+                        run.step(action, combo)
+                except (AdapterError, AdapterTimeout) as exc:
+                    error = exc
+                run_id = run.finish(error)
+                fail = {"ok": False, "inherited_traces": 0, "checked": picks.index(t) + 1, "old_run": t.run_id,
+                        "new_run": run_id, "inputs": [concrete_name(a, c) for a, c in zip(t.actions, t.params,
+                                                                                           strict=True)]}
+                if error is not None:
+                    return fail | {"reason": f"the new version failed: {str(error).splitlines()[0]}"}
+                for i, (a, b) in enumerate(zip(observed(t.raws), observed(run.raws), strict=True)):
+                    if a != b:
+                        what = "output" if compare == "outputs" else "raw observation"
+                        return fail | {
+                            "step": i, "old": a if compare == "outputs" else t.raws[i],
+                            "new": b if compare == "outputs" else run.raws[i],
+                            "reason": f"step {i} gives a different {what} than the old version's run "
+                                      f"{t.run_id}. If the system is not deterministic there (probe_volatility), "
+                                      "abstract that field in the mapper; otherwise the change is not "
+                                      "behaviour-preserving and the new version starts with its own traces."}
+            self.store.set_inherits(aid, old)
+            self._traces.pop(aid, None)
+            self.store.log_event("adapter_inherits", {"adapter_id": aid, "inherits": old, "checked": len(picks)})
+        log.info("adapter %s inherits %d traces from %s (%d replayed)", aid, len(traces), old, len(picks))
+        return {"ok": True, "inherited_traces": len(traces), "checked": len(picks), "compared": compare}
 
     # -- mapper ------------------------------------------------------------------------------------------------
     @property

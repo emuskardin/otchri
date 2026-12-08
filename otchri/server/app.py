@@ -166,10 +166,27 @@ def build_server(project: Project) -> MCPServer:
 
     @server.tool(description="Load (or replace) the adapter from a Python file. Its source is snapshotted into the "
                              "project and versioned by content hash with `config`; it runs in a separate worker "
-                             "process. Returns the adapter id and the input alphabet.")
+                             "process. Returns the adapter id and the input alphabet. A new version starts with no "
+                             "stored traces. If your change should not change behaviour (a refactor, a fix that "
+                             "does not touch what the system answers, new inputs or parameter classes next to the "
+                             "old ones), pass `same_as` with the earlier version's id: otchri replays a sample of "
+                             "its traces (`sample`, default 20) on the new version with the same concrete inputs, "
+                             "and if every step answers the same (the same outputs under the current mapper), the "
+                             "new version inherits all of the old one's traces. Otherwise it reports the first "
+                             "difference and inherits nothing.")
     @guard
-    def load_adapter(path: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
-        return project.load_adapter(path, config)
+    def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
+                     sample: int = 20) -> dict[str, Any]:
+        if same_as is not None:
+            idle()
+        return project.load_adapter(path, config, same_as=same_as, sample=sample)
+
+    @server.tool(description="Every adapter version of this project, oldest first: id, the file it was loaded "
+                             "from, config, inputs, its own stored traces, the version it inherits traces from "
+                             "(load_adapter's same_as), the traces learning can use, and which one is current.")
+    @guard
+    def list_adapters() -> list[dict[str, Any]]:
+        return project.adapters()
 
     @server.tool(description="Run every input once from the initial state and report what each returns or why it "
                              "failed. Use after load_adapter, before learning.")
