@@ -1,0 +1,91 @@
+"""M0 against the demo shop: the reference adapter drives it, traces are stored, both planted bugs are observable."""
+
+import pytest
+
+from otchri.core.project import BudgetExceeded, NoAdapter, Project
+
+
+def _statuses(res):
+    return [s["raw"]["status"] for s in res["steps"]]
+
+
+def test_no_adapter(project):
+    with pytest.raises(NoAdapter):
+        project.run_word(["login"])
+
+
+def test_validate(shop_project):
+    report = shop_project.validate_adapter()
+    assert report["all_ok"], report
+    assert report["inputs"]["login"]["raw"]["status"] == 200
+    assert report["inputs"]["checkout"]["raw"]["status"] == 401  # fresh state: not signed in
+
+
+def test_happy_path_and_noise(shop_project):
+    word = ["login", "add_item", "checkout", "pay", "confirm"]
+    a, b = shop_project.run_word(word), shop_project.run_word(word)
+    assert _statuses(a) == _statuses(b) == [200, 201, 201, 200, 200]
+    assert a["steps"][4]["raw"]["body"]["order"]["status"] == "confirmed"
+    # same abstract word, different raw responses: what the volatility detector (M2) has to see through
+    assert a["steps"][0]["raw"]["body"]["token"] != b["steps"][0]["raw"]["body"]["token"]
+
+
+def test_unknown_input(shop_project):
+    with pytest.raises(ValueError, match="unknown input .fly."):
+        shop_project.run_word(["login", "fly"])
+
+
+def test_bug_b1_session_survives_logout(shop_project):
+    res = shop_project.run_word(["login", "logout", "orders"])
+    assert _statuses(res) == [200, 200, 200]  # a correct server answers 401 to the last step
+
+
+def test_bug_b2_stale_payment_flag(shop_project):
+    honest = shop_project.run_word(["login", "add_item", "checkout", "confirm"])
+    assert _statuses(honest)[-1] == 402
+    exploit = shop_project.run_word(["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout",
+                                     "confirm"])
+    assert _statuses(exploit)[-1] == 200
+    assert exploit["steps"][-1]["raw"]["body"]["order"]["status"] == "confirmed"
+
+
+def test_traces_persist_and_adapter_restarts(tmp_path, shop_url):
+    from conftest import SHOP_ADAPTER
+
+    p = Project(tmp_path / "p")
+    aid = p.load_adapter(SHOP_ADAPTER, {"base_url": shop_url})["adapter_id"]
+    p.run_word(["login", "orders"])
+    p.close()
+    p2 = Project(tmp_path / "p")  # new server process: adapter comes back from the snapshot
+    assert p2.adapter_id == aid
+    assert _statuses(p2.run_word(["login"])) == [200]
+    assert len(p2.store.traces(aid)) == 2
+    p2.close()
+
+
+def test_budget(shop_project):
+    shop_project.set_budget(max_queries=2)
+    shop_project.run_word(["login"])
+    shop_project.run_word(["login"])
+    with pytest.raises(BudgetExceeded):
+        shop_project.run_word(["login"])
+    assert shop_project.budget_status()["remaining"]["max_queries"] == 0
+    shop_project.set_budget(max_queries=None)
+    shop_project.run_word(["login"])
+
+
+def test_adapter_failure_is_recorded(project, shop_url, tmp_path):
+    bad = tmp_path / "bad_adapter.py"
+    bad.write_text(
+        "from otchri.adapter import Adapter, action\n"
+        "class A(Adapter):\n"
+        "    def reset(self):\n        pass\n"
+        "    @action()\n    def ok(self):\n        return 1\n"
+        "    @action()\n    def broken(self):\n        raise ValueError('nope')\n"
+    )
+    project.load_adapter(bad)
+    res = project.run_word(["ok", "broken", "ok"])
+    assert res["status"] == "error"
+    assert res["error"].startswith("step 1 (broken): ValueError: nope")
+    assert [s["raw"] for s in res["steps"]] == [1]
+    assert project.store.run(res["run_id"])["status"] == "error"
