@@ -157,6 +157,10 @@ class TraceStore:
             self._db.execute("INSERT OR IGNORE INTO mappers VALUES (?, ?, ?, ?)", (mid, source, origin, time.time()))
         return mid
 
+    def mapper_origin(self, mid: str) -> str | None:
+        row = self._one("SELECT origin FROM mappers WHERE id=?", (mid,))
+        return row[0] if row else None
+
     # -- event log (what a replay is rendered from) ---------------------------------------------------------------
     def log_event(self, kind: str, data: dict[str, Any]) -> int:
         with self._lock:
@@ -164,8 +168,11 @@ class TraceStore:
                                    (time.time(), kind, json.dumps(data, default=str)))
         return cur.lastrowid
 
-    def events(self, after: int = 0) -> list[dict[str, Any]]:
-        rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? ORDER BY id", (after,))
+    def events(self, after: int = 0, kind: str | None = None) -> list[dict[str, Any]]:
+        if kind is None:
+            rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? ORDER BY id", (after,))
+        else:
+            rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? AND kind=? ORDER BY id", (after, kind))
         return [{"id": r[0], "t": r[1], "kind": r[2], "data": json.loads(r[3])} for r in rows]
 
     # -- runs --------------------------------------------------------------------------------------------------

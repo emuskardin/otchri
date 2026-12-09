@@ -19,6 +19,7 @@ from otchri.core.store import COMPLETE, ERROR, Trace, TraceStore, adapter_id, ma
 
 BUDGET_KEYS = ("max_queries", "max_steps", "max_wall_s")
 SAME_AS_SAMPLE = 20  # stored traces of the old version replayed on the new one before it inherits them
+FINDING_KINDS = ("finding", "note", "question", "retracted")
 log = logging.getLogger("otchri")
 
 
@@ -145,6 +146,7 @@ class Project:
         self._symbols: dict[tuple[str, int], tuple[str, ...]] = {}  # (mapper id, run id) -> output symbols
         self._traces: dict[str, list[Trace]] = {}  # adapter id -> complete traces loaded so far (runs only grow)
         self._lock = threading.RLock()  # one query at a time: the target has one state
+        self._findings_lock = threading.Lock()  # tools run in threads: record_finding reads, then writes the list
         self.rng = random.Random(0)  # parameter classes for run_word; learning jobs use their own seed
 
     def close(self) -> None:
@@ -428,6 +430,33 @@ class Project:
         current = self.scenarios()
         self.store.log_event("scenarios", {"scenarios": current})
         return current
+
+    # -- findings (the agent's results, kept for later sessions) ---------------------------------------------------
+    def findings(self) -> list[dict[str, Any]]:
+        return self.store.get_meta("findings", [])
+
+    def record_finding(self, title: str, detail: str = "", kind: str = "finding", *, finding_id: str | None = None,
+                       inputs: list[str] | None = None, jobs: list[str] | None = None,
+                       runs: list[int] | None = None) -> dict[str, Any]:
+        """Add a finding (or replace the one with ``finding_id``). Findings survive the session: a later session
+        reads them in the project summary instead of redoing the work."""
+        if kind not in FINDING_KINDS:
+            raise ValueError(f"kind must be one of {FINDING_KINDS}")
+        with self._findings_lock:
+            found = self.findings()
+            entry: dict[str, Any] = {"id": finding_id or f"f{len(found) + 1}", "kind": kind, "title": title}
+            for key, value in (("detail", detail), ("inputs", inputs), ("jobs", jobs), ("runs", runs)):
+                if value:
+                    entry[key] = value
+            if finding_id is not None:
+                if not any(f["id"] == finding_id for f in found):
+                    raise ValueError(f"no finding {finding_id}")
+                found = [entry if f["id"] == finding_id else f for f in found]
+            else:
+                found.append(entry)
+            self.store.set_meta("findings", found)
+            self.store.log_event("finding", entry)
+        return entry
 
     # -- budgets -----------------------------------------------------------------------------------------------
     def set_budget(self, **limits: float | None) -> dict[str, Any]:

@@ -8,6 +8,10 @@ a conflict, too many distinct outputs, or a hypothesis over the state budget.
 A job can also be given a time limit. The last equivalence check usually takes longest (it searches its whole budget
 for a counterexample that is not there), so a job that runs out of time while checking a hypothesis reports that
 hypothesis, and whether it has already passed more tests than any earlier check needed to refute one.
+
+Jobs outlive the session: every job's events (parameters, hypotheses, final model, report) are in the project's
+event log, and a new session restores them, so models learned earlier can still be read, compared and checked
+without learning them again. A batch learns the same feature on several adapters, one after another, in one call.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import warnings
 from collections import Counter, deque
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
+from pathlib import Path
 from typing import Any
 
 with warnings.catch_warnings():
@@ -43,6 +48,9 @@ FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one featu
 TERMINAL_CHECK_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
 LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests than any earlier check needed...
 LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
+# the status a job ends with, by the type of its last event (a job with none of these was cut off by the session's end)
+END_STATUS = {"final": "done", "time_limit": "time_limit", "refinement": "needs_refinement", "stopped": "stopped",
+              "failed": "failed"}
 log = logging.getLogger("otchri")
 
 
@@ -346,6 +354,28 @@ class Job:
         self._sul: ProjectSUL | None = None
         self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
         self.independence: dict[str, Any] | None = None
+        self.earlier = False  # restored from an earlier session's event log
+
+    @classmethod
+    def restore(cls, project: Project, job_id: str, events: list[dict[str, Any]]) -> Job:
+        """A job of an earlier session, rebuilt from its events: its models and reports can be read, compared and
+        checked; it does not run again. One the session ended while it ran is 'interrupted', with its latest
+        hypothesis."""
+        job = cls(project, events[0]["params"])
+        job.id, job.earlier, job.started_at = job_id, True, events[0]["t"]
+        job.counts.update({k: events[-1].get(k, 0) for k in job.counts})
+        for event in events:
+            if "model" in event:
+                job._latest = event["model"]
+            if event["type"] == "hypothesis":
+                job.round = event["round"]
+            job.events.append({k: v for k, v in event.items() if k != "model"})
+        last = events[-1]
+        job.status = job.phase = END_STATUS.get(last["type"], "interrupted")
+        if last["type"] in ("final", "time_limit") and "model" in last:
+            job.model = last["model"]
+        job.report, job.error = last.get("report"), last.get("error")
+        return job
 
     # -- event stream --------------------------------------------------------------------------------------------
     def _emit(self, event: dict[str, Any]) -> None:
@@ -418,6 +448,20 @@ class Job:
         out["summary"] = summary
         return out
 
+    def brief(self) -> dict[str, Any]:
+        """What the agent needs to decide its next step: the one-line summary, the size, and anything it must act
+        on (a report, a warning, merge candidates, an error). status_dict has everything."""
+        hyps = [e["states"] for e in self.events if e["type"] == "hypothesis"]
+        progress = self.progress()
+        out: dict[str, Any] = {"job_id": self.id, "status": self.status, "summary": progress["summary"],
+                               "hypothesis_states": hyps[-1] if hyps else None,
+                               "system_queries": self.counts["queries"], "reused_from_store": self.counts["reused"]}
+        if self.earlier:
+            out["session"] = "earlier"
+        if "warning" in progress:
+            out["warning"] = progress["warning"]
+        return out | self._extras(note=self.status == "running" and self.round == 0)
+
     def status_dict(self) -> dict[str, Any]:
         hyps = [e for e in self.events if e["type"] == "hypothesis"]
         cexs = [e for e in self.events if e["type"] == "counterexample"]
@@ -435,7 +479,14 @@ class Job:
         if self.params.get("workers", 1) > 1:
             out["parallel"] = {"workers": self.workers, "requested": self.params.get("workers", 1),
                                "independence": self.independence}
-        if len(self.params["alphabet"]) > FEATURE_SIZE:
+        if self.earlier:
+            out["session"] = "earlier"
+        return out | self._extras(note=True)
+
+    def _extras(self, note: bool) -> dict[str, Any]:
+        """The parts of a status the agent must act on: the size note, a report, merge candidates, an error."""
+        out: dict[str, Any] = {}
+        if note and len(self.params["alphabet"]) > FEATURE_SIZE:
             out["note"] = (f"{len(self.params['alphabet'])} inputs in one job. Learning cost grows quickly with the "
                            "input alphabet; unless this question needs them all together, learn one feature at a "
                            f"time (about 4-{FEATURE_SIZE} inputs, start_learning(alphabet=[...])) and combine "
@@ -625,32 +676,131 @@ class Job:
                     "report": self.report})
 
 
+class Batch:
+    """The same feature learned on several adapters (implementations, configurations) one after another: each
+    adapter is loaded, then learned with the same parameters. A job that does not finish (it needs refinement, or
+    fails) ends the batch, since its abstraction likely needs work on the others too."""
+
+    def __init__(self, jobs: Jobs, adapters: list[dict[str, Any]], params: dict[str, Any]):
+        self.id = "batch_" + uuid.uuid4().hex[:8]
+        self.jobs, self.params = jobs, params
+        self.items: list[dict[str, Any]] = [{"adapter": a} for a in adapters]
+        self.status = "running"
+        self.error: str | None = None
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True, name=self.id)
+
+    def _run(self) -> None:
+        p = self.jobs.project
+        for item in self.items:
+            spec = item["adapter"]
+            if self.stop_event.is_set():
+                self.status = "stopped"
+                return
+            try:
+                loaded = p.load_adapter(spec["path"], spec.get("config"), same_as=spec.get("same_as"))
+                item["adapter_id"] = loaded["adapter_id"]
+                if "same_as" in loaded:
+                    item["same_as"] = {k: v for k, v in loaded["same_as"].items() if k in ("ok", "reason")}
+                job = item["job"] = self.jobs._start(**self.params)
+            except Exception as exc:  # a batch thread must always end with a status
+                self.status, self.error = "failed", f"{spec['path']}: {type(exc).__name__}: {exc}"
+                return
+            if self.stop_event.is_set():  # stopped while the adapter loaded
+                job.stop_event.set()
+            job.thread.join()
+            if job.status not in ("done", "time_limit"):
+                self.status = "stopped"
+                self.error = f"{job.id} ended {job.status!r}; the adapters after it were not learned"
+                return
+        self.status = "done"
+
+    def current(self) -> Job | None:
+        jobs = [item["job"] for item in self.items if "job" in item]
+        return jobs[-1] if jobs else None
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        job = self.current()
+        if job is not None:
+            job.stop_event.set()
+
+    def brief(self) -> dict[str, Any]:
+        rows = []
+        for item in self.items:
+            spec = item["adapter"]
+            row: dict[str, Any] = {"adapter": Path(spec["path"]).name}
+            if spec.get("config"):
+                row["config"] = spec["config"]
+            if "job" in item:
+                job: Job = item["job"]
+                brief = job.brief()
+                row |= {k: v for k, v in brief.items() if k not in ("system_queries", "reused_from_store")}
+            elif "adapter_id" in item:
+                row["adapter_id"] = item["adapter_id"]
+            if "same_as" in item:
+                row["same_as"] = item["same_as"]
+            rows.append(row)
+        out: dict[str, Any] = {"batch_id": self.id, "status": self.status, "jobs": rows}
+        if self.error:
+            out["error"] = self.error
+        return out
+
+
 class Jobs:
     """At most one running learning job per project: the target has one state."""
 
     def __init__(self, project: Project):
         self.project = project
         self.jobs: dict[str, Job] = {}
+        self.batches: dict[str, Batch] = {}
+        self.latest: str | None = None  # the job or batch started last
+        self._restore()
 
-    def start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
-              walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
-              seed: int = 1, workers: int = 1, time_limit_s: float | None = None) -> Job:
-        if algorithm not in ALGORITHMS:
-            raise ValueError(f"algorithm must be one of {sorted(ALGORITHMS)}")
-        if not 1 <= workers <= parallel.MAX_WORKERS:
-            raise ValueError(f"workers must be between 1 and {parallel.MAX_WORKERS}")
-        if time_limit_s is not None and time_limit_s <= 0:
-            raise ValueError("time_limit_s must be positive (or left out for no limit)")
-        for key, value, least in (("walks_per_state", walks_per_state, 0), ("walk_len", walk_len, 1),
-                                  ("max_states", max_states, 1), ("max_outputs", max_outputs, 1)):
-            if value < least:
-                raise ValueError(f"{key} must be at least {least}, got {value}")
+    def _restore(self) -> None:
+        """Jobs of earlier sessions, from the project's event log, with the state labels given to them."""
+        events: dict[str, list[dict[str, Any]]] = {}
+        for e in self.project.store.events(kind="learning"):
+            events.setdefault(e["data"]["job"], []).append(e["data"])
+        for job_id, evs in events.items():
+            # a parallel job checks its workers before it starts; one stopped before it started has nothing to restore
+            first = next((i for i, e in enumerate(evs) if e["type"] == "started"), None)
+            if first is not None:
+                self.jobs[job_id] = Job.restore(self.project, job_id, evs[first:])
+        for e in self.project.store.events(kind="labels"):
+            if e["data"]["job"] in self.jobs:
+                self.jobs[e["data"]["job"]].labels = e["data"]["labels"]
+
+    def start(self, **kw: Any) -> Job:
+        """Start a learning job on the current adapter (see _start for the parameters)."""
+        _check_params(**kw)
+        self.ensure_idle()
+        return self._start(**kw)
+
+    def start_batch(self, adapters: list[dict[str, Any]], **kw: Any) -> Batch:
+        """Learn the same feature (the same parameters) on each adapter in turn: {"path", "config", "same_as"}."""
+        if not adapters:
+            raise ValueError("adapters must list at least one adapter: {'path': ..., 'config': {...}}")
+        for spec in adapters:
+            if not isinstance(spec, dict) or "path" not in spec or set(spec) - {"path", "config", "same_as"}:
+                raise ValueError(f"each adapter is {{'path': ..., 'config': {{...}}, 'same_as': ...}}, got {spec!r}")
+            if not Path(spec["path"]).is_file():
+                raise FileNotFoundError(f"no adapter file {spec['path']}")
+        _check_params(**kw)
+        self.ensure_idle()
+        self.project._require_mapper()
+        batch = Batch(self, adapters, kw)
+        self.batches[batch.id] = batch
+        self.latest = batch.id
+        batch.thread.start()
+        return batch
+
+    def _start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
+               walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
+               seed: int = 1, workers: int = 1, time_limit_s: float | None = None) -> Job:
         scenarios = [s["inputs"] for s in self.project.scenarios()]
         if oracle == "auto":
             oracle = "combined" if scenarios else "random_w"
-        if oracle not in oracles.ORACLES:
-            raise ValueError(f"oracle must be 'auto' or one of {oracles.ORACLES}")
-        self.ensure_idle()
         self.project._require_mapper()
         inputs = self.project.inputs()
         alphabet = alphabet or sorted(inputs)
@@ -667,14 +817,22 @@ class Jobs:
                                  "adapter_id": self.project.adapter_id,
                                  "mapper_id": self.project.mapper_id})
         self.jobs[job.id] = job
+        if not any(b.status == "running" for b in self.batches.values()):
+            self.latest = job.id
         job.thread.start()
         return job
 
     def ensure_idle(self) -> None:
-        """The target has one state: refuse to touch it while a job is learning."""
-        running = [j for j in self.jobs.values() if j.status == "running"]
+        """The target has one state: refuse to touch it while a job (or a batch of jobs) is learning."""
+        running = [b for b in self.batches.values() if b.status == "running"]
+        running += [j for j in self.jobs.values() if j.status == "running"]
         if running:
-            raise ValueError(f"learning job {running[0].id} is running and owns the target; wait or stop_job")
+            raise ValueError(f"learning {running[0].id} is running and owns the target; wait or stop_job")
+
+    def get_batch(self, batch_id: str) -> Batch:
+        if batch_id not in self.batches:
+            raise ValueError(f"no batch {batch_id}")
+        return self.batches[batch_id]
 
     def get(self, job_id: str | None = None) -> Job:
         if job_id is None:
@@ -684,3 +842,21 @@ class Jobs:
         if job_id not in self.jobs:
             raise ValueError(f"no job {job_id}")
         return self.jobs[job_id]
+
+
+def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int = 1,
+                  time_limit_s: float | None = None, walks_per_state: int = 60, walk_len: int = 16,
+                  max_states: int = 40, max_outputs: int = 40, **_: Any) -> None:
+    """Reject bad learning parameters before anything starts."""
+    if algorithm not in ALGORITHMS:
+        raise ValueError(f"algorithm must be one of {sorted(ALGORITHMS)}")
+    if oracle != "auto" and oracle not in oracles.ORACLES:
+        raise ValueError(f"oracle must be 'auto' or one of {oracles.ORACLES}")
+    if not 1 <= workers <= parallel.MAX_WORKERS:
+        raise ValueError(f"workers must be between 1 and {parallel.MAX_WORKERS}")
+    if time_limit_s is not None and time_limit_s <= 0:
+        raise ValueError("time_limit_s must be positive (or left out for no limit)")
+    for key, value, least in (("walks_per_state", walks_per_state, 0), ("walk_len", walk_len, 1),
+                              ("max_states", max_states, 1), ("max_outputs", max_outputs, 1)):
+        if value < least:
+            raise ValueError(f"{key} must be at least {least}, got {value}")

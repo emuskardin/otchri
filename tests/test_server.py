@@ -61,7 +61,7 @@ def test_learning_tools_over_mcp(shop_project):
     assert mset.structured_content["conflicts"] == 0
     assert scenarios.structured_content["scenarios"] == 2
     assert start.structured_content["status"] == "running"
-    assert start.structured_content["params"]["oracle"] == "combined"
+    assert start.structured_content["oracle"] == "combined"
     assert status.structured_content["status"] == "done"
     states = status.structured_content["hypothesis_states"]
     assert "reached by" in hyp.content[0].text
@@ -70,8 +70,11 @@ def test_learning_tools_over_mcp(shop_project):
     (job,) = listed.structured_content["result"]
     assert job["states"] == states and job["adapter_id"]
     assert not dist.structured_content["equivalent"] and dist.structured_content["differences"]
-    (same,) = _call(shop_project, [("compare_models", {"job_a": job["job_id"], "job_b": job["job_id"]})])
-    assert same.is_error  # a fresh server has no jobs: job ids are per session
+    # a new session restores the job from the event log: its model can be compared without learning again
+    (same, listed_again) = _call(shop_project, [("compare_models", {"job_a": job["job_id"], "job_b": job["job_id"]}),
+                                                ("list_jobs", {})])
+    assert same.structured_content["equivalent"]
+    assert listed_again.structured_content["result"][0]["session"] == "earlier"
     tools = {e["data"]["name"] for e in shop_project.store.events() if e["kind"] == "tool"}
     assert {"set_mapper", "start_learning", "job_status"} <= tools
 
@@ -112,7 +115,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
 
     load_conn(project, tmp_path)
     (tmp_path / "conn2.py").write_text((tmp_path / "conn.py").read_text().replace('"DATA"', '"DATA2"'))
-    learn = [("start_learning", {"walks_per_state": 10}), ("job_status", {"wait_s": 60})]
+    learn = [("start_learning", {"walks_per_state": 10}), ("job_status", {"wait_s": 60, "verbose": True})]
     results = _call(project, [
         ("set_budget", {"max_queries": 10_000}),
         ("validate_adapter", {}),
@@ -169,8 +172,8 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
             await client.call_tool("start_learning", {"walks_per_state": 10})
             await client.call_tool("job_status", {"wait_s": 60})
             listed = (await client.call_tool("list_jobs", {})).structured_content["result"]
-            return (await client.call_tool("compare_models", {"job_a": listed[0]["job_id"],
-                                                              "job_b": listed[1]["job_id"]})).structured_content
+            return (await client.call_tool("compare_models", {"job_a": listed[-2]["job_id"],
+                                                              "job_b": listed[-1]["job_id"]})).structured_content
 
     diff = anyio.run(compare)
     assert not diff["equivalent"]

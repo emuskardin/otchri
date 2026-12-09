@@ -17,11 +17,11 @@ import anyio
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from otchri.adapter.host import AdapterError
+from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import model as analysis
 from otchri.analysis import properties
 from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project
-from otchri.learning.jobs import Jobs
+from otchri.learning.jobs import Job, Jobs
 from otchri.learning.refine import probe_params as probe_param_classes
 from otchri.learning.refine import volatility
 
@@ -77,13 +77,25 @@ Example:
 log = logging.getLogger("otchri")
 
 RAW_LIMIT = 4000  # characters of one raw observation shown in a tool result
+VALIDATE_RAW_LIMIT = 1000  # ...in validate_adapter, which shows one per input (get_run has them whole)
+WAIT_MAX_S = 1800  # job_status(wait_s) blocks at most this long; it returns early on anything to act on
 
 
 def _clip(raw: Any, limit: int = RAW_LIMIT) -> Any:
     text = json.dumps(raw)
     if len(text) <= limit:
         return raw
-    return {"__truncated__": True, "chars": len(text), "head": text[:limit]}
+    return {"__truncated__": True, "chars": len(text), "head": text[:limit], "whole": "get_run(run_id)"}
+
+
+def _label(path: str | None, config: dict[str, Any] | None, full: bool = False) -> str:
+    """An adapter as a person names it: its file and config, e.g. 'asyncssh.py {"port":2201}' (the whole path with
+    ``full``, when two adapter files share a name)."""
+    name = (path if full else Path(path).name) if path else "?"
+    if not config:
+        return name
+    text = json.dumps(config, separators=(",", ":"))
+    return f"{name} {text if len(text) <= 80 else text[:80] + '…'}"
 
 
 def _summary(value: Any, limit: int = 3000) -> Any:
@@ -105,7 +117,8 @@ def build_server(project: Project) -> MCPServer:
             took = round(time.time() - started, 3)
             if exc is None:
                 project.store.log_event("tool", {"name": fn.__name__, "args": _summary(args, 1000), "ok": True,
-                                                 "result": _summary(result), "s": took})
+                                                 "result": _summary(result), "s": took,
+                                                 "chars": len(json.dumps(result, default=str))})
                 log.info("tool %s ok (%.1fs)", fn.__name__, took)
                 return result
             project.store.log_event("tool", {"name": fn.__name__, "args": _summary(args, 1000), "ok": False,
@@ -137,6 +150,7 @@ def build_server(project: Project) -> MCPServer:
         return wrapped
 
     idle = jobs.ensure_idle
+    shown_inputs: set[str] = set()  # adapter versions whose input descriptions load_adapter returned this session
 
     @server.tool(description="How to write an adapter: the contract, rules, and an example.")
     def adapter_contract() -> str:
@@ -178,7 +192,16 @@ def build_server(project: Project) -> MCPServer:
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20) -> dict[str, Any]:
         idle()
-        return project.load_adapter(path, config, same_as=same_as, sample=sample)
+        before = project.store.adapter(project.adapter_id) if project.adapter_id else None
+        res = project.load_adapter(path, config, same_as=same_as, sample=sample)
+        # the agent has seen these descriptions: this session's load_adapter returned them for the previous version
+        if before is not None and before["id"] in shown_inputs and before["inputs"] == res["inputs"]:
+            res["inputs"] = sorted(res["inputs"])
+            res["inputs_unchanged"] = True
+            if before["params"] == res.get("params"):
+                res.pop("params", None)
+        shown_inputs.add(res["adapter_id"])
+        return res
 
     @server.tool(description="Every adapter version of this project, oldest first: id, the file it was loaded "
                              "from, config, inputs, its own stored traces, the version it inherits traces from "
@@ -195,15 +218,27 @@ def build_server(project: Project) -> MCPServer:
         report = project.validate_adapter()
         for entry in report["inputs"].values():
             if "raw" in entry:
-                entry["raw"] = _clip(entry["raw"])
+                entry["raw"] = _clip(entry["raw"], VALIDATE_RAW_LIMIT)
         return report
 
-    @server.tool(description="Reset the target, apply the abstract inputs in order, and return the raw observation "
-                             "of each step. The concrete trace is stored for later (re-)abstraction.")
+    @server.tool(description="Reset the target, apply the abstract inputs in order, and return each step's output "
+                             "symbol under the current mapper (raw=true, or no mapper yet: the raw observations; "
+                             "get_run(run_id) has them later too). The concrete trace is stored for later "
+                             "(re-)abstraction.")
     @guard
-    def run_word(inputs: list[str]) -> dict[str, Any]:
+    def run_word(inputs: list[str], raw: bool = False) -> dict[str, Any]:
         idle()
         res = project.run_word(inputs)
+        if project.mapper_id and not raw:
+            try:
+                outputs = project.map_raws([step["raw"] for step in res["steps"]])
+            except (AdapterError, AdapterTimeout):  # the mapper fails on this observation: show it raw
+                outputs = None
+            if outputs is not None and len(outputs) == len(res["steps"]):
+                for step, out in zip(res["steps"], outputs, strict=True):
+                    del step["raw"]
+                    step["output"] = out
+                return res
         for step in res["steps"]:
             step["raw"] = _clip(step["raw"])
         return res
@@ -311,42 +346,74 @@ def build_server(project: Project) -> MCPServer:
                              "if they do not. `time_limit_s` ends the job after that many seconds with status "
                              "'time_limit' and keeps the latest hypothesis; since the last equivalence check (the "
                              "one that finds nothing) is usually the longest, the `time_limit` report says whether "
-                             "that hypothesis is likely final.")
+                             "that hypothesis is likely final. `adapters` ([{path, config, same_as}, ...]) learns the "
+                             "same feature on each adapter in turn (implementations, configurations) as one batch: "
+                             "each is loaded, then learned with these parameters; the batch ends early if a job "
+                             "needs refinement. job_status then waits for the whole batch.")
     @guard
     def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                        walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
-                       seed: int = 1, workers: int = 1, time_limit_s: float | None = None) -> dict[str, Any]:
-        job = jobs.start(algorithm=algorithm, oracle=oracle, alphabet=alphabet, walks_per_state=walks_per_state,
-                         walk_len=walk_len, max_states=max_states, max_outputs=max_outputs, seed=seed,
-                         workers=workers, time_limit_s=time_limit_s)
-        return job.status_dict()
+                       seed: int = 1, workers: int = 1, time_limit_s: float | None = None,
+                       adapters: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        kw = {"algorithm": algorithm, "oracle": oracle, "alphabet": alphabet, "walks_per_state": walks_per_state,
+              "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs, "seed": seed,
+              "workers": workers, "time_limit_s": time_limit_s}
+        if adapters is not None:
+            return jobs.start_batch(adapters, **kw).brief()
+        job = jobs.start(**kw)
+        return job.brief() | {"oracle": job.params["oracle"]}
 
-    @server.tool(description="Status of a learning job (default: the latest): round, hypothesis size, queries, last "
-                             "counterexample, `progress` (phase, equivalence tests done of planned, states per "
-                             "round, rate, a one-line summary, and a warning when the model keeps growing), and the "
-                             "refinement report when it needs refinement. wait_s (max 120) blocks until the job "
-                             "leaves 'running' or the time is up, sending the summary as progress notifications.")
+    @server.tool(description="Status of a learning job or batch (default: the one started last): a one-line "
+                             "summary (phase, round, equivalence tests done of planned, rate, time left), the "
+                             "hypothesis size, and anything to act on: a refinement or time-limit report, a warning "
+                             "when the model keeps growing, merge candidates. verbose=true adds the parameters, "
+                             "counters and states per round. wait_s (up to 1800) blocks until the job or batch "
+                             "ends or a warning appears, sending the summary as progress notifications: wait long "
+                             "rather than polling often.")
     @guard
-    async def job_status(job_id: str | None = None, wait_s: float = 0,
+    async def job_status(job_id: str | None = None, wait_s: float = 0, verbose: bool = False,
                          ctx: Context | None = None) -> dict[str, Any]:
-        job = jobs.get(job_id)
-        deadline = time.time() + min(max(wait_s, 0), 120)
+        batch = None
+        if (job_id or jobs.latest or "").startswith("batch_"):
+            batch = jobs.get_batch(job_id or jobs.latest)
+        job = None if batch else jobs.get(job_id)
+
+        def current() -> Job | None:
+            return batch.current() if batch else job
+
+        def warned() -> bool:
+            j = current()
+            return j is not None and j.status == "running" and "warning" in j.progress()
+
+        deadline = time.time() + min(max(wait_s, 0), WAIT_MAX_S)
+        # a warning already there when the wait began does not end it; one that appears does (per job in a batch)
+        warned_job = current() if warned() else None
         last = None
-        while job.status == "running" and time.time() < deadline:
-            summary = job.progress()["summary"]
+        while (batch or job).status == "running" and time.time() < deadline and (
+                current() is warned_job or not warned()):
+            j = current()
+            summary = (f"{j.id}: " if batch and j else "") + (j.progress()["summary"] if j else "loading adapter")
             if ctx is not None and summary != last:
-                await ctx.report_progress(job.round, None, summary)
+                await ctx.report_progress(j.round if j else 0, None, summary)
                 last = summary
             await anyio.sleep(0.5)
-        return job.status_dict()
+        if batch:
+            return batch.brief()
+        return job.status_dict() if verbose else job.brief()
 
     @server.tool(description="Ask a running learning job to stop at its next query.")
     @guard
     def stop_job(job_id: str | None = None) -> dict[str, Any]:
+        if (job_id or jobs.latest or "").startswith("batch_"):
+            batch = jobs.get_batch(job_id or jobs.latest)
+            batch.stop()
+            batch.thread.join(timeout=30)
+            return batch.brief()
         job = jobs.get(job_id)
-        job.stop_event.set()
-        job.thread.join(timeout=30)
-        return job.status_dict()
+        if job.status == "running":
+            job.stop_event.set()
+            job.thread.join(timeout=30)
+        return job.brief()
 
     @server.tool(description="The learned model of a job (or its latest hypothesis while running). format: 'text' "
                              "(compact listing per state), 'json', or 'dot'.")
@@ -400,16 +467,20 @@ def build_server(project: Project) -> MCPServer:
         project.store.log_event("labels", {"job": job.id, "labels": job.labels})
         return job.labels
 
-    @server.tool(description="All learning jobs of this session: id, status, adapter, mapper, alphabet, states. "
-                             "Use the ids with compare_models.")
+    @server.tool(description="All learning jobs of this project, earlier sessions' included: id, status, adapter, "
+                             "mapper, alphabet, states. Use the ids with compare_models, get_hypothesis, "
+                             "check_property.")
     @guard
     def list_jobs() -> list[dict[str, Any]]:
         out = []
         for j in jobs.jobs.values():
             m = j.latest_model
-            out.append({"job_id": j.id, "status": j.status, "adapter_id": j.params["adapter_id"],
-                        "mapper_id": j.params["mapper_id"], "alphabet": j.params["alphabet"],
-                        "states": len(m["states"]) if m else None})
+            row = {"job_id": j.id, "status": j.status, "adapter_id": j.params["adapter_id"],
+                   "mapper_id": j.params["mapper_id"], "alphabet": j.params["alphabet"],
+                   "states": len(m["states"]) if m else None}
+            if j.earlier:
+                row["session"] = "earlier"
+            out.append(row)
         return out
 
     @server.tool(description="Differential learning: compare the models of two jobs, e.g. two implementations or "
@@ -439,6 +510,60 @@ def build_server(project: Project) -> MCPServer:
         if model is None:
             raise ValueError("the job has no hypothesis yet")
         return model
+
+    @server.tool(description="Record a result as soon as you have confirmed it, so it survives this session: kind "
+                             "'finding' (confirmed behaviour, with the input word, outputs, jobs and run ids that "
+                             "show it), 'note' (a decision or fact a later session needs: why an input was left "
+                             "out, which adapter version is the good one), 'question' (open, still to check) or "
+                             "'retracted'. Pass `id` to replace an earlier entry. project_summary lists them all.")
+    @guard
+    def record_finding(title: str, detail: str = "", kind: str = "finding", inputs: list[str] | None = None,
+                       job_ids: list[str] | None = None, run_ids: list[int] | None = None,
+                       id: str | None = None) -> dict[str, Any]:  # noqa: A002
+        return project.record_finding(title, detail, kind, finding_id=id, inputs=inputs, jobs=job_ids,
+                                      runs=run_ids)
+
+    @server.tool(description="Where this project stands, in a few lines: adapters (latest version per file and "
+                             "config), the mapper, inputs, scenarios, every learning job (earlier sessions' "
+                             "included: their models can be read, compared and checked without learning again), "
+                             "recorded findings, notes and open questions, and the budget used. Call it first when "
+                             "you continue work on an existing project.")
+    @guard
+    def project_summary() -> dict[str, Any]:
+        labels: dict[str, str] = {}
+        latest: dict[str, dict[str, Any]] = {}
+        versions = project.adapters()
+        origins: dict[str, set[str]] = {}
+        for a in versions:
+            origins.setdefault(Path(a["origin"]).name if a["origin"] else "?", set()).add(a["origin"])
+        for a in versions:
+            shared = len(origins[Path(a["origin"]).name if a["origin"] else "?"]) > 1
+            label = labels[a["id"]] = _label(a["origin"], a["config"], full=shared)
+            entry = latest.setdefault(label, {"versions": 0})
+            entry |= {"id": a["id"], "traces": a["traces"], "versions": entry["versions"] + 1}
+            entry.pop("current", None)  # the flag belongs to the version shown, the latest one
+            if a["current"]:
+                entry["current"] = True
+        mid = project.mapper_id
+        job_lines = []
+        for j in jobs.jobs.values():
+            m = j.latest_model
+            size = f"{len(m['states'])} states" if m else "no model"
+            line = (f"{j.id} {j.status}, {size} | {labels.get(j.params['adapter_id'], j.params['adapter_id'])} | "
+                    f"{','.join(j.params['alphabet'])}")
+            job_lines.append(line + (" | earlier session" if j.earlier else ""))
+        out: dict[str, Any] = {
+            "adapters": latest, "current_adapter": project.adapter_id,
+            "mapper": {"id": mid, "path": project.store.mapper_origin(mid)} if mid else None,
+            "inputs": sorted(project.inputs()) if project.adapter_id else [],
+            "scenarios": len(project.store.get_meta("scenarios", [])),
+            "jobs": job_lines, "findings": project.findings(),
+            "budget_used": project.store.counts()}
+        running = [b.id for b in jobs.batches.values() if b.status == "running"]
+        running += [j.id for j in jobs.jobs.values() if j.status == "running"]
+        if running:
+            out["running"] = running
+        return out
 
     @server.tool(description="The Otchri playbook: the recommended workflow from interface to findings. Read first.")
     def playbook() -> str:

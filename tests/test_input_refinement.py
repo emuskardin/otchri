@@ -197,11 +197,14 @@ def test_job_status_streams_progress_over_mcp(project, tmp_path):
     async def go():
         async with Client(build_server(project)) as client:
             await client.call_tool("start_learning", {"max_states": 14, "walks_per_state": 40, "walk_len": 30})
+            # the wait ends early when the growth warning appears; waiting again runs to the end
+            warned = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)
             res = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)
-            return res.structured_content
+            return warned.structured_content, res.structured_content
 
-    status = anyio.run(go)
-    assert status["status"] == "needs_refinement" and "summary" in status["progress"]
+    warned, status = anyio.run(go)
+    assert warned["status"] == "running" and "warning" in warned
+    assert status["status"] == "needs_refinement" and "summary" in status
     assert seen and all(isinstance(m, str) and "queries" in m for m in seen)
 
 

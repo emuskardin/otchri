@@ -22,6 +22,10 @@ first login/logout/session, then the cart and checkout. Keep each alphabet small
 each run as an independent experiment from the reset state; learn a combination of features only when a question
 needs it. One adapter can define all actions; `start_learning(alphabet=[...])` picks a feature's inputs.
 
+Continuing a project: call `project_summary` first. It lists the adapters, the mapper, every learning job (earlier
+sessions' included: their models can be read, compared and checked without learning them again) and the findings,
+notes and open questions recorded so far. Do not redo what it already covers.
+
 1. **Understand the interface.** Read the target's API description (e.g. its OpenAPI document), list its features,
    and pick the inputs of the first feature you will learn (see above). Prefer actions that change or reveal state. Where a parameter value may
    change behavior (a quantity, a role, a payload, valid or invalid credentials), give the action a few named
@@ -52,8 +56,12 @@ needs it. One adapter can define all actions; `start_learning(alphabet=[...])` p
    that exercise it (reusing a session after logout, paying then cancelling then ordering again, repeating a
    step, skipping a step). Learning checks them against every hypothesis and explores around them.
 
-5. **Learn.** `start_learning()`, then poll `job_status(wait_s=...)`; its `progress.summary` says where the job is
-   (round, equivalence tests done of planned, query rate), and `progress.warning` appears when the hypothesis keeps
+5. **Learn.** `start_learning()`, then wait with `job_status(wait_s=...)`; its `summary` says where the job is
+   (round, equivalence tests done of planned, query rate). Wait long (up to 1800 s): the call returns as soon as
+   the job ends or a warning appears, and every short poll costs a whole turn. To learn the same feature on several
+   implementations or configurations, pass them all at once: `start_learning(alphabet=[...], adapters=[{"path":
+   ..., "config": {...}}, ...])` learns each in turn, and one `job_status` waits for all. A `warning` appears when
+   the hypothesis keeps
    growing round after round: check the abstraction for unbounded behaviour before the state budget runs out.
    Most of the time goes into equivalence tests, and they can run in parallel: `start_learning(workers=N)` runs N
    copies of your adapter. Only do this if the copies cannot see each other: give each its own resources through
@@ -89,7 +97,9 @@ needs it. One adapter can define all actions; `start_learning(alphabet=[...])` p
    payment since the last checkout; after logout, authenticated actions fail until the next login. Use
    `shortest_path`, `model_query` and `distinguishing_sequence` for other questions. To compare two
    implementations or interfaces, learn both with the same alphabet and mapper and use `compare_models`. Confirm
-   every violation or difference on the real system with `run_word`.
+   every violation or difference on the real system with `run_word`. As soon as a finding is confirmed,
+   `record_finding` it (input word, outputs, job and run ids), and record decisions a later session needs as notes
+   and what is still open as questions: they outlive the session, the conversation may not.
 
 7. **Report** each finding with its input sequence, the observed outputs, and why it is wrong; then the model's
    size, the number of queries, and the refinements you needed (mapper versions, input splits).
