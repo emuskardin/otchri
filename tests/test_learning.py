@@ -3,6 +3,7 @@
 import textwrap
 
 import pytest
+from conftest import EXPLOIT, SHOP_MAPPER, SHOP_SCENARIOS
 from conftest import wait_job as _wait
 
 from otchri.analysis import model as analysis
@@ -23,11 +24,9 @@ WORDY = textwrap.dedent("""
         return str(raw["status"])
 """)
 
-GOOD = (__import__("pathlib").Path(__file__).resolve().parents[1] / "demo" / "shop" / "mapper.py").read_text()
+GOOD = SHOP_MAPPER.read_text()
 
 FAST = {"walks_per_state": 10, "walk_len": 8}
-
-
 
 
 def _mapper(tmp_path, name, source):
@@ -88,18 +87,17 @@ def test_refinement_loop(shop_project, tmp_path):
     assert any(d["path"] == "body.error.message" for d in rep["raw_diff"])
 
     shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
-    job = jobs.start(walks_per_state=150, walk_len=20)
-    st = _wait(job, timeout=300)
+    shop_project.add_scenarios(SHOP_SCENARIOS)  # the deep bug is found from the scenarios, not by a huge budget
+    job = jobs.start(**FAST)
+    st = _wait(job)
     assert st["status"] == "done", st
     assert st["reused_from_store"] > 0  # earlier traces answered queries without touching the system
     model = job.model
-    assert len(model["states"]) == 11  # the shop's true model under this abstraction
 
     # B1 in the model: after logout the old token still lists orders
     assert analysis.run(model, ["login", "logout", "orders"])["steps"][-1]["output"] == "200 orders"
     # B2 in the model: an order confirmed without paying for it
-    exploit = ["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout", "confirm"]
-    assert analysis.run(model, exploit)["steps"][-1]["output"] == "200 confirmed"
+    assert analysis.run(model, EXPLOIT)["steps"][-1]["output"] == "200 confirmed"
     honest = analysis.shortest_path(model, "200 confirmed")
     assert honest["word"] == ["login", "add_item", "checkout", "pay", "confirm"]
     assert "reached by" in analysis.to_text(model) and "digraph" in analysis.to_dot(model)

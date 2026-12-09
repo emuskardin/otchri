@@ -102,6 +102,7 @@ class Run:
         self.params: list[Combo] = []
         self.raws: list[Any] = []
         self.started = time.perf_counter()
+        self.run_id: int | None = None
 
     def reset(self) -> None:
         (self.host or self.project._ensure_host()).reset()
@@ -114,16 +115,21 @@ class Run:
         return raw
 
     def finish(self, error: BaseException | None = None) -> int:
-        """Record the run: complete, or failed with the steps that succeeded and a description of ``error``."""
+        """Record the run: complete, or failed with the steps that succeeded and a description of ``error``. A run
+        is recorded once: finishing it again returns its id."""
+        if self.run_id is not None:
+            return self.run_id
         message = None
         if error is not None:
             where = f"step {len(self.raws)} ({self.actions[-1]})" if self.actions else "reset"
             message = f"{where}: {error}"
             if isinstance(error, AdapterError) and error.traceback:
                 message += "\n" + error.traceback
-        return self.project.store.add_run(self.aid, self.actions, self.raws, status=ERROR if error else COMPLETE,
-                                          error=message, purpose=self.purpose, params=self.params,
-                                          wall_s=time.perf_counter() - self.started)
+        self.run_id = self.project.store.add_run(self.aid, self.actions, self.raws,
+                                                 status=ERROR if error else COMPLETE, error=message,
+                                                 purpose=self.purpose, params=self.params,
+                                                 wall_s=time.perf_counter() - self.started)
+        return self.run_id
 
 
 class Project:
@@ -223,27 +229,20 @@ class Project:
                                                                             for r in raws]
 
         with self._lock:
-            for t in picks:
-                self._check_budget(len(t.actions))
-                run, error = Run(self, "same_as_check"), None
-                try:
-                    run.reset()
-                    for action, combo in zip(t.actions, t.params, strict=True):
-                        run.step(action, combo)
-                except (AdapterError, AdapterTimeout) as exc:
-                    error = exc
-                run_id = run.finish(error)
-                fail = {"ok": False, "inherited_traces": 0, "checked": picks.index(t) + 1, "old_run": t.run_id,
-                        "new_run": run_id, "inputs": [concrete_name(a, c) for a, c in zip(t.actions, t.params,
-                                                                                           strict=True)]}
-                if error is not None:
-                    return fail | {"reason": f"the new version failed: {str(error).splitlines()[0]}"}
-                for i, (a, b) in enumerate(zip(observed(t.raws), observed(run.raws), strict=True)):
+            for checked, t in enumerate(picks, 1):
+                res = self.execute(list(zip(t.actions, t.params, strict=True)), purpose="same_as_check")
+                fail = {"ok": False, "inherited_traces": 0, "checked": checked, "old_run": t.run_id,
+                        "new_run": res["run_id"],
+                        "inputs": [concrete_name(a, c) for a, c in zip(t.actions, t.params, strict=True)]}
+                if res["status"] != COMPLETE:
+                    return fail | {"reason": f"the new version failed: {res['error'].splitlines()[0]}"}
+                new_raws = [st["raw"] for st in res["steps"]]
+                for i, (a, b) in enumerate(zip(observed(t.raws), observed(new_raws), strict=True)):
                     if a != b:
                         what = "output" if compare == "outputs" else "raw observation"
                         return fail | {
                             "step": i, "old": a if compare == "outputs" else t.raws[i],
-                            "new": b if compare == "outputs" else run.raws[i],
+                            "new": b if compare == "outputs" else new_raws[i],
                             "reason": f"step {i} gives a different {what} than the old version's run "
                                       f"{t.run_id}. If the system is not deterministic there (probe_volatility), "
                                       "abstract that field in the mapper; otherwise the change is not "
@@ -399,8 +398,8 @@ class Project:
         class combinations each step stood for), like traces, so splitting or merging inputs never strands them:
         a step that now spans several inputs takes the one of its first combination."""
         stored = self.store.get_meta("scenarios", [])
-        if not stored or self.adapter_id is None:
-            return stored
+        if not stored:  # scenarios are only added once there is an adapter
+            return []
         ab = self.input_abstraction()
         out = []
         for sc in stored:

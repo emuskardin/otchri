@@ -155,8 +155,7 @@ class ProjectSUL(SUL):
         run = Run(self.project, self.purpose)
 
         def step(letter) -> str:
-            action, combo = self.abstraction.parse(letter, self.rng)
-            symbol = self.project.map_raws([run.step(action, combo)])[0]
+            symbol = self._map(run, run.step(*self.abstraction.parse(letter, self.rng)))
             outputs.append(symbol)
             return symbol
 
@@ -194,7 +193,7 @@ class ProjectSUL(SUL):
         try:
             run.reset()
             for i, (action, combo) in enumerate(steps):
-                symbol = self.project.map_raws([run.step(action, combo)])[0]
+                symbol = self._map(run, run.step(action, combo))
                 symbols.append(symbol)
                 if dead is not None and symbol != dead:
                     break  # a terminal output was not terminal: recorded below, then reported
@@ -208,7 +207,7 @@ class ProjectSUL(SUL):
                     if cut:
                         break
         except (AdapterError, AdapterTimeout) as exc:
-            run.finish(exc)
+            run.finish(exc)  # no-op when _map already recorded it
             raise
         run_id = run.finish()
         self._record(word[:len(symbols)], symbols, run_id, parallel)
@@ -220,6 +219,15 @@ class ProjectSUL(SUL):
                 self.counts["skipped_steps"] += len(word) - len(symbols)
             symbols += [dead] * (len(word) - len(symbols))
         return symbols
+
+    def _map(self, run: Run, raw: Any) -> str:
+        """The output symbol of one step. If the mapper fails, the run so far is still recorded as complete: the
+        system answered every step, so a fixed mapper can use it without querying again."""
+        try:
+            return self.project.map_raws([raw])[0]
+        except (AdapterError, AdapterTimeout):
+            run.finish()
+            raise
 
     def _record(self, inputs: tuple, symbols: list[str], run_id: int, parallel: bool) -> None:
         with self._lock:
@@ -529,73 +537,12 @@ class Job:
 
     # -- the run ---------------------------------------------------------------------------------------------------
     def _run(self) -> None:
-        p, params = self.project, self.params
         started = time.perf_counter()
         try:
-            with p._lock:
-                view = p.view()
-                self.abstraction = view.abstraction
-                if view.conflicts:
-                    raise Stop("conflict", conflict=view.conflicts[0])
-                terminal = p.terminal_outputs()
-                violations = view.tree.terminal_violations(terminal)
-                if violations:
-                    raise Stop("terminal_violation", violations[0])
-                random.seed(params["seed"])
-                alphabet = params["alphabet"]
-                sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
-                                             random.Random(params["seed"]), self.counts, terminal)
-                if params.get("time_limit_s"):
-                    sul.deadline = self.started_at + params["time_limit_s"]
-                if params.get("workers", 1) > 1:
-                    self._start_workers(view, sul)
-                inner = oracles.build(params["oracle"], alphabet, sul, scenarios=params["scenarios"],
-                                      walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
-                                      seed=params["seed"])
-                oracle = RecordingOracle(inner, sul, self._emit, lambda: self.round)
-                self._emit({"type": "started", "params": params, "seeded_traces": len(view.runs)})
-                # Otchri's observation tree is the cache and the nondeterminism check: unlike AALpy's CacheSUL
-                # it keeps the run ids a refinement report needs, and it persists across jobs and mappers.
-                # Always Mealy, never DFA/Moore, even for accept/reject outputs: far fewer states, and the number
-                # of states drives the cost of learning.
-                mealy, info = ALGORITHMS[params["algorithm"]](alphabet, sul, oracle, automaton_type="mealy",
-                                                               cache_and_non_det_check=False, return_data=True,
-                                                               print_level=0, on_hypothesis=self._on_hypothesis)
-            self.model = model_to_dict(mealy)
-            self.stats = {k: v for k, v in info.items() if isinstance(v, int | float | str)}
-            self.status = "done"
-            self._emit({"type": "final", "states": len(self.model["states"]), "model": self.model})
-        except Stop as stop:
-            interference = None
-            if stop.kind == "conflict" and self._sul is not None and self._sul.parallel_runs:
-                try:
-                    with p._lock:
-                        interference = parallel.confirm(p, p.view(), stop.conflict, self._sul.parallel_runs,
-                                                        self.params["seed"])
-                except (AdapterError, AdapterTimeout) as exc:  # cannot tell: report the plain conflict
-                    log.info("%s interference check failed: %s", self.id, exc)
-            if interference:
-                self.report = interference
-                self._remember_independence({"ok": False, "workers": self.workers, "found_during": self.id})
-            elif stop.kind == "conflict":
-                self.report = conflict_report(p, stop.conflict)
-            elif stop.kind == "terminal_violation":
-                self.report = terminal_report(p, stop.detail)
-            elif stop.kind in ("output_variety", "state_budget"):
-                self.report = variety_report(p.view(), stop.kind, stop.detail)
-            elif stop.kind == "time_limit":
-                self.report = self._time_limit_report()
-                if self.report["likely_final"]:
-                    self.model = self._latest
-                self.status = "time_limit"  # last: pollers see the report
-                self._emit({"type": "time_limit", "states": self.report["hypothesis_states"],
-                            "report": self.report, **({"model": self.model} if self.model else {})})
-                return
-            else:
-                self.report = {"kind": stop.kind, **stop.detail}
-            self.status = "stopped" if stop.kind == "stopped" else "needs_refinement"  # last: pollers see the report
-            self._emit({"type": "refinement" if self.status == "needs_refinement" else "stopped",
-                        "report": self.report})
+            try:
+                self._learn()
+            except Stop as stop:  # reporting may query or map again, and fail: handled below like any failure
+                self._stopped(stop)
         except BudgetExceeded as exc:
             self.status, self.error = "stopped", str(exc)
             self._emit({"type": "stopped", "error": self.error})
@@ -606,6 +553,76 @@ class Job:
             self.stats["wall_s"] = round(time.perf_counter() - started, 3)
             if self._sul is not None:
                 self._stop_workers(self._sul)
+
+    def _learn(self) -> None:
+        p, params = self.project, self.params
+        with p._lock:
+            view = p.view()
+            self.abstraction = view.abstraction
+            if view.conflicts:
+                raise Stop("conflict", conflict=view.conflicts[0])
+            terminal = p.terminal_outputs()
+            violations = view.tree.terminal_violations(terminal)
+            if violations:
+                raise Stop("terminal_violation", violations[0])
+            random.seed(params["seed"])
+            alphabet = params["alphabet"]
+            sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
+                                         random.Random(params["seed"]), self.counts, terminal)
+            if params.get("time_limit_s"):
+                sul.deadline = self.started_at + params["time_limit_s"]
+            if params.get("workers", 1) > 1:
+                self._start_workers(view, sul)
+            inner = oracles.build(params["oracle"], alphabet, sul, scenarios=params["scenarios"],
+                                  walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
+                                  seed=params["seed"])
+            oracle = RecordingOracle(inner, sul, self._emit, lambda: self.round)
+            self._emit({"type": "started", "params": params, "seeded_traces": len(view.runs)})
+            # Otchri's observation tree is the cache and the nondeterminism check: unlike AALpy's CacheSUL
+            # it keeps the run ids a refinement report needs, and it persists across jobs and mappers.
+            # Always Mealy, never DFA/Moore, even for accept/reject outputs: far fewer states, and the number
+            # of states drives the cost of learning.
+            mealy, info = ALGORITHMS[params["algorithm"]](alphabet, sul, oracle, automaton_type="mealy",
+                                                           cache_and_non_det_check=False, return_data=True,
+                                                           print_level=0, on_hypothesis=self._on_hypothesis)
+        self.model = model_to_dict(mealy)
+        self.stats = {k: v for k, v in info.items() if isinstance(v, int | float | str)}
+        self.status = "done"
+        self._emit({"type": "final", "states": len(self.model["states"]), "model": self.model})
+
+    def _stopped(self, stop: Stop) -> None:
+        """End the job on ``stop`` with the report that explains it."""
+        p = self.project
+        interference = None
+        if stop.kind == "conflict" and self._sul is not None and self._sul.parallel_runs:
+            try:
+                with p._lock:
+                    interference = parallel.confirm(p, p.view(), stop.conflict, self._sul.parallel_runs,
+                                                    self.params["seed"])
+            except (AdapterError, AdapterTimeout) as exc:  # cannot tell: report the plain conflict
+                log.info("%s interference check failed: %s", self.id, exc)
+        if interference:
+            self.report = interference
+            self._remember_independence({"ok": False, "workers": self.workers, "found_during": self.id})
+        elif stop.kind == "conflict":
+            self.report = conflict_report(p, stop.conflict)
+        elif stop.kind == "terminal_violation":
+            self.report = terminal_report(p, stop.detail)
+        elif stop.kind in ("output_variety", "state_budget"):
+            self.report = variety_report(p.view(), stop.kind, stop.detail)
+        elif stop.kind == "time_limit":
+            self.report = self._time_limit_report()
+            if self.report["likely_final"]:
+                self.model = self._latest
+            self.status = "time_limit"  # last: pollers see the report
+            self._emit({"type": "time_limit", "states": self.report["hypothesis_states"],
+                        "report": self.report, **({"model": self.model} if self.model else {})})
+            return
+        else:
+            self.report = {"kind": stop.kind, **stop.detail}
+        self.status = "stopped" if stop.kind == "stopped" else "needs_refinement"  # last: pollers see the report
+        self._emit({"type": "refinement" if self.status == "needs_refinement" else "stopped",
+                    "report": self.report})
 
 
 class Jobs:
@@ -624,6 +641,10 @@ class Jobs:
             raise ValueError(f"workers must be between 1 and {parallel.MAX_WORKERS}")
         if time_limit_s is not None and time_limit_s <= 0:
             raise ValueError("time_limit_s must be positive (or left out for no limit)")
+        for key, value, least in (("walks_per_state", walks_per_state, 0), ("walk_len", walk_len, 1),
+                                  ("max_states", max_states, 1), ("max_outputs", max_outputs, 1)):
+            if value < least:
+                raise ValueError(f"{key} must be at least {least}, got {value}")
         scenarios = [s["inputs"] for s in self.project.scenarios()]
         if oracle == "auto":
             oracle = "combined" if scenarios else "random_w"

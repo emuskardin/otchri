@@ -53,9 +53,12 @@ def _clip(raw: Any, limit: int = 1500) -> Any:
 def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[str, Any]:
     """Run the same word ``repeats`` times; report, per step, the raw fields whose values change between runs.
 
-    Those fields cannot carry behavior: a mapper that keeps them makes every output unique.
+    Those fields cannot carry behavior: a mapper that keeps them makes every output unique. Every repeat uses the
+    same concrete steps (parameter classes drawn once), so a class that behaves differently is not taken for noise.
     """
-    runs = [project.run_word(inputs, purpose="probe") for _ in range(max(2, repeats))]
+    ab = project.input_abstraction()
+    steps = [ab.parse(a, project.rng) for a in inputs]
+    runs = [project.execute(steps, purpose="probe", abstraction=ab) for _ in range(max(2, repeats))]
     failed = [r for r in runs if r["status"] != "complete"]
     if failed:
         return {"error": failed[0]["error"], "run_ids": [r["run_id"] for r in runs]}

@@ -20,9 +20,18 @@ def _backtrack(prev: dict, node) -> list[str]:
     return word[::-1]
 
 
+def _state(model: dict[str, Any], state: str | None) -> str:
+    """``state`` (default: the initial state), checked to be a state of ``model``."""
+    if state is None:
+        return model["initial"]
+    if state not in {s["id"] for s in model["states"]}:
+        raise ValueError(f"no state {state!r} in the model; states: {[s['id'] for s in model['states']]}")
+    return state
+
+
 def run(model: dict[str, Any], word: list[str], start: str | None = None) -> dict[str, Any]:
     """Predicted outputs and visited states for ``word``."""
-    delta, state = _delta(model), start or model["initial"]
+    delta, state = _delta(model), _state(model, start)
     steps = []
     for a in word:
         if (state, a) not in delta:
@@ -30,7 +39,7 @@ def run(model: dict[str, Any], word: list[str], start: str | None = None) -> dic
         t = delta[(state, a)]
         steps.append({"input": a, "output": t["output"], "state": t["dst"]})
         state = t["dst"]
-    return {"start": start or model["initial"], "steps": steps}
+    return {"start": _state(model, start), "steps": steps}
 
 
 def shortest_path(model: dict[str, Any], output: str, *, regex: bool = False,
@@ -40,7 +49,7 @@ def shortest_path(model: dict[str, Any], output: str, *, regex: bool = False,
     Matching is substring, or a regular expression with ``regex=True``.
     """
     match = re.compile(output).search if regex else (lambda o: output in o)
-    delta, origin = _delta(model), start or model["initial"]
+    delta, origin = _delta(model), _state(model, start)
     prev: dict[str, tuple[str, str] | None] = {origin: None}
     queue = deque([origin])
     while queue:
@@ -102,7 +111,7 @@ def differences(a: dict[str, Any], b: dict[str, Any], *, start_a: str | None = N
     in_a, in_b = set(a["inputs"]), set(b["inputs"])
     inputs = [x for x in a["inputs"] if x in in_b]
     da, db = _delta(a), _delta(b)
-    origin = (start_a or a["initial"], start_b or b["initial"])
+    origin = (_state(a, start_a), _state(b, start_b))
     prev: dict[tuple[str, str], tuple[tuple[str, str], str] | None] = {origin: None}
     queue, found = deque([origin]), {}
 

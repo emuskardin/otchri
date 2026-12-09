@@ -177,8 +177,7 @@ def build_server(project: Project) -> MCPServer:
     @guard
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20) -> dict[str, Any]:
-        if same_as is not None:
-            idle()
+        idle()
         return project.load_adapter(path, config, same_as=same_as, sample=sample)
 
     @server.tool(description="Every adapter version of this project, oldest first: id, the file it was loaded "
@@ -280,6 +279,7 @@ def build_server(project: Project) -> MCPServer:
                              "and conflicts under the new mapper.")
     @guard
     def set_mapper(path: str) -> dict[str, Any]:
+        idle()
         return project.set_mapper(path)
 
     @server.tool(description="Stored traces as seen through the current mapper: distinct outputs, symbols per "

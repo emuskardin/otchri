@@ -85,14 +85,6 @@ class ObservationTree:
                     stack.append((child, w, dead, run))
         return sorted(found, key=lambda v: len(v["inputs"]))
 
-    def size(self) -> int:
-        stack, n = [self.root], 0
-        while stack:
-            node = stack.pop()
-            n += len(node.children)
-            stack.extend(node.children.values())
-        return n
-
     def outputs(self) -> dict[str, int]:
         """Distinct output symbols and how often each was observed."""
         seen: dict[str, int] = {}

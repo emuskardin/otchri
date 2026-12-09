@@ -4,57 +4,13 @@ import json
 import textwrap
 
 import pytest
+from conftest import load_conn as _conn
 from conftest import wait_job
 
 from otchri.core.store import INTERFERED
 from otchri.learning import jobs as jobs_module
 from otchri.learning import parallel
 from otchri.learning.jobs import Jobs
-
-# A connection: hello greets, data is answered once greeted, bye closes it. After a close nothing answers, unless
-# REOPENS, in which case hello opens it again (so "closed" is not terminal).
-CONN = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
-
-    REOPENS = {reopens}
-
-    class Conn(Adapter):
-        def reset(self):
-            self.greeted, self.closed = False, False
-
-        def _closed(self):
-            return {{"no_conn": True}}
-
-        @action()
-        def hello(self):
-            if self.closed and not REOPENS:
-                return self._closed()
-            self.closed, self.greeted = False, True
-            return {{"msg": "HELLO"}}
-
-        @action()
-        def data(self):
-            if self.closed:
-                return self._closed()
-            return {{"msg": "DATA" if self.greeted else "ERR"}}
-
-        @action()
-        def bye(self):
-            if self.closed:
-                return self._closed()
-            self.closed = True
-            return {{"msg": "BYE"}}
-""")
-
-CONN_MAPPER = "def abstract(raw):\n    return 'NO_CONN' if raw.get('no_conn') else raw['msg']\n"
-
-
-def _conn(project, tmp_path, *, reopens=False, terminal=True):
-    (tmp_path / "conn.py").write_text(CONN.format(reopens=reopens))
-    project.load_adapter(tmp_path / "conn.py")
-    mapper = CONN_MAPPER + ("TERMINAL = {'NO_CONN'}\n" if terminal else "")
-    (tmp_path / "mapper.py").write_text(mapper)
-    return project.set_mapper(tmp_path / "mapper.py")
 
 
 def _transitions(transitions):

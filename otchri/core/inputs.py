@@ -104,19 +104,14 @@ class InputAbstraction:
     # -- refinement ----------------------------------------------------------------------------------------------
     def split(self, text: str, groups: dict[str, Any] | None) -> dict[str, Any]:
         """A new partition in which the abstract input ``text`` is split into ``groups`` (default: one group per
-        class combination). Other inputs of the same action keep their groups."""
+        class combination). Other inputs of the same action keep their groups, minus the combinations split off."""
         action, combos = self.resolve(text)
         if action not in self.params:
             raise ValueError(f"{action!r} has no parameter classes to split on; actions with parameters: "
                              f"{sorted(self.params)}. Declare them with @action(params=...) in the adapter.")
         if not groups:
             groups = {combo_name(c): [c] for c in combos}
-        new = self._groups(action, groups, combos)
-        kept = {g: cs for g, cs in self.partition.get(action, {}).items() if f"{action}[{g}]" != text}
-        clash = sorted(set(kept) & set(new))
-        if clash:
-            raise ValueError(f"group names {clash} are already used by {action!r}")
-        return self._with(action, {**kept, **new})
+        return self._regroup(action, combos, self._groups(action, groups, combos))
 
     def merge(self, texts: list[str], name: str | None = None) -> dict[str, Any]:
         """A new partition in which the given abstract inputs of one action become one. Merging all of them, or
@@ -126,14 +121,28 @@ class InputAbstraction:
         if len(actions) != 1:
             raise ValueError(f"merge inputs of one action at a time, got {sorted(actions)}")
         action = actions.pop()
-        merged = [c for _, cs in resolved for c in cs]
-        if len({_key(c) for c in merged}) == len(self.all_combos(action)):
+        merged = list({_key(c): c for _, cs in resolved for c in cs}.values())
+        if len(merged) == len(self.all_combos(action)):
             return self._with(action, {})
-        name = name or "-".join(t.partition("[")[2].rstrip("]") or t for t in texts)
-        kept = {g: cs for g, cs in self.partition.get(action, {}).items() if f"{action}[{g}]" not in texts}
-        if name in kept:
-            raise ValueError(f"group name {name!r} is already used by {action!r}")
-        return self._with(action, {**kept, **self._groups(action, {name: merged}, merged)})
+        name = name or "-".join(_label(t, cs) for t, (_, cs) in zip(texts, resolved, strict=True))
+        return self._regroup(action, merged, self._groups(action, {name: merged}, merged))
+
+    def _regroup(self, action: str, taken: list[Combo], new: dict[str, list[Combo]]) -> dict[str, Any]:
+        """The partition with the combinations ``taken`` moved out of ``action``'s groups into the groups ``new``.
+        Groups left empty disappear; every combination of the action must still be in exactly one group."""
+        gone = {_key(c) for c in taken}
+        kept = {g: rest for g, cs in self.partition.get(action, {}).items()
+                if (rest := [c for c in cs if _key(c) not in gone])}
+        clash = sorted(set(kept) & set(new))
+        if clash:
+            raise ValueError(f"group names {clash} are already used by {action!r}")
+        groups = {**kept, **new}
+        try:
+            self._groups(action, groups, self.all_combos(action))
+        except ValueError as exc:
+            raise ValueError(f"{action!r} would no longer be partitioned into whole groups ({exc}); split the "
+                             f"coarse input {action!r} itself, or the group the classes belong to") from None
+        return self._with(action, groups)
 
     def _with(self, action: str, groups: dict[str, list[Combo]]) -> dict[str, Any]:
         out = {a: g for a, g in self.partition.items() if a != action}
@@ -149,6 +158,8 @@ class InputAbstraction:
             if not _GROUP_NAME.fullmatch(name):
                 raise ValueError(f"group name {name!r}: use letters, digits, _ . -")
             out[name] = self._expand(action, spec)
+            if not out[name]:
+                raise ValueError(f"group {name!r} of {action!r} has no class combinations")
             for c in out[name]:
                 k = _key(c)
                 if k in seen:
@@ -191,6 +202,11 @@ def combo_name(combo: Combo) -> str:
 def concrete_name(action: str, combo: Combo) -> str:
     """The run_word spelling of a concrete input, ``add_item(qty=zero)``."""
     return f"{action}({', '.join(f'{p}={c}' for p, c in sorted(combo.items()))})" if combo else action
+
+
+def _label(text: str, combos: list[Combo]) -> str:
+    """A group name for an input being merged: its group, its one class combination, or the text itself."""
+    return text.partition("[")[2].rstrip("]") or (combo_name(combos[0]) if len(combos) == 1 else text)
 
 
 def _key(combo: Combo) -> tuple[tuple[str, str], ...]:

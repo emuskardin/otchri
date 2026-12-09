@@ -3,8 +3,8 @@
 import json
 
 import pytest
+from conftest import load_conn as _conn
 from conftest import wait_job
-from test_parallel_terminal import _conn
 
 from otchri.learning.jobs import Jobs, ProjectSUL
 

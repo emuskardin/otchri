@@ -1,28 +1,25 @@
-"""M4 (scenario oracles) and M5 (properties, labels) on the demo shop."""
-
+"""Scenario oracles and safety properties on the demo shop."""
 
 import pytest
-from conftest import ROOT
+from conftest import EXPLOIT, SHOP_MAPPER, SHOP_STATES, mealy
 from conftest import wait_job as _wait
 
 from otchri.analysis import model as analysis
 from otchri.analysis import properties
 from otchri.learning.jobs import Jobs
 
-EXPLOIT = ["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout", "confirm"]
+
+def test_combined_oracle_learns_the_whole_shop(shop_job):
+    """auto picks the combined oracle once scenarios exist; with them a small random budget finds the deep bug."""
+    st = shop_job.status_dict()
+    assert st["status"] == "done" and st["params"]["oracle"] == "combined"
+    assert st["hypothesis_states"] == SHOP_STATES
+    assert any(k.startswith("scenario") for k in st["counterexamples_by_oracle"])
+    assert analysis.run(shop_job.model, EXPLOIT)["steps"][-1]["output"] == "200 confirmed"
 
 
-
-
-@pytest.fixture
-def learned(shop_project):
-    shop_project.set_mapper(ROOT / "demo" / "shop" / "mapper.py")
-    job = Jobs(shop_project).start(walks_per_state=150, walk_len=20)
-    assert _wait(job)["status"] == "done"
-    return job.model
-
-
-def test_properties_find_both_bugs(learned):
+def test_properties_find_both_bugs(shop_job):
+    learned = shop_job.model
     b1 = properties.check(learned, "absent_after", r"^(orders|add_item|checkout|pay|cancel|confirm) / 2",
                           trigger=r"^logout / 200", release=r"^login / 200")
     assert not b1["holds"]
@@ -41,19 +38,51 @@ def test_properties_find_both_bugs(learned):
     assert not properties.check(learned, "never", r"^confirm / 200")["holds"]
 
 
-def test_property_arguments(learned):
+# a door: the key unlocks it, then it opens; lock locks it again. With a broken lock it stays unlocked.
+DOOR_ROWS = [("s0", "key", "ok", "s1"), ("s0", "open", "locked", "s0"), ("s0", "lock", "ok", "s0"),
+             ("s1", "key", "ok", "s1"), ("s1", "open", "opened", "s1")]
+DOOR = mealy("s0", [*DOOR_ROWS, ("s1", "lock", "ok", "s0")])
+BROKEN_LOCK = mealy("s0", [*DOOR_ROWS, ("s1", "lock", "ok", "s1")])
+
+
+def test_property_arguments():
     with pytest.raises(ValueError, match="needs `requires`"):
-        properties.check(learned, "requires", "x")
+        properties.check(DOOR, "requires", "x")
+    with pytest.raises(ValueError, match="needs `trigger`"):
+        properties.check(DOOR, "absent_after", "x")
     with pytest.raises(ValueError, match="kind must be"):
-        properties.check(learned, "eventually", "x")
+        properties.check(DOOR, "eventually", "x")
 
 
-def test_labels_in_text(learned):
-    assert "s1 [signed in]" in analysis.to_text(learned, {"s1": "signed in"})
+def test_requires_is_cleared_by_reset():
+    for model in (DOOR, BROKEN_LOCK):
+        assert properties.check(model, "requires", r"^open / opened", requires=r"^key")["holds"]
+    since_lock = {"requires": r"^key", "reset": r"^lock"}
+    assert properties.check(DOOR, "requires", r"^open / opened", **since_lock)["holds"]
+    res = properties.check(BROKEN_LOCK, "requires", r"^open / opened", **since_lock)
+    assert not res["holds"] and res["witness"]["word"] == ["key", "lock", "open"]
+
+
+def test_absent_after_is_released():
+    res = properties.check(DOOR, "absent_after", r"^open / opened", trigger=r"^key", release=r"^lock")
+    assert not res["holds"] and res["witness"]["word"] == ["key", "open"]
+    # armed by lock, released by key: an open between them would be a violation, and there is none
+    assert properties.check(DOOR, "absent_after", r"^open / opened", trigger=r"^lock", release=r"^key")["holds"]
+
+
+def test_never_reports_the_shortest_witness():
+    res = properties.check(DOOR, "never", r"opened")
+    assert res["witness"]["word"] == ["key", "open"]
+    assert [s["state"] for s in res["witness"]["steps"]] == ["s1", "s1"]
+    assert properties.check(DOOR, "never", r"/ boom")["holds"]
+
+
+def test_labels_in_text():
+    assert "s1 [unlocked]" in analysis.to_text(DOOR, {"s1": "unlocked"})
 
 
 def test_scenarios_needed_for_scenario_oracle(shop_project):
-    shop_project.set_mapper(ROOT / "demo" / "shop" / "mapper.py")
+    shop_project.set_mapper(SHOP_MAPPER)
     with pytest.raises(ValueError, match="propose_scenarios"):
         Jobs(shop_project).start(oracle="scenarios")
     with pytest.raises(ValueError, match="unknown input .fly."):
@@ -61,20 +90,10 @@ def test_scenarios_needed_for_scenario_oracle(shop_project):
 
 
 def test_scenario_oracle_reaches_deep_behavior(shop_project):
-    shop_project.set_mapper(ROOT / "demo" / "shop" / "mapper.py")
+    shop_project.set_mapper(SHOP_MAPPER)
     shop_project.add_scenarios([{"inputs": EXPLOIT, "rationale": "does a payment outlive its cancelled order?"}])
     job = Jobs(shop_project).start(oracle="scenarios")
     st = _wait(job)
     assert st["status"] == "done", st
     assert analysis.run(job.model, EXPLOIT)["steps"][-1]["output"] == "200 confirmed"
     assert any(k.startswith("scenario") for k in st["counterexamples_by_oracle"])
-
-
-def test_combined_oracle_with_small_random_budget(shop_project):
-    shop_project.set_mapper(ROOT / "demo" / "shop" / "mapper.py")
-    shop_project.add_scenarios([{"inputs": EXPLOIT, "rationale": "payment reuse"},
-                                {"inputs": ["login", "logout", "orders"], "rationale": "session after logout"}])
-    job = Jobs(shop_project).start(walks_per_state=5, walk_len=6)  # auto -> combined
-    st = _wait(job)
-    assert st["status"] == "done" and st["params"]["oracle"] == "combined"
-    assert analysis.run(job.model, EXPLOIT)["steps"][-1]["output"] == "200 confirmed"

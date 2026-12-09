@@ -84,3 +84,155 @@ def test_bad_adapter_file(tmp_path):
     with pytest.raises(AdapterError, match="no @action"):
         h.start()
     h.close()
+
+
+def test_action_declarations_are_checked():
+    from otchri.adapter import action
+
+    with pytest.raises(ValueError, match="non-empty dict"):
+        action(params={"qty": {}})
+    with pytest.raises(ValueError, match="must be identifiers"):
+        action(params={"qty": {"one item": 1}})
+
+
+def test_collect_actions_names_and_duplicates():
+    from otchri.adapter import Adapter, action, collect_actions
+
+    class Two(Adapter):
+        @action("go", doc="move")
+        def walk(self):
+            """ignored: doc= wins"""
+
+        @action()
+        def stop(self):
+            """Halt."""
+
+    assert collect_actions(Two) == {"go": {"method": "walk", "doc": "move", "params": {}},
+                                    "stop": {"method": "stop", "doc": "Halt.", "params": {}}}
+
+    class Clash(Adapter):
+        @action("go")
+        def a(self):
+            pass
+
+        @action("go")
+        def b(self):
+            pass
+
+    with pytest.raises(ValueError, match="duplicate action name 'go'"):
+        collect_actions(Clash)
+
+
+def test_concrete_values_call_fresh_value_factories():
+    from itertools import count
+
+    from otchri.adapter import concrete_values
+
+    fresh = count()
+    params = {"qty": {"one": 1, "fresh": lambda: next(fresh)}}
+    assert concrete_values(params, {"qty": "one"}) == {"qty": 1}
+    assert [concrete_values(params, {"qty": "fresh"})["qty"] for _ in range(2)] == [0, 1]
+    with pytest.raises(KeyError, match="expected a class for each"):
+        concrete_values(params, {})
+    with pytest.raises(KeyError, match="unknown class 'two'"):
+        concrete_values(params, {"qty": "two"})
+
+
+DIES = textwrap.dedent("""
+    import os
+    from otchri.adapter import Adapter, action
+
+    class Dies(Adapter):
+        def reset(self):
+            pass
+
+        @action()
+        def die(self):
+            os._exit(3)
+
+        @action()
+        def ok(self):
+            return 1
+""")
+
+
+def test_a_worker_that_exits_mid_step(tmp_path):
+    path = tmp_path / "dies.py"
+    path.write_text(DIES)
+    h = AdapterHost(path, {}, tmp_path / "log.txt", step_timeout=5.0)
+    h.start()
+    h.reset()
+    with pytest.raises(AdapterError, match="exited during 'step'"):
+        h.step("die")
+    with pytest.raises(AdapterError, match="must restart from reset"):
+        h.step("ok")
+    h.reset()
+    assert h.step("ok") == 1
+    h.close()
+
+
+@pytest.mark.parametrize(("source", "match"), [
+    ("x = 1\n", "exactly one Adapter subclass, found 0"),
+    ("from otchri.adapter import Adapter, action\n"
+     "class A(Adapter):\n    @action()\n    def a(self):\n        pass\n"
+     "class B(Adapter):\n    @action()\n    def b(self):\n        pass\n", "exactly one Adapter subclass, found 2"),
+    ("raise SystemError('import fails')\n", "import fails"),
+])
+def test_bad_adapter_files(tmp_path, source, match):
+    path = tmp_path / "bad.py"
+    path.write_text(source)
+    h = AdapterHost(path, {}, tmp_path / "log.txt")
+    with pytest.raises(AdapterError, match=match):
+        h.start()
+    h.close()
+
+
+@pytest.mark.parametrize(("source", "match"), [
+    ("def other(raw):\n    return 'x'\n", "must define a function abstract"),
+    ("def abstract(raw):\n    return 'x'\nTERMINAL = 'END'\n", "TERMINAL must be a set"),
+])
+def test_bad_mapper_files(tmp_path, source, match):
+    from otchri.adapter.host import MapperHost
+
+    path = tmp_path / "m.py"
+    path.write_text(source)
+    h = MapperHost(path, tmp_path / "log.txt")
+    with pytest.raises(AdapterError, match=match):
+        h.start()
+    h.close()
+
+
+def test_mapper_host_checks_symbols_and_restarts_by_itself(tmp_path):
+    from otchri.adapter.host import MapperHost
+
+    path = tmp_path / "m.py"
+    path.write_text("import os\ndef abstract(raw):\n    if raw == 'die':\n        os._exit(1)\n"
+                    "    return raw if isinstance(raw, str) else len(raw)\nTERMINAL = ['END']\n")
+    h = MapperHost(path, tmp_path / "log.txt")
+    h.start()
+    assert h.terminal == frozenset({"END"})
+    assert h.map(["a", "b"]) == ["a", "b"]
+    with pytest.raises(AdapterError, match="must return str, got int for raw #1"):
+        h.map(["a", [1, 2]])
+    with pytest.raises(AdapterError, match="exited"):
+        h.map(["die"])
+    assert h.map(["back"]) == ["back"]  # stateless: restarted without a reset
+    h.close()
+
+
+def test_worker_protocol_errors():
+    import json
+    import subprocess
+    import sys
+
+    lines = ["not json", json.dumps({"op": "ping"}), json.dumps({"op": "reset"}), json.dumps({"op": "fly"}),
+             json.dumps({"op": "map", "raws": [1]}), "", json.dumps({"op": "shutdown"})]
+    out = subprocess.run([sys.executable, "-m", "otchri.adapter.worker"], input="\n".join(lines) + "\n",
+                         capture_output=True, text=True, timeout=30).stdout.splitlines()
+    replies = [json.loads(line) for line in out]
+    assert replies[0]["kind"] == "protocol_error"
+    assert replies[1] == {"ok": True, "result": "pong"}
+    assert "no adapter loaded" in replies[2]["error"]
+    assert "no adapter loaded" in replies[3]["error"]  # an adapter op before load
+    assert "no mapper loaded" in replies[4]["error"]
+    assert replies[5] == {"ok": True, "result": None} and len(replies) == 6  # the blank line is skipped

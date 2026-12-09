@@ -8,6 +8,7 @@ so changing the mapper never requires re-querying the system.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import sqlite3
 import threading
@@ -156,10 +157,6 @@ class TraceStore:
             self._db.execute("INSERT OR IGNORE INTO mappers VALUES (?, ?, ?, ?)", (mid, source, origin, time.time()))
         return mid
 
-    def mapper(self, mid: str) -> dict[str, Any] | None:
-        row = self._one("SELECT id, source, origin, created FROM mappers WHERE id=?", (mid,))
-        return None if row is None else {"id": row[0], "source": row[1], "origin": row[2], "created": row[3]}
-
     # -- event log (what a replay is rendered from) ---------------------------------------------------------------
     def log_event(self, kind: str, data: dict[str, Any]) -> int:
         with self._lock:
@@ -234,31 +231,22 @@ class TraceStore:
         """Traces recorded with one adapter version, or one it inherits from (those with a run id above
         ``after``), oldest first. Failed runs keep their successful prefix."""
         ids = self.lineage(aid)
-        where = f"adapter_id IN ({','.join('?' * len(ids))}) AND id>?" + ("" if include_failed else " AND status=?")
+        where = f"r.adapter_id IN ({','.join('?' * len(ids))}) AND r.id>?" + ("" if include_failed else
+                                                                              " AND r.status=?")
         args = (*ids, after) if include_failed else (*ids, after, COMPLETE)
-        runs = self._all(f"SELECT id, status FROM runs WHERE {where} ORDER BY id", args)
+        rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM runs r "
+                         f"LEFT JOIN steps s ON s.run_id = r.id WHERE {where} ORDER BY r.id, s.idx", args)
         out = []
-        for run_id, status in runs:
-            steps = self._all("SELECT input, raw, params FROM steps WHERE run_id=? ORDER BY idx",
-                                     (run_id,))
-            actions, raws, params = zip(*steps, strict=True) if steps else ((), (), ())
-            out.append(Trace(run_id, tuple(actions), tuple(json.loads(r) for r in raws), status,
-                             tuple({} if p == "{}" else json.loads(p) for p in params)))
+        for run_id, rows_of_run in itertools.groupby(rows, key=lambda r: r[0]):
+            rows_of_run = list(rows_of_run)
+            steps = [r for r in rows_of_run if r[2] is not None]  # none when the run failed at reset
+            out.append(Trace(run_id, tuple(r[2] for r in steps), tuple(json.loads(r[3]) for r in steps),
+                             rows_of_run[0][1], tuple({} if r[4] == "{}" else json.loads(r[4]) for r in steps)))
         return out
 
-    def counts(self, aid: str | None = None) -> dict[str, float]:
-        """Queries, steps and wall time spent, in total or for one adapter version."""
-        if aid is None:
-            if self._totals is None:
-                self._totals = self._count("", ())
-            return {**self._totals, "wall_s": round(self._totals["wall_s"], 3)}
-        return self._count("WHERE adapter_id=?", (aid,))
-
-    def _count(self, where: str, args: tuple) -> dict[str, float]:
-        queries, wall = self._one(
-            f"SELECT COUNT(*), COALESCE(SUM(wall_s), 0) FROM runs {where}", args
-        )
-        steps = self._one(
-            f"SELECT COUNT(*) FROM steps JOIN runs ON runs.id = steps.run_id {where}", args
-        )[0]
-        return {"queries": queries, "steps": steps, "wall_s": round(wall, 3) if where else wall}
+    def counts(self) -> dict[str, float]:
+        """Queries, steps and wall time spent in total (kept current by ``add_run``)."""
+        if self._totals is None:
+            queries, wall = self._one("SELECT COUNT(*), COALESCE(SUM(wall_s), 0) FROM runs")
+            self._totals = {"queries": queries, "steps": self._one("SELECT COUNT(*) FROM steps")[0], "wall_s": wall}
+        return {**self._totals, "wall_s": round(self._totals["wall_s"], 3)}

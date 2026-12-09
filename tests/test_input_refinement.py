@@ -6,7 +6,6 @@ import textwrap
 import pytest
 from conftest import wait_job as _wait
 
-from otchri.core.inputs import InputAbstraction
 from otchri.learning.jobs import Jobs
 from otchri.learning.refine import probe_params
 
@@ -44,25 +43,6 @@ def vault(project, tmp_path):
     project.load_adapter(tmp_path / "vault.py")
     project.set_mapper(tmp_path / "mapper.py")
     return project
-
-
-
-
-def test_abstraction_symbols_and_concrete_words():
-    ab = InputAbstraction({"open": "open it", "take": ""}, {"open": {"code": ["right", "wrong"]}})
-    assert set(ab.symbols()) == {"open", "take"}
-    split = InputAbstraction(ab.docs, ab.params, ab.split("open", None))
-    assert set(split.symbols()) == {"open[right]", "open[wrong]", "take"}
-    assert split.abstract("open", {"code": "wrong"}) == "open[wrong]"
-    import random
-
-    assert split.parse("open(code=right)", random.Random(0)) == ("open", {"code": "right"})
-    with pytest.raises(ValueError, match="no class"):
-        split.parse("open(code=maybe)", random.Random(0))
-    with pytest.raises(ValueError, match="cover exactly"):
-        ab.split("open", {"r": {"code": ["right"]}})
-    with pytest.raises(ValueError, match="both"):
-        ab.split("open", {"r": {"code": ["right"]}, "all": {}})
 
 
 def test_concrete_classes_are_stored(vault):
@@ -120,17 +100,6 @@ def test_tools_over_mcp(vault):
     assert set(split.structured_content["inputs"]) == {"open[right]", "open[wrong]", "take", "close"}
     assert runs.structured_content["steps"][0]["input"] == "open[wrong]"
     assert set(merged.structured_content["inputs"]) == {"open", "take", "close"}
-
-
-def test_split_one_group_further_and_merge_part():
-    ab = InputAbstraction({"put": ""}, {"put": {"qty": ["one", "many", "zero", "negative"]}})
-    coarse_split = ab.split("put", {"ok": {"qty": ["one", "many"]}, "bad": {"qty": ["zero", "negative"]}})
-    ab2 = InputAbstraction(ab.docs, ab.params, coarse_split)
-    finer = InputAbstraction(ab.docs, ab.params, ab2.split("put[bad]", None))  # only the bad group is split
-    assert set(finer.symbols()) == {"put[ok]", "put[zero]", "put[negative]"}
-    merged = InputAbstraction(ab.docs, ab.params, finer.merge(["put[zero]", "put[negative]"], "bad"))
-    assert set(merged.symbols()) == {"put[ok]", "put[bad]"}
-    assert InputAbstraction(ab.docs, ab.params, merged.merge(["put"])).symbols().keys() == {"put"}
 
 
 def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
@@ -227,7 +196,7 @@ def test_job_status_streams_progress_over_mcp(project, tmp_path):
 
     async def go():
         async with Client(build_server(project)) as client:
-            await client.call_tool("start_learning", {"max_states": 25, "walks_per_state": 40, "walk_len": 30})
+            await client.call_tool("start_learning", {"max_states": 14, "walks_per_state": 40, "walk_len": 30})
             res = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)
             return res.structured_content
 

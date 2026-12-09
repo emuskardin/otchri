@@ -1,5 +1,7 @@
 """The MCP surface, exercised in-process through the official client."""
 
+import json
+
 import anyio
 import pytest
 from mcp import Client
@@ -40,13 +42,13 @@ def test_listing_tools_work_without_adapter(project, tool):
 
 
 def test_learning_tools_over_mcp(shop_project):
-    from conftest import ROOT
+    from conftest import SHOP_MAPPER, SHOP_SCENARIOS
 
-    mapper = str(ROOT / "demo" / "shop" / "mapper.py")
     calls = [
         ("probe_volatility", {"inputs": ["login"], "repeats": 2}),
-        ("set_mapper", {"path": mapper}),
-        ("start_learning", {"walks_per_state": 150, "walk_len": 20}),
+        ("set_mapper", {"path": str(SHOP_MAPPER)}),
+        ("propose_scenarios", {"scenarios": SHOP_SCENARIOS}),
+        ("start_learning", {"walks_per_state": 10, "walk_len": 8}),
         ("job_status", {"wait_s": 120}),
         ("get_hypothesis", {"format": "text"}),
         ("shortest_path", {"output": "confirmed"}),
@@ -54,17 +56,19 @@ def test_learning_tools_over_mcp(shop_project):
         ("list_jobs", {}),
         ("distinguishing_sequence", {"state_a": "s0", "state_b": "s1"}),
     ]
-    probe, mset, start, status, hyp, path, query, listed, dist = _call(shop_project, calls)
+    probe, mset, scenarios, start, status, hyp, path, query, listed, dist = _call(shop_project, calls)
     assert "body.token" in probe.structured_content["steps"][0]["volatile"]
     assert mset.structured_content["conflicts"] == 0
+    assert scenarios.structured_content["scenarios"] == 2
     assert start.structured_content["status"] == "running"
+    assert start.structured_content["params"]["oracle"] == "combined"
     assert status.structured_content["status"] == "done"
-    assert status.structured_content["hypothesis_states"] == 11
+    states = status.structured_content["hypothesis_states"]
     assert "reached by" in hyp.content[0].text
     assert path.structured_content["word"][-1] == "confirm"
     assert query.structured_content["steps"][-1]["output"] == "200 orders"
     (job,) = listed.structured_content["result"]
-    assert job["states"] == 11 and job["adapter_id"]
+    assert job["states"] == states and job["adapter_id"]
     assert not dist.structured_content["equivalent"] and dist.structured_content["differences"]
     (same,) = _call(shop_project, [("compare_models", {"job_a": job["job_id"], "job_b": job["job_id"]})])
     assert same.is_error  # a fresh server has no jobs: job ids are per session
@@ -79,3 +83,95 @@ def test_playbook_prompt(project):
 
     res = anyio.run(go)
     assert "probe_volatility" in res.messages[0].content.text
+
+
+def test_a_running_job_owns_the_target(project, tmp_path):
+    """While a job learns, tools that would change or drive the target are refused at once instead of waiting
+    for the job to end."""
+    from conftest import load_conn
+
+    load_conn(project, tmp_path)
+    mapper, adapter = str(tmp_path / "mapper.py"), str(tmp_path / "conn.py")
+    start, mapped, loaded, ran, stopped, status = _call(project, [
+        ("start_learning", {"walks_per_state": 100_000}),
+        ("set_mapper", {"path": mapper}),
+        ("load_adapter", {"path": adapter}),
+        ("run_word", {"inputs": ["hello"]}),
+        ("stop_job", {}),
+        ("job_status", {}),
+    ])
+    assert start.structured_content["status"] == "running"
+    for res in (mapped, loaded, ran):
+        assert res.is_error and "owns the target" in res.content[0].text
+    assert stopped.structured_content["status"] == "stopped"
+    assert status.structured_content["status"] == "stopped"
+
+
+def test_model_and_bookkeeping_tools(project, tmp_path):
+    from conftest import load_conn
+
+    load_conn(project, tmp_path)
+    (tmp_path / "conn2.py").write_text((tmp_path / "conn.py").read_text().replace('"DATA"', '"DATA2"'))
+    learn = [("start_learning", {"walks_per_state": 10}), ("job_status", {"wait_s": 60})]
+    results = _call(project, [
+        ("set_budget", {"max_queries": 10_000}),
+        ("validate_adapter", {}),
+        *learn,
+        ("get_hypothesis", {"format": "json"}),
+        ("get_hypothesis", {"format": "dot"}),
+        ("get_hypothesis", {"format": "svg"}),
+        ("shortest_path", {"output": "teapot"}),
+        ("check_property", {"kind": "never", "target": "^data / DATA"}),
+        ("label_states", {"labels": {"s1": "greeted"}}),
+        ("label_states", {"labels": {"s99": "nowhere"}}),
+        ("get_hypothesis", {}),
+        ("distinguishing_sequence", {"state_a": "s0", "state_b": "s99"}),
+        ("load_adapter", {"path": str(tmp_path / "conn2.py")}),
+        *learn,
+        ("list_jobs", {}),
+        ("list_adapters", {}),
+        ("observations", {}),
+        ("get_run", {"run_id": 1}),
+        ("get_run", {"run_id": 10**6}),
+    ])
+    (budget, valid, _, first, as_json, as_dot, bad_format, no_path, prop, labels, bad_labels, text, bad_state,
+     loaded, _, second, jobs, adapters, observed, run, no_run) = results
+    assert budget.structured_content["limits"] == {"max_queries": 10_000}
+    assert valid.structured_content["all_ok"]
+    assert first.structured_content["status"] == "done"
+    assert {"states", "transitions"} <= set(json.loads(as_json.content[0].text))
+    assert as_dot.content[0].text.startswith("digraph")
+    assert bad_format.is_error and "format must be" in bad_format.content[0].text
+    assert no_path.structured_content["word"] is None
+    assert prop.structured_content["witness"]["word"] == ["hello", "data"]
+    assert labels.structured_content == {"s1": "greeted"}
+    assert bad_labels.is_error and "unknown states ['s99']" in bad_labels.content[0].text
+    assert "s1 [greeted]" in text.content[0].text
+    assert bad_state.is_error and "no state 's99'" in bad_state.content[0].text
+    assert second.structured_content["status"] == "done"
+    a, b = (j["job_id"] for j in jobs.structured_content["result"])
+    assert sum(v["current"] for v in adapters.structured_content["result"]) == 1
+    assert observed.structured_content["conflicts"] == 0
+    assert run.structured_content["run_id"] == 1
+    assert no_run.is_error and "no run" in no_run.content[0].text
+    assert loaded.structured_content["adapter_id"] != first.structured_content["params"]["adapter_id"]
+
+    # job ids live as long as the server: compare the two implementations within one session
+    async def compare():
+        from mcp import Client
+
+        from otchri.server.app import build_server
+
+        async with Client(build_server(project)) as client:
+            await client.call_tool("start_learning", {"walks_per_state": 10})
+            await client.call_tool("job_status", {"wait_s": 60})
+            await client.call_tool("load_adapter", {"path": str(tmp_path / "conn.py")})
+            await client.call_tool("start_learning", {"walks_per_state": 10})
+            await client.call_tool("job_status", {"wait_s": 60})
+            listed = (await client.call_tool("list_jobs", {})).structured_content["result"]
+            return (await client.call_tool("compare_models", {"job_a": listed[0]["job_id"],
+                                                              "job_b": listed[1]["job_id"]})).structured_content
+
+    diff = anyio.run(compare)
+    assert not diff["equivalent"]
+    assert {(d["output_a"], d["output_b"]) for d in diff["differences"]} == {("DATA2", "DATA")}

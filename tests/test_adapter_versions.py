@@ -1,7 +1,7 @@
 """Adapter versions: a new version inherits an earlier one's traces only if it answers a sample of them the same."""
 
-from conftest import wait_job
-from test_parallel_terminal import CONN, CONN_MAPPER, _conn
+from conftest import CONN, CONN_MAPPER, wait_job
+from conftest import load_conn as _conn
 
 from otchri.learning.jobs import Jobs
 
