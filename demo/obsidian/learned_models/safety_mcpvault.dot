@@ -1,0 +1,6 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="read_config / refused\nread_outside / refused\nread_symlink / refused\nwrite_absolute / ok\nwrite_config / refused\nwrite_hidden / refused\nwrite_outside / refused\nwrite_symlink / refused"];
+}

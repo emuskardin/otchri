@@ -1,0 +1,793 @@
+132 states, inputs: delete_A, move_A, move_back, recreate_A, rename_A, rename_B, rename_B_back, rename_back; initial s0
+
+s0  (reached by: ε)
+  delete_A / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s1
+  move_A / ok -> s2
+  rename_A / ok other=fm -> s3
+  rename_B / ok -> s4
+  stays: move_back/error, recreate_A/ok, rename_B_back/error, rename_back/error
+
+s1  (reached by: delete_A)
+  recreate_A / ok -> s0
+  rename_B / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s5
+  stays: delete_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_B_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki
+
+s2  (reached by: move_A)
+  move_back / ok broken=Cmd -> s6
+  recreate_A / ok -> s7
+  rename_B / ok -> s8
+  stays: delete_A/error, move_A/error, rename_A/error, rename_B_back/error, rename_back/error
+
+s3  (reached by: rename_A)
+  recreate_A / ok -> s9
+  rename_B / ok other=fm -> s10
+  rename_back / ok -> s0
+  stays: delete_A/error other=fm, move_A/error other=fm, move_back/error other=fm, rename_A/error other=fm, rename_B_back/error other=fm
+
+s4  (reached by: rename_B)
+  delete_A / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s5
+  move_A / ok -> s8
+  rename_A / ok other=fm -> s10
+  rename_B_back / ok -> s0
+  stays: move_back/error, recreate_A/ok, rename_B/error, rename_back/error
+
+s5  (reached by: delete_A rename_B)
+  recreate_A / ok -> s4
+  rename_B_back / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s1
+  stays: delete_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_B/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki
+
+s6  (reached by: move_A move_back)
+  delete_A / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s11
+  move_A / ok -> s2
+  rename_A / ok other=fm -> s3
+  rename_B / ok broken=Cmd -> s12
+  stays: move_back/error broken=Cmd, recreate_A/ok broken=Cmd, rename_B_back/error broken=Cmd, rename_back/error broken=Cmd
+
+s7  (reached by: move_A recreate_A)
+  delete_A / ok -> s2
+  rename_A / ok -> s13
+  rename_B / ok -> s14
+  stays: move_A/error, move_back/error, recreate_A/ok, rename_B_back/error, rename_back/error
+
+s8  (reached by: move_A rename_B)
+  move_back / ok broken=Cmd -> s12
+  recreate_A / ok -> s14
+  rename_B_back / ok -> s2
+  stays: delete_A/error, move_A/error, rename_A/error, rename_B/error, rename_back/error
+
+s9  (reached by: rename_A recreate_A)
+  delete_A / ok other=fm -> s3
+  move_A / ok -> s15
+  rename_B / ok -> s16
+  stays: move_back/error, recreate_A/ok, rename_A/error, rename_B_back/error, rename_back/error
+
+s10  (reached by: rename_A rename_B)
+  recreate_A / ok -> s16
+  rename_B_back / ok other=fm -> s3
+  rename_back / ok -> s4
+  stays: delete_A/error other=fm, move_A/error other=fm, move_back/error other=fm, rename_A/error other=fm, rename_B/error other=fm
+
+s11  (reached by: move_A move_back delete_A)
+  recreate_A / ok broken=Cmd -> s6
+  rename_B / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s17
+  stays: delete_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_B_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki
+
+s12  (reached by: move_A move_back rename_B)
+  delete_A / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s17
+  move_A / ok -> s8
+  rename_A / ok other=fm -> s10
+  rename_B_back / ok broken=Cmd -> s6
+  stays: move_back/error broken=Cmd, recreate_A/ok broken=Cmd, rename_B/error broken=Cmd, rename_back/error broken=Cmd
+
+s13  (reached by: move_A recreate_A rename_A)
+  move_back / ok broken=Cmd -> s18
+  recreate_A / ok -> s19
+  rename_B / ok -> s20
+  rename_back / ok -> s7
+  stays: delete_A/error, move_A/error, rename_A/error, rename_B_back/error
+
+s14  (reached by: move_A recreate_A rename_B)
+  delete_A / ok -> s8
+  rename_A / ok -> s20
+  rename_B_back / ok -> s7
+  stays: move_A/error, move_back/error, recreate_A/ok, rename_B/error, rename_back/error
+
+s15  (reached by: rename_A recreate_A move_A)
+  move_back / ok -> s9
+  recreate_A / ok -> s21
+  rename_B / ok -> s22
+  rename_back / ok broken=Cwiki -> s23
+  stays: delete_A/error, move_A/error, rename_A/error, rename_B_back/error
+
+s16  (reached by: rename_A recreate_A rename_B)
+  delete_A / ok other=fm -> s10
+  move_A / ok -> s22
+  rename_B_back / ok -> s9
+  stays: move_back/error, recreate_A/ok, rename_A/error, rename_B/error, rename_back/error
+
+s17  (reached by: move_A move_back delete_A rename_B)
+  recreate_A / ok broken=Cmd -> s12
+  rename_B_back / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s11
+  stays: delete_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_B/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki
+
+s18  (reached by: move_A recreate_A rename_A move_back)
+  delete_A / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s24
+  move_A / ok -> s13
+  rename_B / ok broken=Cmd -> s25
+  stays: move_back/error broken=Cmd, recreate_A/ok broken=Cmd, rename_A/error broken=Cmd, rename_B_back/error broken=Cmd, rename_back/error broken=Cmd
+
+s19  (reached by: move_A recreate_A rename_A recreate_A)
+  delete_A / ok -> s13
+  rename_B / ok -> s26
+  stays: move_A/error, move_back/error, recreate_A/ok, rename_A/error, rename_B_back/error, rename_back/error
+
+s20  (reached by: move_A recreate_A rename_A rename_B)
+  move_back / ok broken=Cmd -> s25
+  recreate_A / ok -> s26
+  rename_B_back / ok -> s13
+  rename_back / ok -> s14
+  stays: delete_A/error, move_A/error, rename_A/error, rename_B/error
+
+s21  (reached by: rename_A recreate_A move_A recreate_A)
+  delete_A / ok -> s15
+  rename_B / ok -> s27
+  stays: move_A/error, move_back/error, recreate_A/ok, rename_A/error, rename_B_back/error, rename_back/error
+
+s22  (reached by: rename_A recreate_A move_A rename_B)
+  move_back / ok -> s16
+  recreate_A / ok -> s27
+  rename_B_back / ok -> s15
+  rename_back / ok broken=Cwiki -> s28
+  stays: delete_A/error, move_A/error, rename_A/error, rename_B/error
+
+s23  (reached by: rename_A recreate_A move_A rename_back)
+  delete_A / ok broken=md,Cwiki,Cmd -> s29
+  rename_A / ok -> s15
+  rename_B / ok broken=Cwiki -> s28
+  stays: move_A/error broken=Cwiki, move_back/error broken=Cwiki, recreate_A/ok broken=Cwiki, rename_B_back/error broken=Cwiki, rename_back/error broken=Cwiki
+
+s24  (reached by: move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok broken=Cmd -> s18
+  rename_B / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s30
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  stays: delete_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_B_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki
+
+s25  (reached by: move_A recreate_A rename_A move_back rename_B)
+  delete_A / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s30
+  move_A / ok -> s20
+  rename_B_back / ok broken=Cmd -> s18
+  stays: move_back/error broken=Cmd, recreate_A/ok broken=Cmd, rename_A/error broken=Cmd, rename_B/error broken=Cmd, rename_back/error broken=Cmd
+
+s26  (reached by: move_A recreate_A rename_A recreate_A rename_B)
+  delete_A / ok -> s20
+  rename_B_back / ok -> s19
+  stays: move_A/error, move_back/error, recreate_A/ok, rename_A/error, rename_B/error, rename_back/error
+
+s27  (reached by: rename_A recreate_A move_A recreate_A rename_B)
+  delete_A / ok -> s22
+  rename_B_back / ok -> s21
+  stays: move_A/error, move_back/error, recreate_A/ok, rename_A/error, rename_B/error, rename_back/error
+
+s28  (reached by: rename_A recreate_A move_A rename_B rename_back)
+  delete_A / ok broken=md,Cwiki,Cmd -> s32
+  rename_A / ok -> s22
+  rename_B_back / ok broken=Cwiki -> s23
+  stays: move_A/error broken=Cwiki, move_back/error broken=Cwiki, recreate_A/ok broken=Cwiki, rename_B/error broken=Cwiki, rename_back/error broken=Cwiki
+
+s29  (reached by: rename_A recreate_A move_A rename_back delete_A)
+  move_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s33
+  recreate_A / ok broken=Cwiki -> s23
+  rename_B / ok broken=md,Cwiki,Cmd -> s32
+  stays: delete_A/error broken=md,Cwiki,Cmd, move_A/error broken=md,Cwiki,Cmd, rename_A/error broken=md,Cwiki,Cmd, rename_B_back/error broken=md,Cwiki,Cmd, rename_back/error broken=md,Cwiki,Cmd
+
+s30  (reached by: move_A recreate_A rename_A move_back delete_A rename_B)
+  recreate_A / ok broken=Cmd -> s25
+  rename_B_back / ok broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki -> s24
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  stays: delete_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, move_back/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_A/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki, rename_B/error broken=md,Cmd other=fm,wiki,alias,head,block,embed,Cwiki
+
+s31  (reached by: move_A recreate_A rename_A move_back delete_A rename_back)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s35
+  move_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s36
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s37
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s32  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A)
+  move_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s38
+  recreate_A / ok broken=Cwiki -> s28
+  rename_B_back / ok broken=md,Cwiki,Cmd -> s29
+  stays: delete_A/error broken=md,Cwiki,Cmd, move_A/error broken=md,Cwiki,Cmd, rename_A/error broken=md,Cwiki,Cmd, rename_B/error broken=md,Cwiki,Cmd, rename_back/error broken=md,Cwiki,Cmd
+
+s33  (reached by: rename_A recreate_A move_A rename_back delete_A move_back)
+  delete_A / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s39
+  move_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s40
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s41
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s38
+  stays: move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s34  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s42
+  move_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s43
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s44
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s35  (reached by: move_A recreate_A rename_A move_back delete_A rename_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  rename_B / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s42
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s36  (reached by: move_A recreate_A rename_A move_back delete_A rename_back move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s45
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s43
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s37  (reached by: move_A recreate_A rename_A move_back delete_A rename_back rename_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s46
+  rename_B / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s44
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s38  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back)
+  delete_A / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s47
+  move_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s48
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s49
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s33
+  stays: move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s39  (reached by: rename_A recreate_A move_A rename_back delete_A move_back delete_A)
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s33
+  rename_B / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s47
+  stays: delete_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md
+
+s40  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A)
+  move_back / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s50
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s51
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s48
+  stays: delete_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s41  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s52
+  rename_B / ok other=fm,wiki,alias,head,block,embed,md -> s49
+  rename_back / ok other=wiki,alias,head,block,embed,md -> s53
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md, move_A/error other=fm,wiki,alias,head,block,embed,md, move_back/error other=fm,wiki,alias,head,block,embed,md, rename_A/error other=fm,wiki,alias,head,block,embed,md, rename_B_back/error other=fm,wiki,alias,head,block,embed,md
+
+s42  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  rename_B_back / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s35
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s43  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s54
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s36
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s44  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back rename_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s55
+  rename_B_back / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s37
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s45  (reached by: move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s36
+  rename_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s56
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s54
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s46  (reached by: move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s37
+  move_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s56
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s55
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s47  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back delete_A)
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s38
+  rename_B_back / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s39
+  stays: delete_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md
+
+s48  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A)
+  move_back / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s57
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s58
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s40
+  stays: delete_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s49  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s59
+  rename_B_back / ok other=fm,wiki,alias,head,block,embed,md -> s41
+  rename_back / ok other=wiki,alias,head,block,embed,md -> s60
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md, move_A/error other=fm,wiki,alias,head,block,embed,md, move_back/error other=fm,wiki,alias,head,block,embed,md, rename_A/error other=fm,wiki,alias,head,block,embed,md, rename_B/error other=fm,wiki,alias,head,block,embed,md
+
+s50  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A move_back)
+  delete_A / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s61
+  move_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s40
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s41
+  rename_B / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s57
+  stays: move_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md
+
+s51  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A)
+  delete_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s40
+  rename_A / ok other=wiki,alias,head,block,embed,md -> s62
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s58
+  stays: move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s52  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A recreate_A)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md -> s41
+  move_A / ok other=wiki,alias,head,block,embed,md -> s63
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s59
+  stays: move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s53  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s64
+  move_A / ok other=wiki,alias,head,block,embed,md -> s65
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s41
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s60
+  stays: move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s54  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s43
+  rename_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s66
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s45
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s55  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back rename_A recreate_A)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s44
+  move_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s66
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s46
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s56  (reached by: move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s46
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s67
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s66
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s45
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s57  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A move_back)
+  delete_A / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s68
+  move_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s48
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s49
+  rename_B_back / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s50
+  stays: move_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md
+
+s58  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A)
+  delete_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s48
+  rename_A / ok other=wiki,alias,head,block,embed,md -> s69
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s51
+  stays: move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s59  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A recreate_A)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md -> s49
+  move_A / ok other=wiki,alias,head,block,embed,md -> s70
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s52
+  stays: move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s60  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s71
+  move_A / ok other=wiki,alias,head,block,embed,md -> s72
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s49
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s53
+  stays: move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s61  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A move_back delete_A)
+  recreate_A / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s50
+  rename_B / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s68
+  stays: delete_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md
+
+s62  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A)
+  move_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s73
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s74
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s69
+  rename_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s51
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md
+
+s63  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A recreate_A move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md -> s52
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s75
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s70
+  rename_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s76
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md
+
+s64  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s53
+  rename_B / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s71
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_B_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki
+
+s65  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A)
+  move_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s77
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s78
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s72
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s66  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back move_A recreate_A rename_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s55
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s79
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s56
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s54
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s67  (reached by: move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s56
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s79
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s68  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A move_back delete_A)
+  recreate_A / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s57
+  rename_B_back / ok broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md -> s61
+  stays: delete_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, move_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=fm,wiki,alias,head,block,embed,md
+
+s69  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A)
+  move_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s80
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s81
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s62
+  rename_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s58
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md
+
+s70  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A recreate_A move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md -> s59
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s82
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s63
+  rename_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s83
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md
+
+s71  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s60
+  rename_B_back / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s64
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_B/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki
+
+s72  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A)
+  move_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s84
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s85
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s65
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s73  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md -> s86
+  move_A / ok other=wiki,alias,head,block,embed,md -> s62
+  rename_B / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s80
+  stays: move_back/error broken=Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cmd other=wiki,alias,head,block,embed,md, rename_A/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cmd other=wiki,alias,head,block,embed,md
+
+s74  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s62
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s81
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s75  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A recreate_A move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s63
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s82
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s76  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A recreate_A move_A rename_back)
+  delete_A / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s87
+  rename_A / ok other=wiki,alias,head,block,embed,md -> s63
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s83
+  stays: move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s77  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A move_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s88
+  move_A / ok other=wiki,alias,head,block,embed,md -> s65
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s41
+  rename_B / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s84
+  stays: move_back/error broken=Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cmd other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cmd other=wiki,alias,head,block,embed,md
+
+s78  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s65
+  rename_A / ok other=wiki,alias,head,block,embed,md -> s89
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s85
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s79  (reached by: move_A recreate_A rename_A move_back delete_A rename_B rename_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s66
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s67
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s80  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md -> s90
+  move_A / ok other=wiki,alias,head,block,embed,md -> s69
+  rename_B_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s73
+  stays: move_back/error broken=Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cmd other=wiki,alias,head,block,embed,md, rename_A/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_B/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cmd other=wiki,alias,head,block,embed,md
+
+s81  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s69
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s74
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s82  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A recreate_A move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s70
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s75
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s83  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A recreate_A move_A rename_back)
+  delete_A / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s91
+  rename_A / ok other=wiki,alias,head,block,embed,md -> s70
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s76
+  stays: move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md, move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md
+
+s84  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A move_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s92
+  move_A / ok other=wiki,alias,head,block,embed,md -> s72
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md -> s49
+  rename_B_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s77
+  stays: move_back/error broken=Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cmd other=wiki,alias,head,block,embed,md, rename_B/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cmd other=wiki,alias,head,block,embed,md
+
+s85  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s72
+  rename_A / ok other=wiki,alias,head,block,embed,md -> s93
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s78
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s86  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s73
+  rename_B / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md -> s90
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s94
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, rename_B_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md
+
+s87  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A recreate_A move_A rename_back delete_A)
+  move_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s33
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s76
+  rename_B / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s91
+  stays: delete_A/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, move_A/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md
+
+s88  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A move_back delete_A)
+  recreate_A / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s77
+  rename_B / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s92
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_B_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki
+
+s89  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A)
+  move_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s95
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s96
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s93
+  rename_back / ok other=wiki,alias,head,block,embed,md -> s78
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md
+
+s90  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s80
+  rename_B_back / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md -> s86
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s97
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md, rename_B/error broken=Cmd other=fm,wiki,alias,head,block,embed,md
+
+s91  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A recreate_A move_A rename_back delete_A)
+  move_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s38
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md -> s83
+  rename_B_back / ok broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md -> s87
+  stays: delete_A/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, move_A/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_A/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_B/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cwiki,Cmd other=wiki,alias,head,block,embed,md
+
+s92  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A move_back delete_A)
+  recreate_A / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s84
+  rename_B_back / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s88
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_B/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki
+
+s93  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A)
+  move_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s98
+  recreate_A / ok other=wiki,alias,head,block,embed,md -> s99
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s89
+  rename_back / ok other=wiki,alias,head,block,embed,md -> s85
+  stays: delete_A/error other=wiki,alias,head,block,embed,md, move_A/error other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md
+
+s94  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s100
+  move_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s101
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s102
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s97
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s95  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A move_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s103
+  move_A / ok other=wiki,alias,head,block,embed,md -> s89
+  rename_B / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s98
+  stays: move_back/error broken=Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cmd other=wiki,alias,head,block,embed,md, rename_A/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_B_back/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cmd other=wiki,alias,head,block,embed,md
+
+s96  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s89
+  rename_B / ok other=wiki,alias,head,block,embed,md -> s99
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B_back/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s97  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s104
+  move_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s105
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s106
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s94
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s98  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A move_back)
+  delete_A / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s107
+  move_A / ok other=wiki,alias,head,block,embed,md -> s93
+  rename_B_back / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s95
+  stays: move_back/error broken=Cmd other=wiki,alias,head,block,embed,md, recreate_A/ok broken=Cmd other=wiki,alias,head,block,embed,md, rename_A/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_B/error broken=Cmd other=wiki,alias,head,block,embed,md, rename_back/error broken=Cmd other=wiki,alias,head,block,embed,md
+
+s99  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md -> s93
+  rename_B_back / ok other=wiki,alias,head,block,embed,md -> s96
+  stays: move_A/error other=wiki,alias,head,block,embed,md, move_back/error other=wiki,alias,head,block,embed,md, recreate_A/ok other=wiki,alias,head,block,embed,md, rename_A/error other=wiki,alias,head,block,embed,md, rename_B/error other=wiki,alias,head,block,embed,md, rename_back/error other=wiki,alias,head,block,embed,md
+
+s100  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s94
+  rename_B / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s104
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s101  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s94
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s108
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s105
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s102  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s109
+  rename_B / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s106
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s94
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=fm,wiki,alias,head,block,embed,md,Cmd
+
+s103  (reached by: rename_A recreate_A move_A rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s95
+  rename_B / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s107
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_B_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki
+
+s104  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s97
+  rename_B_back / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s100
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s105  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s97
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s110
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s101
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s106  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s111
+  rename_B_back / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s102
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s97
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cmd, rename_B/error other=fm,wiki,alias,head,block,embed,md,Cmd
+
+s107  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back rename_A rename_back move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok broken=Cmd other=wiki,alias,head,block,embed,md -> s98
+  rename_B_back / ok broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki -> s103
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  stays: delete_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, move_back/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_A/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki, rename_B/error broken=Cmd other=fm,wiki,alias,head,block,embed,md,Cwiki
+
+s108  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s101
+  rename_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s112
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s110
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s109  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s102
+  move_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s113
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s111
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s110  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s105
+  rename_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s114
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s108
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s111  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s106
+  move_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s115
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s109
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s112  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s116
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s117
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s114
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s108
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s113  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s109
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s118
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s115
+  rename_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s119
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s114  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s120
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s121
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s112
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s110
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd
+
+s115  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A)
+  move_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s111
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s122
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s113
+  rename_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s123
+  stays: delete_A/error other=wiki,alias,head,block,embed,md,Cmd, move_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd
+
+s116  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A move_back)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s124
+  move_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s112
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s120
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s117  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s112
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s121
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s118  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s113
+  rename_B / ok other=wiki,alias,head,block,embed,md,Cmd -> s122
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s119  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back)
+  delete_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s125
+  rename_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s113
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s123
+  stays: move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd
+
+s120  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A move_back)
+  delete_A / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s126
+  move_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s114
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s116
+  stays: move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s121  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s114
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s117
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s122  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A recreate_A)
+  delete_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s115
+  rename_B_back / ok other=wiki,alias,head,block,embed,md,Cmd -> s118
+  stays: move_A/error other=wiki,alias,head,block,embed,md,Cmd, move_back/error other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok other=wiki,alias,head,block,embed,md,Cmd, rename_A/error other=wiki,alias,head,block,embed,md,Cmd, rename_B/error other=wiki,alias,head,block,embed,md,Cmd, rename_back/error other=wiki,alias,head,block,embed,md,Cmd
+
+s123  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back)
+  delete_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s127
+  rename_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s115
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s119
+  stays: move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd
+
+s124  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s116
+  rename_B / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s126
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s31
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s125  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back delete_A)
+  move_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s128
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s119
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s127
+  stays: delete_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd
+
+s126  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back move_A recreate_A rename_A move_back delete_A)
+  recreate_A / ok other=wiki,alias,head,block,embed,md,Cmd -> s120
+  rename_B_back / ok other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd -> s124
+  rename_back / ok other=wiki,alias,head,block,embed,md,Cwiki,Cmd -> s34
+  stays: delete_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, move_back/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_A/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd, rename_B/error other=fm,wiki,alias,head,block,embed,md,Cwiki,Cmd
+
+s127  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back delete_A)
+  move_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s129
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s123
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s125
+  stays: delete_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, move_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_A/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd
+
+s128  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back delete_A move_back)
+  delete_A / ok broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd -> s130
+  move_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s125
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s102
+  rename_B / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s129
+  stays: move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_B_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd
+
+s129  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back delete_A move_back)
+  delete_A / ok broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd -> s131
+  move_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s127
+  rename_A / ok other=fm,wiki,alias,head,block,embed,md,Cmd -> s106
+  rename_B_back / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s128
+  stays: move_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, recreate_A/ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_B/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd
+
+s130  (reached by: rename_A recreate_A move_A rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back delete_A move_back delete_A)
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s128
+  rename_B / ok broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd -> s131
+  stays: delete_A/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, move_A/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, move_back/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, rename_A/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, rename_B_back/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd
+
+s131  (reached by: rename_A recreate_A move_A rename_B rename_back delete_A move_back move_A recreate_A rename_A move_back delete_A rename_back rename_A recreate_A move_A rename_back delete_A move_back delete_A)
+  recreate_A / ok broken=Cwiki other=wiki,alias,head,block,embed,md,Cmd -> s129
+  rename_B_back / ok broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd -> s130
+  stays: delete_A/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, move_A/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, move_back/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, rename_A/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, rename_B/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd, rename_back/error broken=Cwiki other=fm,wiki,alias,head,block,embed,md,Cmd

@@ -1,0 +1,4 @@
+1 states, inputs: read_config, read_outside, read_symlink, write_absolute, write_config, write_hidden, write_outside, write_symlink; initial s0
+
+s0  (reached by: ε)
+  stays: read_config/refused, read_outside/refused, read_symlink/refused, write_absolute/ok, write_config/refused, write_hidden/refused, write_outside/refused, write_symlink/refused

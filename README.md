@@ -90,6 +90,7 @@ Use absolute paths: clients may start the server from another directory.
 | [Git](demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
 | [SSH](demo/ssh): AsyncSSH against Paramiko | Both authenticate without the ssh-userauth service request; Paramiko disconnects after 10 failed logins, AsyncSSH never does; 11 transport differences |
 | [Transactions](demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
+| [Obsidian](demo/obsidian): three MCP servers for note vaults | A rename makes links silently open another note with the same name; mcp-server-obsidian never rewrites frontmatter links and writes into `.obsidian/`; MCPVault reports writing an absolute path while it writes inside the vault |
 
 </div>
 
