@@ -1,16 +1,13 @@
-"""Snapshots and queries for AALpy Mealy machines."""
+"""AALpy Mealy machines with stable snapshots and grouped difference reports."""
 
 from __future__ import annotations
 
 import re
-import warnings
 from collections import deque
 from typing import Any
 
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", SyntaxWarning)
-    from aalpy.automata import MealyMachine, MealyState
-    from aalpy.utils import bisimilar
+from aalpy.automata import Dfa, DfaState, MealyMachine, MealyState
+from aalpy.utils import bisimilar
 
 
 def model_to_dict(mealy: MealyMachine) -> dict[str, Any]:
@@ -124,19 +121,23 @@ def shortest_path(model: dict[str, Any], output: str, *, regex: bool = False,
     match = re.compile(output).search if regex else (lambda o: output in o)
     machine = model_from_dict(model)
     origin = _state(machine, start)
-    prev = {origin: None}
-    queue = deque([origin])
-    while queue:
-        s = queue.popleft()
-        for a in model["inputs"]:
-            successor = s.transitions[a]
-            if match(s.output_fun[a]):
-                word = _backtrack(prev, s) + [a]
-                return {"word": word, **_run(machine, word, origin)}
-            if successor not in prev:
-                prev[successor] = (s, a)
-                queue.append(successor)
-    return None
+
+    # Redirect matching transitions to one target so AALpy can search by destination.
+    inputs = model["inputs"]
+    target = DfaState(object(), is_accepting=True)
+    target.transitions = dict.fromkeys(inputs, target)
+    states = {state: DfaState(state.state_id) for state in machine.states}
+    for state, node in states.items():
+        node.transitions = {
+            letter: target if match(state.output_fun[letter]) else states[state.transitions[letter]]
+            for letter in inputs if letter in state.transitions
+        }
+    graph = Dfa(states[origin], [*states.values(), target])
+    path = graph.get_shortest_path(graph.initial_state, target)
+    if path is None:
+        return None
+    word = list(path)
+    return {"word": word, **_run(machine, word, origin)}
 
 
 def to_text(model: dict[str, Any], labels: dict[str, str] | None = None) -> str:

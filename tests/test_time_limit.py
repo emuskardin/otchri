@@ -12,7 +12,7 @@ from conftest import wait_job
 from otchri.core.project import BudgetExceeded
 from otchri.learning import jobs as jobs_module
 from otchri.learning.jobs import Job, Jobs, ProjectSUL, Stop
-from otchri.learning.oracles import WALKS_PER_SCENARIO
+from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO, RandomW
 
 
 def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path):
@@ -56,11 +56,29 @@ def test_time_limit_must_be_positive(project, tmp_path):
 @pytest.mark.parametrize(("oracle", "planned"), [
     ("scenarios", 2),
     ("random_w", 15),
-    ("combined", 15 + 2 * (1 + WALKS_PER_SCENARIO)),
+    ("combined", 15 + 2 * (1 + DEFAULT_WALKS_PER_SCENARIO)),
 ])
 def test_planned_tests_reflect_the_selected_oracle(project, oracle, planned):
     job = Job(project, {"oracle": oracle, "walks_per_state": 5, "scenarios": [["a"], ["b"]]})
     assert job._planned_tests(states=3) == planned
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_random_w_stops_at_the_first_differing_output(project, tmp_path, cached):
+    _conn(project, tmp_path, terminal=False)
+    word = ("bye", "bye", "bye")
+    if cached:
+        project.run_word(list(word))
+    job = Job(project, {})
+    sul = ProjectSUL(project, project.view(["bye"]), job.stop_event, 10, random.Random(0), job.counts)
+    hypothesis = MealyMachine.from_state_setup({"s0": {"bye": ("BYE", "s0")}})
+    hypothesis.characterization_set = [word[1:]]
+    oracle = RandomW(["bye"], sul, walks_per_state=1, walk_len=1, rng=random.Random(3))
+
+    assert oracle.find_cex(hypothesis) == word[:2]
+    assert [trace.actions for trace in project.store.traces(project.adapter_id)] == [word if cached else word[:2]]
+    assert job.counts["reused"] == int(cached)
+    assert job.counts["steps"] == (0 if cached else 2)
 
 
 @pytest.mark.parametrize(("error", "reports_refinement"), [

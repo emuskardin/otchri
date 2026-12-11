@@ -80,6 +80,20 @@ def test_shortest_path_matches_the_last_output():
     assert shortest_path(B, "ok", start="s0")["word"] == ["on"]
 
 
+def test_shortest_path_preserves_input_order_and_the_original_trace():
+    model = mealy("s0", [("s0", "a", "waiting", "s0"), ("s0", "b", "waiting", "s0"),
+                         ("s1", "a", "waiting", "s2"), ("s1", "b", "waiting", "s2"),
+                         ("s2", "a", "found", "s0"), ("s2", "b", "found", "s2")])
+    model["inputs"] = ["b", "a"]
+    assert shortest_path(model, "found") is None
+    assert shortest_path(model, r"^found$", regex=True, start="s1") == {
+        "word": ["b", "b"], "start": "s1", "steps": [
+            {"input": "b", "output": "waiting", "state": "s2"},
+            {"input": "b", "output": "found", "state": "s2"},
+        ],
+    }
+
+
 def test_renderings():
     text = to_text(A)
     assert text.startswith("2 states, inputs: off, on; initial s0")

@@ -1,110 +1,136 @@
-"""Equivalence oracles: random-W (as AALpy's RandomWMethod), agent-proposed scenarios, and the two combined.
+"""AALpy random-W and agent-proposed scenarios with cached, batched execution.
 
-Scenarios are input words an agent proposes because they look semantically risky ("pay, cancel, checkout again",
-"logout, then reuse the session"). ``ScenarioOracle`` checks each against the hypothesis. ``CombinedOracle`` uses
-the scenarios as anchors: it checks them, then runs random-W walks that start where each scenario ends (the agent
-picks *where* to test, random-W *how far* around it), and finally falls back to plain random-W.
-Each counterexample records which part found it. Tests go through the SUL's ``first_cex``, which answers them from
-the store where it can and runs the rest in parallel batches.
+AALpy generates random-W tests against the hypothesis. Otchri checks the resulting words against evidence
+and live workers. Combined checks start with scenarios and walks from those scenarios, then use random-W.
 """
 
 from __future__ import annotations
 
 import random
-import warnings
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager
+from threading import Lock
 
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", SyntaxWarning)
-    from aalpy.base import Oracle
+from aalpy.automata import MealyMachine
+from aalpy.base import Oracle
+from aalpy.oracles import RandomWMethodEqOracle
+from aalpy.SULs import AutomatonSUL
+from aalpy.utils.ModelChecking import TestCaseWrapperSUL
 
 from otchri.core.inputs import Scenario
 
 ORACLES = ("random_w", "scenarios", "combined")
+DEFAULT_WALKS_PER_SCENARIO = 10
+_AALPY_RANDOM_LOCK = Lock()
 
 
-def first_cex(sul, hypothesis, tests: Iterable) -> tuple[tuple, tuple] | None:
-    """Compare ordered tests with a hypothesis, using batch execution when available.
+@contextmanager
+def _aalpy_random(rng: random.Random) -> Iterator[None]:
+    """Use a job's RNG during AALpy's in-memory generation and restore the module RNG afterward.
 
-    :param sul: System adapter answering test queries.
-    :param hypothesis: AALpy hypothesis to check.
-    :param tests: Ordered input words.
-    :return: The first failing test and its shortest disagreeing prefix, or None.
+    :param rng: Generator owned by the learning job.
+    :return: Context for calls to AALpy's module-level random functions.
     """
-    if hasattr(sul, "first_cex"):
-        return sul.first_cex(tests, hypothesis)
-    for test in tests:
-        if isinstance(test, Scenario) and test.choices:
-            raise TypeError("concrete scenarios require a system adapter that accepts parameter choices")
-        word = test.inputs if isinstance(test, Scenario) else tuple(test)
-        observed = sul.query(word)
-        expected = hypothesis.compute_output_seq(hypothesis.initial_state, word)
-        for i, (o, e) in enumerate(zip(observed, expected, strict=True)):
-            if o != e:
-                return word, word[: i + 1]
-    return None
+    with _AALPY_RANDOM_LOCK:
+        previous = random.getstate()
+        random.setstate(rng.getstate())
+        try:
+            yield
+        finally:
+            rng.setstate(random.getstate())
+            random.setstate(previous)
 
 
-def _characterization(hypothesis) -> list[tuple]:
-    """Compute and cache distinguishing suffixes on the hypothesis.
+class _FoundCounterexample(Exception):
+    """Stop AALpy's generation when an executed test refutes the hypothesis."""
 
-    :param hypothesis: AALpy hypothesis whose states need distinguishing.
-    :return: Distinguishing suffixes, falling back to individual inputs.
-    """
-    if not hypothesis.characterization_set:
-        hypothesis.characterization_set = hypothesis.compute_characterization_set() or [
-            (a,) for a in hypothesis.get_input_alphabet()]
-    return list(hypothesis.characterization_set)
+
+class _BatchedTestCases(TestCaseWrapperSUL):
+    """Stream AALpy's model-generated test cases to the worker pool."""
+
+    def __init__(self, hypothesis: MealyMachine, size: int, check: Callable[[list[tuple]], None]):
+        """Record tests against an independent cursor over the hypothesis.
+
+        :param hypothesis: Machine used to generate tests.
+        :param size: Number of test words to send in each batch.
+        :param check: Callback that checks a batch and raises on a counterexample.
+        :return: None.
+        """
+        super().__init__(AutomatonSUL(MealyMachine(hypothesis.initial_state, hypothesis.states)))
+        self.size, self.check = size, check
+
+    def post(self) -> None:
+        """Record the completed word and send the batch when it is full.
+
+        :return: None.
+        """
+        super().post()
+        if len(self.test_cases) == self.size:
+            self.flush()
+
+    def flush(self) -> None:
+        """Send the recorded words in generation order.
+
+        :return: None.
+        """
+        if self.test_cases:
+            words = [word for word, _ in self.test_cases]
+            self.test_cases.clear()
+            self.check(words)
 
 
 class RandomW(Oracle):
-    """AALpy's random-W method: ``walks_per_state`` tests from each state's access word, each a random walk ending
-    in a word of the characterization set; tests already run on an earlier hypothesis count. Unlike AALpy's, tests
-    are answered from the store first and run in parallel batches."""
+    """Run AALpy's random-W generator and check its words with the project SUL."""
 
     def __init__(self, alphabet: list, sul, walks_per_state: int, walk_len: int, rng: random.Random):
         """Create a random-W oracle with a test budget per access word.
 
         :param alphabet: Abstract input alphabet.
-        :param sul: System adapter answering test queries.
+        :param sul: Project adapter checking test batches.
         :param walks_per_state: Number of walks to attempt from each access word.
         :param walk_len: Maximum length of each random walk.
         :param rng: Generator for choosing tests.
         :return: None.
         """
         super().__init__(alphabet, sul)
-        self.walks_per_state, self.walk_len, self.rng = walks_per_state, walk_len, rng
-        self.done: dict[tuple, int] = {}  # access word -> tests run from it
+        self.native = RandomWMethodEqOracle(alphabet, sul, walks_per_state, walk_len)
+        self.rng = rng
         self.source = "random_w"
 
-    def tests(self, hypothesis) -> Iterator[tuple]:
-        """Generate remaining tests from state access words and distinguishing suffixes.
-
-        :param hypothesis: AALpy hypothesis that provides the access words and suffixes.
-        :return: Random-W test words in execution order.
-        """
-        suffixes = _characterization(hypothesis)
-        starts: list[tuple] = []
-        for state in hypothesis.states:
-            if state.prefix is None:
-                state.prefix = hypothesis.get_shortest_path(hypothesis.initial_state, state)
-            prefix = tuple(state.prefix)
-            starts += [prefix] * (self.walks_per_state - self.done.get(prefix, 0))
-        self.rng.shuffle(starts)
-        for prefix in starts:
-            self.done[prefix] = self.done.get(prefix, 0) + 1
-            walk = tuple(self.rng.choice(self.alphabet) for _ in range(self.rng.randint(1, self.walk_len)))
-            self.num_queries += 1
-            yield prefix + walk + tuple(self.rng.choice(suffixes))
-
-    def find_cex(self, hypothesis):
+    def find_cex(self, hypothesis: MealyMachine) -> tuple | None:
         """Check the hypothesis with the remaining random-W tests.
 
         :param hypothesis: AALpy hypothesis to check.
         :return: Shortest disagreeing prefix of the first failing test, or None.
         """
-        found = first_cex(self.sul, hypothesis, self.tests(hypothesis))
-        return found[1] if found else None
+        with ExitStack() as generation:
+            def check(words: list[tuple]) -> None:
+                """Check each generated word in order, outside the RNG lock.
+
+                :param words: Test words completed by AALpy.
+                :return: None.
+                """
+                generation.close()
+                found = self.sul.first_cex(words, hypothesis)
+                if found is not None:
+                    raise _FoundCounterexample(found[1])
+                generation.enter_context(_aalpy_random(self.rng))
+
+            previous_state = hypothesis.current_state
+            recording = _BatchedTestCases(hypothesis, len(self.sul.hosts), check)
+            self.native.sul = recording
+            try:
+                generation.enter_context(_aalpy_random(self.rng))
+                # Both cursors use the hypothesis. Only the live or cached batch can refute it.
+                self.native.find_cex(hypothesis)
+                recording.flush()
+            except _FoundCounterexample as cex:
+                return cex.args[0]
+            finally:
+                hypothesis.current_state = previous_state
+                self.native.sul = self.sul
+                self.num_queries = self.native.num_queries
+        return None
 
 
 class ScenarioOracle(Oracle):
@@ -126,20 +152,17 @@ class ScenarioOracle(Oracle):
         :param hypothesis: AALpy hypothesis to check.
         :return: Shortest disagreeing prefix of the first failing scenario, or None.
         """
-        found = first_cex(self.sul, hypothesis, self.scenarios)
+        found = self.sul.first_cex(self.scenarios, hypothesis)
         if found is None:
             return None
         self.source = f"scenario: {' '.join(found[0])}"
         return found[1]
 
 
-WALKS_PER_SCENARIO = 10  # random-W walks started where each scenario ends
-
-
 class CombinedOracle(Oracle):
     def __init__(self, alphabet: list, sul, scenarios: Sequence[Scenario | list[str]], walks_per_state: int,
                  walk_len: int,
-                 walks_per_scenario: int = WALKS_PER_SCENARIO, rng: random.Random | None = None):
+                 walks_per_scenario: int = DEFAULT_WALKS_PER_SCENARIO, rng: random.Random | None = None):
         """Create an oracle that checks scenarios before broader random-W tests.
 
         :param alphabet: Abstract input alphabet.
@@ -151,10 +174,10 @@ class CombinedOracle(Oracle):
         :param rng: Optional generator shared by the random test strategies.
         :return: None.
         """
-        super().__init__(alphabet, sul)
         self.rng = rng or random.Random(0)
         self.scenarios = ScenarioOracle(alphabet, sul, scenarios)
         self.random_w = RandomW(alphabet, sul, walks_per_state, walk_len, self.rng)
+        super().__init__(alphabet, sul)
         self.walks_per_scenario, self.walk_len = walks_per_scenario, walk_len
         self.source = ""
 
@@ -174,9 +197,7 @@ class CombinedOracle(Oracle):
         :return: None.
         """
         self._sul = value
-        for part in ("scenarios", "random_w"):
-            if hasattr(self, part):
-                getattr(self, part).sul = value
+        self.scenarios.sul = self.random_w.sul = value
 
     def _seeded_walks(self, hypothesis, scenario: Scenario) -> Iterator[Scenario]:
         """Extend one scenario with random walks and distinguishing suffixes.
@@ -185,10 +206,15 @@ class CombinedOracle(Oracle):
         :param scenario: Scenario providing the prefix and any concrete choices.
         :return: Scenario-anchored test words.
         """
-        suffixes = _characterization(hypothesis)
+        if self.walks_per_scenario == 0:
+            return
+        if not hypothesis.characterization_set:
+            hypothesis.characterization_set = hypothesis.compute_characterization_set() or [
+                (a,) for a in hypothesis.get_input_alphabet()]
         for _ in range(self.walks_per_scenario):
             walk = tuple(self.rng.choice(self.alphabet) for _ in range(self.rng.randint(1, self.walk_len)))
-            yield Scenario(scenario.inputs + walk + tuple(self.rng.choice(suffixes)), scenario.choices)
+            suffix = self.rng.choice(hypothesis.characterization_set)
+            yield Scenario(scenario.inputs + walk + tuple(suffix), scenario.choices)
 
     def find_cex(self, hypothesis):
         """Check scenarios, anchored walks, then random-W tests and record the source.
@@ -201,7 +227,7 @@ class CombinedOracle(Oracle):
             self.source = self.scenarios.source
             return cex
         for scenario in self.scenarios.scenarios:
-            found = first_cex(self.sul, hypothesis, self._seeded_walks(hypothesis, scenario))
+            found = self.sul.first_cex(self._seeded_walks(hypothesis, scenario), hypothesis)
             if found is not None:
                 self.source = f"scenario-seeded walk from: {' '.join(scenario.inputs)}"
                 return found[1]
@@ -212,7 +238,7 @@ class CombinedOracle(Oracle):
 
 
 def build(kind: str, alphabet: list, sul, *, scenarios: Sequence[Scenario | list[str]], walks_per_state: int,
-          walk_len: int, seed: int) -> Oracle:
+          walk_len: int, seed: int, walks_per_scenario: int = DEFAULT_WALKS_PER_SCENARIO) -> Oracle:
     """Construct the equivalence oracle configured for a job.
 
     :param kind: Equivalence strategy name.
@@ -222,6 +248,7 @@ def build(kind: str, alphabet: list, sul, *, scenarios: Sequence[Scenario | list
     :param walks_per_state: Random-W test budget per state access word.
     :param walk_len: Maximum length of each random walk.
     :param seed: Seed for random test generation.
+    :param walks_per_scenario: Additional walks from each scenario in combined mode.
     :return: Configured AALpy equivalence oracle.
     """
     if kind not in ORACLES:
@@ -232,4 +259,5 @@ def build(kind: str, alphabet: list, sul, *, scenarios: Sequence[Scenario | list
         raise ValueError(f"oracle {kind!r} needs scenarios: call propose_scenarios first")
     if kind == "scenarios":
         return ScenarioOracle(alphabet, sul, scenarios)
-    return CombinedOracle(alphabet, sul, scenarios, walks_per_state, walk_len, rng=random.Random(seed))
+    return CombinedOracle(alphabet, sul, scenarios, walks_per_state, walk_len,
+                          walks_per_scenario=walks_per_scenario, rng=random.Random(seed))

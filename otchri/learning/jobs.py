@@ -1,4 +1,4 @@
-"""Active learning over a project: AALpy KV (default) or L#, with RandomWMethod equivalence queries.
+"""Active learning over a project with AALpy KV or L# and configurable equivalence tests.
 
 Live queries go through the project's adapter and mapper and persist concrete traces. The observation tree starts
 from stored evidence for the selected alphabet and current mapper. Learning reports conflicts, too many distinct
@@ -20,7 +20,6 @@ import random
 import threading
 import time
 import uuid
-import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -28,10 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", SyntaxWarning)
-    from aalpy.base import SUL, Oracle
-    from aalpy.learning_algs import run_KV, run_Lsharp
+from aalpy.base import SUL, Oracle
+from aalpy.learning_algs import run_KV, run_Lsharp
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
 from otchri.analysis.model import equivalent_inputs
@@ -344,6 +341,8 @@ class ProjectSUL(SUL):
     def first_cex(self, tests: Iterable[tuple | Scenario], hypothesis) -> tuple[tuple, tuple] | None:
         """Check ordered equivalence tests in batches sized to the worker pool.
 
+        Compare outputs in input order. Each live run stops at its first differing output.
+
         :param tests: Test words that may include explicit parameter classes.
         :param hypothesis: AALpy hypothesis to check.
         :return: The failing abstract word and its shortest disagreeing prefix, or None.
@@ -581,7 +580,8 @@ class Job:
             return scenarios
         random_walks = self.params["walks_per_state"] * states
         if oracle == "combined":
-            return random_walks + (1 + oracles.WALKS_PER_SCENARIO) * scenarios
+            walks_per_scenario = self.params.get("walks_per_scenario", oracles.DEFAULT_WALKS_PER_SCENARIO)
+            return random_walks + (1 + walks_per_scenario) * scenarios
         return random_walks
 
     def progress(self) -> dict[str, Any]:
@@ -856,7 +856,6 @@ class Job:
         violations = view.tree.terminal_violations(terminal)
         if violations:
             raise Stop("terminal_violation", violations[0])
-        random.seed(params["seed"])
         alphabet = params["alphabet"]
         sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
                                      random.Random(params["seed"]), self.counts, terminal)
@@ -866,6 +865,7 @@ class Job:
             self._start_workers(view, sul)
         inner = oracles.build(params["oracle"], alphabet, sul, scenarios=self.scenarios,
                               walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
+                              walks_per_scenario=params.get("walks_per_scenario", oracles.DEFAULT_WALKS_PER_SCENARIO),
                               seed=params["seed"])
         oracle = RecordingOracle(inner, sul, self._emit, lambda: self.round)
         self._emit({"type": "started", "params": params, "seeded_traces": len(view.runs)})
@@ -1095,7 +1095,8 @@ class Jobs:
 
     def _start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
-               seed: int = 1, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False) -> Job:
+               seed: int = 1, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False,
+               walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO) -> Job:
         """Resolve the current learning configuration and launch a job.
 
         :param algorithm: AALpy learning algorithm.
@@ -1109,6 +1110,7 @@ class Jobs:
         :param workers: Requested number of isolated adapter workers.
         :param time_limit_s: Optional elapsed time limit in seconds.
         :param owns_target: Whether to claim the target directly instead of using a batch's lease.
+        :param walks_per_scenario: Additional walks from each scenario in combined mode.
         :return: The started background job.
         """
         self.project._require_mapper()
@@ -1126,6 +1128,7 @@ class Jobs:
         words = [list(s.inputs) for s in scenarios]
         job = Job(self.project, {"algorithm": algorithm, "oracle": oracle, "scenarios": words,
                                  "alphabet": alphabet, "walks_per_state": walks_per_state,
+                                 "walks_per_scenario": walks_per_scenario,
                                  "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs,
                                  "seed": seed, "workers": workers, "time_limit_s": time_limit_s,
                                  "adapter_id": self.project.adapter_id,
@@ -1177,6 +1180,7 @@ class Jobs:
 
 def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int = 1,
                   time_limit_s: float | None = None, walks_per_state: int = 60, walk_len: int = 16,
+                  walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
                   max_states: int = 40, max_outputs: int = 40, **_: Any) -> None:
     """Reject invalid learning options before starting a job.
 
@@ -1186,6 +1190,7 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
     :param time_limit_s: Optional elapsed time limit in seconds.
     :param walks_per_state: Random walks allowed per state access sequence.
     :param walk_len: Maximum random-walk length.
+    :param walks_per_scenario: Additional walks from each scenario in combined mode.
     :param max_states: Maximum allowed hypothesis states.
     :param max_outputs: Maximum allowed distinct output symbols.
     :param _: Additional options validated during job creation.
@@ -1200,6 +1205,7 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
     if time_limit_s is not None and time_limit_s <= 0:
         raise ValueError("time_limit_s must be positive (or left out for no limit)")
     for key, value, least in (("walks_per_state", walks_per_state, 0), ("walk_len", walk_len, 1),
+                              ("walks_per_scenario", walks_per_scenario, 0),
                               ("max_states", max_states, 1), ("max_outputs", max_outputs, 1)):
         if value < least:
             raise ValueError(f"{key} must be at least {least}, got {value}")

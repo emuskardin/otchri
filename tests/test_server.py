@@ -4,6 +4,7 @@ import json
 
 import anyio
 import pytest
+from conftest import load_conn
 from mcp import Client
 
 from otchri.server.app import build_server
@@ -39,6 +40,43 @@ def test_tool_errors_are_reported(project):
 def test_listing_tools_work_without_adapter(project, tool):
     (res,) = _call(project, [(tool, {})])
     assert not res.is_error
+
+
+def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
+    load_conn(project, tmp_path)
+    validation, run, invalid = _call(project, [
+        ("validate_adapter", {"raw_limit": 3}),
+        ("run_word", {"inputs": ["hello"], "raw": True, "raw_limit": 0}),
+        ("run_word", {"inputs": ["hello"], "raw": True, "raw_limit": -1}),
+    ])
+    assert len(validation.structured_content["inputs"]["hello"]["raw"]["head"]) == 3
+    assert run.structured_content["steps"][0]["raw"]["head"] == ""
+    assert invalid.is_error and "raw_limit" in invalid.content[0].text
+    run_id = run.structured_content["run_id"]
+    assert project.store.counts()["queries"] == 4
+    preview, full = _call(project, [
+        ("get_run", {"run_id": run_id, "raw_limit": 2}),
+        ("get_run", {"run_id": run_id, "raw_limit": None}),
+    ])
+    assert len(preview.structured_content["steps"][0]["raw"]["head"]) == 2
+    assert full.structured_content["steps"][0]["raw"] == {"msg": "HELLO"}
+
+
+@pytest.mark.parametrize("walks", [0, 2])
+def test_combined_job_uses_the_callers_walk_budget(project, tmp_path, walks):
+    load_conn(project, tmp_path)
+    _, started, status = _call(project, [
+        ("propose_scenarios", {"scenarios": [{"inputs": ["hello"]}]}),
+        ("start_learning", {"alphabet": ["hello"], "walks_per_state": 0, "walks_per_scenario": walks}),
+        ("job_status", {"wait_s": 30, "verbose": True}),
+    ])
+    assert started.structured_content["oracle"] == "combined"
+    assert status.structured_content["status"] == "done"
+    assert status.structured_content["params"]["walks_per_scenario"] == walks
+    events = [entry["data"] for entry in project.store.events(kind="learning")]
+    hypothesis = next(event for event in events if event["type"] == "hypothesis")
+    final = events[-1]
+    assert sum(final[key] - hypothesis[key] for key in ("queries", "reused")) == 1 + walks
 
 
 def test_learning_tools_over_mcp(shop_project):
@@ -91,8 +129,6 @@ def test_playbook_prompt(project):
 def test_a_running_job_owns_the_target(project, tmp_path):
     """While a job learns, tools that would change or drive the target are refused at once instead of waiting
     for the job to end."""
-    from conftest import load_conn
-
     load_conn(project, tmp_path)
     mapper, adapter = str(tmp_path / "mapper.py"), str(tmp_path / "conn.py")
     start, mapped, loaded, ran, stopped, status = _call(project, [
@@ -111,8 +147,6 @@ def test_a_running_job_owns_the_target(project, tmp_path):
 
 
 def test_model_and_bookkeeping_tools(project, tmp_path):
-    from conftest import load_conn
-
     load_conn(project, tmp_path)
     (tmp_path / "conn2.py").write_text((tmp_path / "conn.py").read_text().replace('"DATA"', '"DATA2"'))
     learn = [("start_learning", {"walks_per_state": 10}), ("job_status", {"wait_s": 60, "verbose": True})]

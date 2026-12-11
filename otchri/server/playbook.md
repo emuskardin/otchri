@@ -33,6 +33,8 @@ notes and open questions recorded so far. Do not redo what it already covers.
 
 2. **Adapter.** Read `adapter_contract`. Write the adapter in a file in your working directory, then
    `load_adapter(path, config)` and `validate_adapter`. Fix it until every input works from the initial state.
+   Use `raw_limit` on `validate_adapter`, `run_word`, or `get_run` to control the preview size per observation.
+   Pass `raw_limit=null` to read the full observation.
    Behave like a real client: keep and reuse what the system gave you (tokens, ids), even after logout.
    Declare value classes with `@action(params={...})`. Inputs that write content should write fresh content each
    time: repeating identical content turns "equal or not" into a count, and the model never converges.
@@ -55,11 +57,12 @@ notes and open questions recorded so far. Do not redo what it already covers.
 
 4. **Scenarios.** Think about what could go wrong in this kind of system and `propose_scenarios`: input words
    that exercise it (reusing a session after logout, paying then cancelling then ordering again, repeating a
-   step, skipping a step). Learning checks them against every hypothesis and explores around them.
+   step, skipping a step). Learning checks them against every hypothesis. Set `walks_per_scenario` in
+   `start_learning()` to choose how many additional walks start where each scenario ends in combined mode.
 
 5. **Learn.** `start_learning()`, then wait with `job_status(wait_s=...)`; its `summary` says where the job is
-   (round, equivalence tests done of planned, query rate). Wait long (up to 1800 s): the call returns as soon as
-   the job ends or a warning appears, and every short poll costs a whole turn. To learn the same feature on several
+   (round, equivalence tests done of planned, query rate). Choose a wait that fits your client timeout.
+   The call returns early when the job ends or a warning appears. To learn the same feature on several
    implementations or configurations, pass them all at once: `start_learning(alphabet=[...], adapters=[{"path":
    ..., "config": {...}}, ...])` learns each in turn, and one `job_status` waits for all. A `warning` appears when
    the hypothesis keeps

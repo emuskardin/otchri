@@ -11,17 +11,19 @@ import sys
 import time
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import anyio
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import Field
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import model as analysis
 from otchri.analysis import properties
 from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project
 from otchri.learning.jobs import Job, Jobs
+from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO
 from otchri.learning.refine import probe_params as probe_param_classes
 from otchri.learning.refine import volatility
 
@@ -76,22 +78,25 @@ Example:
 
 log = logging.getLogger("otchri")
 
-RAW_LIMIT = 4000  # characters of one raw observation shown in a tool result
-VALIDATE_RAW_LIMIT = 1000  # ...in validate_adapter, which shows one per input (get_run has them whole)
-WAIT_MAX_S = 1800  # job_status(wait_s) blocks at most this long; it returns early on anything to act on
+DEFAULT_RAW_LIMIT = 4000
+DEFAULT_VALIDATE_RAW_LIMIT = 1000
+RawLimit = Annotated[int, Field(ge=0)] | None
 
 
-def _clip(raw: Any, limit: int = RAW_LIMIT) -> Any:
+def _clip(raw: Any, limit: int | None) -> Any:
     """Clip a raw observation for display.
 
     :param raw: Raw JSON value.
-    :param limit: Maximum displayed JSON length.
+    :param limit: Maximum displayed JSON length, or None for the full observation.
     :return: The value or a preview with truncation metadata.
     """
+    if limit is None:
+        return raw
     text = json.dumps(raw)
     if len(text) <= limit:
         return raw
-    return {"__truncated__": True, "chars": len(text), "head": text[:limit], "whole": "get_run(run_id)"}
+    return {"__truncated__": True, "chars": len(text), "head": text[:limit],
+            "whole": "get_run(run_id, raw_limit=null)"}
 
 
 def _label(path: str | None, config: dict[str, Any] | None, full: bool = False) -> str:
@@ -290,29 +295,32 @@ def build_server(project: Project) -> MCPServer:
         return project.adapters()
 
     @server.tool(description="Run every input once from the initial state and report what each returns or why it "
-                             "failed. Use after load_adapter, before learning.")
+                             "failed. Use after load_adapter, before learning. Set raw_limit to cap the characters "
+                             "shown per observation or null to show the full observation.")
     @guard_target
-    def validate_adapter() -> dict[str, Any]:
+    def validate_adapter(raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
         """Try each action and parameter combination after reset.
 
+        :param raw_limit: Preview characters per raw observation, or None for the full value.
         :return: Per-input observations or errors.
         """
         report = project.validate_adapter()
         for entry in report["inputs"].values():
             if "raw" in entry:
-                entry["raw"] = _clip(entry["raw"], VALIDATE_RAW_LIMIT)
+                entry["raw"] = _clip(entry["raw"], raw_limit)
         return report
 
     @server.tool(description="Reset the target, apply the abstract inputs in order, and return each step's output "
                              "symbol under the current mapper (raw=true, or no mapper yet: the raw observations; "
-                             "get_run(run_id) has them later too). The concrete trace is stored for later "
-                             "(re-)abstraction.")
+                             "get_run can read them later). raw_limit sets the preview size per raw observation; "
+                             "null shows it in full. The concrete trace is stored for later (re-)abstraction.")
     @guard_target
-    def run_word(inputs: list[str], raw: bool = False) -> dict[str, Any]:
+    def run_word(inputs: list[str], raw: bool = False, raw_limit: RawLimit = DEFAULT_RAW_LIMIT) -> dict[str, Any]:
         """Execute a word and store its concrete trace.
 
         :param inputs: Abstract or concrete input spellings.
         :param raw: Return raw observations instead of symbols.
+        :param raw_limit: Preview characters per raw observation, or None for the full value.
         :return: The run ID, outcome, and observations.
         """
         res = project.run_word(inputs)
@@ -327,7 +335,7 @@ def build_server(project: Project) -> MCPServer:
                     step["output"] = out
                 return res
         for step in res["steps"]:
-            step["raw"] = _clip(step["raw"])
+            step["raw"] = _clip(step["raw"], raw_limit)
         return res
 
     @server.tool(description="Recent stored runs (newest first), optionally only for the current adapter.")
@@ -341,19 +349,21 @@ def build_server(project: Project) -> MCPServer:
         """
         return project.store.list_runs(project.adapter_id if current_adapter_only else None, limit)
 
-    @server.tool(description="One stored run with its raw observations.")
+    @server.tool(description="One stored run with its raw observations. Set raw_limit to cap the characters "
+                             "shown per observation or null to show the full observation.")
     @guard
-    def get_run(run_id: int) -> dict[str, Any]:
+    def get_run(run_id: int, raw_limit: RawLimit = DEFAULT_RAW_LIMIT) -> dict[str, Any]:
         """Read a stored run.
 
         :param run_id: ID of the run to retrieve.
-        :return: Run metadata and clipped raw observations.
+        :param raw_limit: Preview characters per raw observation, or None for the full value.
+        :return: Run metadata and raw observations.
         """
         run = project.store.run(run_id)
         if run is None:
             raise ValueError(f"no run {run_id}")
         for step in run["steps"]:
-            step["raw"] = _clip(step["raw"])
+            step["raw"] = _clip(step["raw"], raw_limit)
         return run
 
     @server.tool(description="Set budget limits (max_queries, max_steps, max_wall_s); null removes a limit.")
@@ -482,7 +492,9 @@ def build_server(project: Project) -> MCPServer:
     @server.tool(description="Start a background learning job: algorithm 'kv' (default) or 'lsharp'; oracle "
                              "'random_w' (AALpy's random-W method), 'scenarios' (your proposed scenarios only) or "
                              "'combined' (scenarios, walks seeded by them, then random_w); 'auto' = combined when "
-                             "you proposed scenarios, else random_w. `alphabet` selects the inputs of one feature: "
+                             "you proposed scenarios, else random_w. `walks_per_scenario` controls how many extra "
+                             "walks start at the end of each scenario in combined mode. Zero skips those walks. "
+                             "`alphabet` selects the inputs of one feature: "
                              "learn features one at a time (about 4-8 inputs each), since cost grows quickly with the "
                              "input alphabet. Stops early with a refinement report when the abstraction breaks: a "
                              "conflict, more than max_outputs symbols, or a hypothesis over max_states. `workers` > 1 "
@@ -500,7 +512,8 @@ def build_server(project: Project) -> MCPServer:
     def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                        walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
                        seed: int = 1, workers: int = 1, time_limit_s: float | None = None,
-                       adapters: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                       adapters: list[dict[str, Any]] | None = None,
+                       walks_per_scenario: int = DEFAULT_WALKS_PER_SCENARIO) -> dict[str, Any]:
         """Start a background learning job or an adapter batch.
 
         :param algorithm: AALpy learning algorithm.
@@ -514,11 +527,12 @@ def build_server(project: Project) -> MCPServer:
         :param workers: Requested adapter worker count.
         :param time_limit_s: Optional job time limit.
         :param adapters: Optional adapters to learn in sequence.
+        :param walks_per_scenario: Additional walks from each scenario in combined mode.
         :return: A brief status with the job or batch ID.
         """
         kw = {"algorithm": algorithm, "oracle": oracle, "alphabet": alphabet, "walks_per_state": walks_per_state,
               "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs, "seed": seed,
-              "workers": workers, "time_limit_s": time_limit_s}
+              "workers": workers, "time_limit_s": time_limit_s, "walks_per_scenario": walks_per_scenario}
         if adapters is not None:
             return jobs.start_batch(adapters, **kw).brief()
         job = jobs.start(**kw)
@@ -528,9 +542,8 @@ def build_server(project: Project) -> MCPServer:
                              "summary (phase, round, equivalence tests done of planned, rate, time left), the "
                              "hypothesis size, and anything to act on: a refinement or time-limit report, a warning "
                              "when the model keeps growing, merge candidates. verbose=true adds the parameters, "
-                             "counters and states per round. wait_s (up to 1800) blocks until the job or batch "
-                             "ends or a warning appears, sending the summary as progress notifications: wait long "
-                             "rather than polling often.")
+                             "counters and states per round. wait_s sets the maximum wait. The call returns early "
+                             "when the job or batch ends or a warning appears, and sends progress while waiting.")
     @guard
     async def job_status(job_id: str | None = None, wait_s: float = 0, verbose: bool = False,
                          ctx: Context | None = None) -> dict[str, Any]:
@@ -554,7 +567,7 @@ def build_server(project: Project) -> MCPServer:
             """
             return batch.current() if batch else job
 
-        deadline = time.monotonic() + min(max(wait_s, 0), WAIT_MAX_S)
+        deadline = time.monotonic() + max(wait_s, 0)
         initial = current()
         warned_job = initial if initial and "warning" in initial.progress() else None
         last = None
@@ -569,7 +582,7 @@ def build_server(project: Project) -> MCPServer:
             if ctx is not None and summary != last:
                 await ctx.report_progress(active.round if active else 0, None, summary)
                 last = summary
-            await anyio.sleep(0.5)
+            await anyio.sleep(min(0.5, max(0, deadline - time.monotonic())))
         if batch:
             return batch.brief()
         return job.status_dict() if verbose else job.brief()
