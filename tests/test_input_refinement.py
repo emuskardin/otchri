@@ -114,6 +114,17 @@ def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
     assert "open[right_spaced]" in vault.inputs()
 
 
+def test_scenario_preserves_an_entire_parameter_group_after_merging(vault):
+    groups = {"valid": {"code": ["right", "right_spaced"]}, "invalid": {"code": ["wrong"]}}
+    vault.set_partition(vault.input_abstraction().split("open", groups), reason="split")
+    vault.add_scenarios([{"inputs": ["open[valid]", "take"]}])
+    vault.set_partition(vault.input_abstraction().merge(["open[valid]", "open[invalid]"]), reason="merge")
+    scenario = vault.scenarios(for_learning=True)[0]["test"]
+    assert scenario.inputs == ("open", "take")
+    assert {combo["code"] for _, combo in scenario.choices[0]} == {"right", "right_spaced"}
+    assert 1 not in scenario.choices
+
+
 COUNTER = textwrap.dedent("""
     from otchri.adapter import Adapter, action
 

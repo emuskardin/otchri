@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS steps (
     PRIMARY KEY (run_id, idx)
 );
 CREATE INDEX IF NOT EXISTS runs_adapter ON runs(adapter_id, status);
+CREATE TABLE IF NOT EXISTS inherited_runs (
+    adapter_id TEXT NOT NULL REFERENCES adapters(id), run_id INTEGER NOT NULL REFERENCES runs(id),
+    mapper_id TEXT REFERENCES mappers(id), PRIMARY KEY (adapter_id, run_id)
+);
 CREATE TABLE IF NOT EXISTS mappers (
     id TEXT PRIMARY KEY, source TEXT NOT NULL, origin TEXT NOT NULL, created REAL NOT NULL
 );
@@ -46,6 +50,7 @@ MIGRATIONS = (
     ("steps", "params", "TEXT NOT NULL DEFAULT '{}'"),  # chosen parameter class per step
     ("adapters", "params", "TEXT NOT NULL DEFAULT '{}'"),  # action -> {param: [class names]}
     ("adapters", "inherits", "TEXT"),  # an earlier version shown to behave the same: its traces count for this one
+    ("runs", "attempted_steps", "INTEGER"),  # older runs are charged by their recorded observations
 )
 
 COMPLETE, ERROR = "complete", "error"
@@ -53,12 +58,22 @@ INTERFERED = "interfered"  # ran next to other workers and disagreed with sequen
 
 
 def adapter_id(source: str, config: dict[str, Any]) -> str:
-    """Content address of an adapter version: its source and its config (a different target is a different id)."""
+    """Hash an adapter together with the configuration that selects its target.
+
+    :param source: Adapter source text.
+    :param config: JSON-serializable adapter configuration.
+    :return: The content-addressed adapter ID.
+    """
     blob = source.encode() + b"\0" + json.dumps(config, sort_keys=True).encode()
     return "ad_" + hashlib.sha256(blob).hexdigest()[:12]
 
 
 def mapper_id(source: str) -> str:
+    """Hash a mapper version.
+
+    :param source: Mapper source text.
+    :return: The content-addressed mapper ID.
+    """
     return "mp_" + hashlib.sha256(source.encode()).hexdigest()[:12]
 
 
@@ -73,6 +88,11 @@ class Trace:
 
 class TraceStore:
     def __init__(self, path: Path):
+        """Open the trace database and apply pending schema migrations.
+
+        :param path: Path to the SQLite file.
+        :return: None.
+        """
         self.path = Path(path)
         self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -87,28 +107,65 @@ class TraceStore:
         self._totals: dict[str, float] | None = None  # counts() over all runs, kept current by add_run
 
     def close(self) -> None:
+        """Close the database connection.
+
+        :return: None.
+        """
         self._db.close()
 
     # -- meta --------------------------------------------------------------------------------------------------
     def _one(self, sql: str, args: tuple = ()) -> tuple | None:
+        """Execute a query and fetch its first row while holding the database lock.
+
+        :param sql: SQL query with positional placeholders.
+        :param args: Values for the placeholders.
+        :return: The first row, or ``None``.
+        """
         with self._lock:
             return self._db.execute(sql, args).fetchone()
 
     def _all(self, sql: str, args: tuple = ()) -> list[tuple]:
+        """Execute a query and fetch all its rows while holding the database lock.
+
+        :param sql: SQL query with positional placeholders.
+        :param args: Values for the placeholders.
+        :return: All result rows.
+        """
         with self._lock:
             return self._db.execute(sql, args).fetchall()
 
     def get_meta(self, key: str, default: Any = None) -> Any:
+        """Read a JSON metadata value.
+
+        :param key: Metadata key.
+        :param default: Value returned for an absent key.
+        :return: The stored value or the supplied default.
+        """
         row = self._one("SELECT value FROM meta WHERE key=?", (key,))
         return json.loads(row[0]) if row else default
 
     def set_meta(self, key: str, value: Any) -> None:
+        """Write a JSON metadata value.
+
+        :param key: Metadata key.
+        :param value: JSON-serializable value to store.
+        :return: None.
+        """
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, json.dumps(value)))
 
     # -- adapters ----------------------------------------------------------------------------------------------
     def add_adapter(self, source: str, config: dict[str, Any], origin: str, inputs: dict[str, str],
                     params: dict[str, dict[str, list[str]]] | None = None) -> str:
+        """Save the definition of a content-addressed adapter version.
+
+        :param source: Adapter source text.
+        :param config: Configuration supplied to the adapter.
+        :param origin: Original source path.
+        :param inputs: Action descriptions by name.
+        :param params: Optional parameter classes by action and parameter.
+        :return: The adapter version ID.
+        """
         aid = adapter_id(source, config)
         with self._lock:
             self._db.execute(
@@ -120,6 +177,11 @@ class TraceStore:
         return aid
 
     def adapter(self, aid: str) -> dict[str, Any] | None:
+        """Read a saved adapter definition.
+
+        :param aid: Adapter version ID.
+        :return: The version record, or ``None``.
+        """
         row = self._one(
             "SELECT id, source, config, origin, inputs, created, params, inherits FROM adapters WHERE id=?", (aid,)
         )
@@ -129,7 +191,10 @@ class TraceStore:
                 "inputs": json.loads(row[4]), "created": row[5], "params": json.loads(row[6]), "inherits": row[7]}
 
     def adapters(self) -> list[dict[str, Any]]:
-        """Every adapter version, oldest first, with its own complete runs."""
+        """List adapter versions with their direct trace counts.
+
+        :return: Adapter records in creation order.
+        """
         rows = self._all(
             "SELECT a.id, a.config, a.origin, a.inputs, a.created, a.inherits, "
             "(SELECT COUNT(*) FROM runs r WHERE r.adapter_id = a.id AND r.status = ?) "
@@ -137,12 +202,60 @@ class TraceStore:
         return [{"id": r[0], "config": json.loads(r[1]), "origin": r[2], "inputs": sorted(json.loads(r[3])),
                  "created": r[4], "inherits": r[5], "own_traces": r[6]} for r in rows]
 
-    def set_inherits(self, aid: str, parent: str) -> None:
+    def set_inherits(self, aid: str, parent: str, run_ids: list[int] | None = None,
+                     *, mapper: str | None = None, raw_verified: frozenset[int] | set[int] = frozenset()) -> None:
+        """Record a fixed set of eligible historical runs for an adapter.
+
+        :param aid: Adapter receiving the evidence.
+        :param parent: Version named as the source of the evidence.
+        :param run_ids: Eligible run IDs, or ``None`` to snapshot the parent's eligible traces.
+        :param mapper: Required mapper ID, or ``None`` for evidence verified against raw observations.
+        :param raw_verified: Runs with individually verified raw observations, reusable under any mapper.
+        :return: None.
+        """
         with self._lock:
-            self._db.execute("UPDATE adapters SET inherits=? WHERE id=?", (parent, aid))
+            if run_ids is None:
+                run_ids = [t.run_id for t in self.traces(parent, mapper=mapper)]
+            self._db.execute("BEGIN")
+            try:
+                self._db.execute("UPDATE adapters SET inherits=? WHERE id=?", (parent, aid))
+                self._db.execute("DELETE FROM inherited_runs WHERE adapter_id=?", (aid,))
+                self._db.executemany("INSERT INTO inherited_runs VALUES (?, ?, ?)",
+                                     ((aid, run_id, None if run_id in raw_verified else mapper) for run_id in run_ids))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def revoke_inheritance(self, aid: str, parent: str, mapper: str | None) -> None:
+        """Withdraw a failed comparison and its eligible evidence from the named parent.
+
+        :param aid: Adapter receiving the evidence.
+        :param parent: Earlier adapter version being rechecked.
+        :param mapper: Mapper used for the failed check, or None for a raw comparison.
+        :return: None.
+        """
+        with self._lock:
+            row = self._one("SELECT inherits FROM adapters WHERE id=?", (aid,))
+            if row is None or row[0] != parent:
+                return
+            self._db.execute("BEGIN")
+            try:
+                self._db.execute("DELETE FROM inherited_runs WHERE adapter_id=? AND (mapper_id IS NULL OR mapper_id=?)",
+                                 (aid, mapper))
+                self._db.execute("UPDATE adapters SET inherits=NULL WHERE id=? AND NOT EXISTS "
+                                 "(SELECT 1 FROM inherited_runs WHERE adapter_id=?)", (aid, aid))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
 
     def lineage(self, aid: str) -> list[str]:
-        """``aid`` and the versions it inherits traces from, newest first."""
+        """Follow recorded inheritance links, stopping at a repeated version.
+
+        :param aid: Starting adapter version ID.
+        :return: Version IDs in child-to-parent order.
+        """
         out = [aid]
         while True:
             row = self._one("SELECT inherits FROM adapters WHERE id=?", (out[-1],))
@@ -152,23 +265,46 @@ class TraceStore:
 
     # -- mappers ---------------------------------------------------------------------------------------------------
     def add_mapper(self, source: str, origin: str) -> str:
+        """Save the definition of a content-addressed mapper version.
+
+        :param source: Mapper source text.
+        :param origin: Original source path.
+        :return: The mapper version ID.
+        """
         mid = mapper_id(source)
         with self._lock:
             self._db.execute("INSERT OR IGNORE INTO mappers VALUES (?, ?, ?, ?)", (mid, source, origin, time.time()))
         return mid
 
     def mapper_origin(self, mid: str) -> str | None:
+        """Look up the source path of a saved mapper.
+
+        :param mid: Mapper version ID.
+        :return: The original source path, or ``None``.
+        """
         row = self._one("SELECT origin FROM mappers WHERE id=?", (mid,))
         return row[0] if row else None
 
     # -- event log (what a replay is rendered from) ---------------------------------------------------------------
     def log_event(self, kind: str, data: dict[str, Any]) -> int:
+        """Append a project event to the replay log.
+
+        :param kind: Event type.
+        :param data: Event payload.
+        :return: The new event ID.
+        """
         with self._lock:
             cur = self._db.execute("INSERT INTO events (t, kind, data) VALUES (?, ?, ?)",
                                    (time.time(), kind, json.dumps(data, default=str)))
         return cur.lastrowid
 
     def events(self, after: int = 0, kind: str | None = None) -> list[dict[str, Any]]:
+        """Read project events in append order.
+
+        :param after: Exclusive lower bound on event IDs.
+        :param kind: Optional event type filter.
+        :return: Matching event records.
+        """
         if kind is None:
             rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? ORDER BY id", (after,))
         else:
@@ -178,19 +314,34 @@ class TraceStore:
     # -- runs --------------------------------------------------------------------------------------------------
     def add_run(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
                 error: str | None = None, purpose: str = "explore", wall_s: float = 0.0,
-                params: list[dict[str, str]] | None = None) -> int:
-        """Record one query: the actions, the chosen parameter class of each step, and the raw observations.
-        ``raws`` may be shorter than ``inputs`` when the run failed part-way."""
+                params: list[dict[str, str]] | None = None, attempted_steps: int | None = None) -> int:
+        """Write a query and its successful observation prefix in one transaction.
+
+        :param aid: Adapter version that executed the query.
+        :param inputs: Actions attempted or submitted for the run.
+        :param raws: Successful raw observations in step order.
+        :param status: Recorded run status.
+        :param error: Optional failure details.
+        :param purpose: Reason for executing the run.
+        :param wall_s: Elapsed seconds charged to the run.
+        :param params: Chosen classes by step, with empty classes by default.
+        :param attempted_steps: Number of dispatched actions, defaulting to the number of observations.
+        :return: The new run ID.
+        """
         if len(raws) > len(inputs):
             raise ValueError("more observations than inputs")
+        if attempted_steps is None:
+            attempted_steps = len(raws)
+        if not len(raws) <= attempted_steps <= len(inputs):
+            raise ValueError("dispatched steps must cover the observations and fit in the input word")
         params = params or [{} for _ in inputs]
         with self._lock:
             self._db.execute("BEGIN")
             try:
                 cur = self._db.execute(
-                    "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s),
+                    "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s, attempted_steps) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s, attempted_steps),
                 )
                 run_id = cur.lastrowid
                 self._db.executemany(
@@ -204,15 +355,26 @@ class TraceStore:
                 raise
             if self._totals is not None:
                 self._totals["queries"] += 1
-                self._totals["steps"] += len(raws)
+                self._totals["steps"] += attempted_steps
                 self._totals["wall_s"] += wall_s
         return run_id
 
     def set_status(self, run_ids: list[int], status: str) -> None:
+        """Update the status of existing runs.
+
+        :param run_ids: IDs of runs to update.
+        :param status: Status to assign.
+        :return: None.
+        """
         with self._lock:
             self._db.executemany("UPDATE runs SET status=? WHERE id=?", [(status, r) for r in run_ids])
 
     def run(self, run_id: int) -> dict[str, Any] | None:
+        """Read a recorded query and its successful steps.
+
+        :param run_id: Run ID.
+        :return: Run record with observations, or ``None``.
+        """
         row = self._one(
             "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s FROM runs WHERE id=?", (run_id,)
         )
@@ -226,6 +388,12 @@ class TraceStore:
                           for a, r, p in steps]}
 
     def list_runs(self, aid: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        """List recently recorded queries.
+
+        :param aid: Optional adapter version filter.
+        :param limit: Maximum number of rows.
+        :return: Run summaries in descending ID order.
+        """
         sql = "SELECT id, adapter_id, inputs, status, purpose, created FROM runs"
         args: tuple = ()
         if aid is not None:
@@ -234,13 +402,33 @@ class TraceStore:
         return [{"run_id": r[0], "adapter_id": r[1], "inputs": json.loads(r[2]), "status": r[3], "purpose": r[4],
                  "created": r[5]} for r in rows]
 
-    def traces(self, aid: str, *, include_failed: bool = False, after: int = 0) -> list[Trace]:
-        """Traces recorded with one adapter version, or one it inherits from (those with a run id above
-        ``after``), oldest first. Failed runs keep their successful prefix."""
-        ids = self.lineage(aid)
-        where = f"r.adapter_id IN ({','.join('?' * len(ids))}) AND r.id>?" + ("" if include_failed else
-                                                                              " AND r.status=?")
-        args = (*ids, after) if include_failed else (*ids, after, COMPLETE)
+    _evidence = ("(r.adapter_id=? OR r.id IN (SELECT run_id FROM inherited_runs WHERE adapter_id=? "
+                 "AND (mapper_id IS NULL OR mapper_id=?)))")
+
+    def trace_count(self, aid: str, mapper: str | None) -> int:
+        """Count complete traces eligible as evidence.
+
+        :param aid: Adapter version to examine.
+        :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
+        :return: Count of eligible traces.
+        """
+        return self._one(f"SELECT COUNT(*) FROM runs r WHERE {self._evidence} AND r.status=?",
+                         (aid, aid, mapper, COMPLETE))[0]
+
+    def traces(self, aid: str, *, include_failed: bool = False, after: int = 0,
+               mapper: str | None = None) -> list[Trace]:
+        """Read raw traces eligible for an adapter and mapper.
+
+        :param aid: Adapter version to examine.
+        :param include_failed: Whether to include runs whose status is other than complete.
+        :param after: Exclusive lower bound on run IDs.
+        :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
+        :return: Run traces in ascending ID order.
+        """
+        where = self._evidence + " AND r.id>?" + ("" if include_failed else " AND r.status=?")
+        args = (aid, aid, mapper, after)
+        if not include_failed:
+            args += (COMPLETE,)
         rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM runs r "
                          f"LEFT JOIN steps s ON s.run_id = r.id WHERE {where} ORDER BY r.id, s.idx", args)
         out = []
@@ -251,9 +439,20 @@ class TraceStore:
                              rows_of_run[0][1], tuple({} if r[4] == "{}" else json.loads(r[4]) for r in steps)))
         return out
 
-    def counts(self) -> dict[str, float]:
-        """Queries, steps and wall time spent in total (kept current by ``add_run``)."""
-        if self._totals is None:
-            queries, wall = self._one("SELECT COUNT(*), COALESCE(SUM(wall_s), 0) FROM runs")
-            self._totals = {"queries": queries, "steps": self._one("SELECT COUNT(*) FROM steps")[0], "wall_s": wall}
-        return {**self._totals, "wall_s": round(self._totals["wall_s"], 3)}
+    def counts(self, *, rounded: bool = True) -> dict[str, float]:
+        """Read committed query, step, and wall-time totals.
+
+        :param rounded: Whether to round elapsed seconds to three decimal places.
+        :return: Usage totals across all recorded runs.
+        """
+        with self._lock:
+            if self._totals is None:
+                queries, wall, steps = self._one(
+                    "SELECT COUNT(*), COALESCE(SUM(wall_s), 0), COALESCE(SUM(COALESCE(attempted_steps, "
+                    "(SELECT COUNT(*) FROM steps WHERE run_id=runs.id))), 0) FROM runs"
+                )
+                self._totals = {"queries": queries, "steps": steps, "wall_s": wall}
+            totals = self._totals.copy()
+        if rounded:
+            totals["wall_s"] = round(totals["wall_s"], 3)
+        return totals

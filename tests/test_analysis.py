@@ -3,7 +3,16 @@
 import pytest
 from conftest import mealy
 
-from otchri.analysis.model import differences, equivalent_inputs, run, shortest_path, to_dot, to_text
+from otchri.analysis.model import (
+    differences,
+    distinguish,
+    equivalent_inputs,
+    model_from_dict,
+    run,
+    shortest_path,
+    to_dot,
+    to_text,
+)
 
 # a two-state toggle, and a variant whose second "on" fails
 A = mealy("s0", [("s0", "on", "ok", "s1"), ("s0", "off", "fail", "s0"),
@@ -27,6 +36,15 @@ def test_shortest_difference_per_kind():
 def test_distinguishing_states_of_one_model():
     res = differences(A, A, start_a="s0", start_b="s1")
     assert res["differences"][0]["word"] == ["off"]
+    assert distinguish(A, "s0", "s1", 1) == {"equivalent": False, "differences": res["differences"][:1]}
+    assert distinguish(A, "s0", "s0", 1) == {"equivalent": True, "differences": []}
+
+
+def test_restore_uses_the_explicit_initial_state():
+    model = mealy("s1", [("s0", "a", "zero", "s0"), ("s1", "a", "one", "s0")])
+    machine = model_from_dict(model)
+    assert machine.initial_state.state_id == "s1"
+    assert machine.compute_output_seq(machine.initial_state, ["a", "a"]) == ["one", "zero"]
 
 
 def test_only_shared_inputs_are_compared():

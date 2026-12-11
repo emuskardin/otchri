@@ -52,25 +52,43 @@ class Adapter:
     """Base class for agent-written adapters. Runs in a separate worker process."""
 
     def __init__(self, config: dict[str, Any], worker: int = 0):
+        """Store the worker configuration.
+
+        :param config: Adapter-specific configuration.
+        :param worker: Zero-based worker index.
+        :return: None.
+        """
         self.config = config
         self.worker = worker  # which parallel copy this is; 0 when learning runs on one worker
 
     def setup(self) -> None:
-        """Called once after the adapter is loaded (open clients, connections)."""
+        """Open resources during worker startup.
+
+        :return: None.
+        """
 
     def reset(self) -> None:
-        """Bring the target to its initial state and clear per-run adapter state."""
+        """Restore the target and adapter state before each query.
+
+        :return: None.
+        """
         raise NotImplementedError
 
     def teardown(self) -> None:
-        """Called once before the worker exits."""
+        """Release resources during a graceful worker shutdown.
+
+        :return: None.
+        """
 
 
 def action(name: str | None = None, *, doc: str = "",
            params: dict[str, dict[str, Any]] | None = None) -> Callable[[Callable], Callable]:
-    """Mark a method as an abstract input. ``name`` defaults to the method name.
+    """Mark a method as an abstract input.
 
-    ``params`` maps each parameter of the method to its value classes, ``{class name: value or callable}``.
+    :param name: Input name. Defaults to the method name.
+    :param doc: Input description. Defaults to the method docstring.
+    :param params: Mapping from parameter names to class names and their values or zero-argument factories.
+    :return: Decorator that marks the method with the input metadata.
     """
     params = params or {}
     for p, classes in params.items():
@@ -81,6 +99,11 @@ def action(name: str | None = None, *, doc: str = "",
             raise ValueError(f"class names of {p!r} must be identifiers, got {bad}")
 
     def deco(fn: Callable) -> Callable:
+        """Attach the abstract-input metadata.
+
+        :param fn: Adapter method to expose.
+        :return: The same method with metadata attached.
+        """
         setattr(fn, ACTION_ATTR, {"name": name or fn.__name__, "doc": doc or (fn.__doc__ or "").strip(),
                                   "params": params})
         return fn
@@ -89,7 +112,11 @@ def action(name: str | None = None, *, doc: str = "",
 
 
 def collect_actions(cls: type) -> dict[str, dict[str, Any]]:
-    """``{input name: {"method": attribute name, "doc": ..., "params": {param: {class: value}}}}``."""
+    """Discover decorated methods and reject duplicate input names.
+
+    :param cls: Adapter class to inspect.
+    :return: Metadata keyed by input name, with the method name, description, and parameter classes.
+    """
     found: dict[str, dict[str, Any]] = {}
     for attr in dir(cls):
         meta = getattr(getattr(cls, attr, None), ACTION_ATTR, None)
@@ -102,8 +129,12 @@ def collect_actions(cls: type) -> dict[str, dict[str, Any]]:
 
 
 def concrete_values(params: dict[str, dict[str, Any]], chosen: dict[str, str]) -> dict[str, Any]:
-    """Keyword arguments for one step: the value of the chosen class of every parameter. Otchri always chooses a
-    class for every parameter (and records it), so a missing or unknown one is an error."""
+    """Resolve the selected classes, invoking value factories as needed.
+
+    :param params: Declared classes for each parameter.
+    :param chosen: Selected class for every declared parameter.
+    :return: Concrete keyword arguments for one action call.
+    """
     if set(chosen) != set(params):
         raise KeyError(f"expected a class for each of {sorted(params)}, got {sorted(chosen)}")
     out = {}

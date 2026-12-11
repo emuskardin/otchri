@@ -1,18 +1,64 @@
-"""Questions an agent can ask a learned (serialized) Mealy machine."""
+"""Snapshots and queries for AALpy Mealy machines."""
 
 from __future__ import annotations
 
 import re
+import warnings
 from collections import deque
 from typing import Any
 
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", SyntaxWarning)
+    from aalpy.automata import MealyMachine, MealyState
+    from aalpy.utils import bisimilar
 
-def _delta(model: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
-    return {(t["src"], t["input"]): t for t in model["transitions"]}
+
+def model_to_dict(mealy: MealyMachine) -> dict[str, Any]:
+    """Snapshot a hypothesis with stable breadth-first state IDs.
+
+    :param mealy: Learned machine with a transition for every input at each reachable state.
+    :return: JSON-ready model with reachable states, shortest access words, and transitions.
+    """
+    alphabet = sorted(mealy.get_input_alphabet())
+    access = {mealy.initial_state: []}
+    queue = deque([mealy.initial_state])
+    while queue:
+        state = queue.popleft()
+        for letter in alphabet:
+            successor = state.transitions[letter]
+            if successor not in access:
+                access[successor] = access[state] + [letter]
+                queue.append(successor)
+    name = {state: f"s{i}" for i, state in enumerate(access)}
+    return {
+        "initial": "s0",
+        "inputs": alphabet,
+        "states": [{"id": name[state], "access": word} for state, word in access.items()],
+        "transitions": [{"src": name[state], "input": letter, "output": state.output_fun[letter],
+                         "dst": name[state.transitions[letter]]} for state in access for letter in alphabet],
+    }
+
+
+def model_from_dict(model: dict[str, Any]) -> MealyMachine:
+    """Restore a fresh machine for one analysis call.
+
+    :param model: Persisted model snapshot.
+    :return: AALpy Mealy machine with the persisted state IDs and initial state.
+    """
+    setup = {model["initial"]: {}}
+    setup.update((s["id"], {}) for s in model["states"])
+    for t in sorted(model["transitions"], key=lambda transition: transition["input"]):
+        setup[t["src"]][t["input"]] = t["output"], t["dst"]
+    return MealyMachine.from_state_setup(setup)
 
 
 def _backtrack(prev: dict, node) -> list[str]:
-    """The input word to ``node`` from a breadth-first search's parent pointers (node -> (parent, input))."""
+    """Recover a witness word from breadth-first search parents.
+
+    :param prev: Map from each visited node to its predecessor and incoming input.
+    :param node: Node to reach.
+    :return: Input word from the root to the node.
+    """
     word = []
     while prev[node] is not None:
         node, a = prev[node]
@@ -20,53 +66,86 @@ def _backtrack(prev: dict, node) -> list[str]:
     return word[::-1]
 
 
-def _state(model: dict[str, Any], state: str | None) -> str:
-    """``state`` (default: the initial state), checked to be a state of ``model``."""
+def _state(model: MealyMachine, state: str | None) -> MealyState:
+    """Resolve and validate a state reference.
+
+    :param model: Machine to search.
+    :param state: State ID, or None for the initial state.
+    :return: Selected AALpy state.
+    """
     if state is None:
-        return model["initial"]
-    if state not in {s["id"] for s in model["states"]}:
-        raise ValueError(f"no state {state!r} in the model; states: {[s['id'] for s in model['states']]}")
-    return state
+        return model.initial_state
+    found = model.get_state_by_id(state)
+    if found is None:
+        raise ValueError(f"no state {state!r} in the model; states: {[s.state_id for s in model.states]}")
+    return found
 
 
 def run(model: dict[str, Any], word: list[str], start: str | None = None) -> dict[str, Any]:
-    """Predicted outputs and visited states for ``word``."""
-    delta, state = _delta(model), _state(model, start)
+    """Predict outputs and visited states for an input word.
+
+    :param model: Persisted model snapshot.
+    :param word: Inputs to execute in order.
+    :param start: Starting state ID, or None for the initial state.
+    :return: Starting state and per-step inputs, outputs, and successor state IDs.
+    """
+    machine = model_from_dict(model)
+    return _run(machine, word, _state(machine, start))
+
+
+def _run(machine: MealyMachine, word: list[str], start: MealyState) -> dict[str, Any]:
+    """Run a word and leave the machine at its final state.
+
+    :param machine: AALpy machine to execute.
+    :param word: Inputs to execute in order.
+    :param start: State at which to begin.
+    :return: Starting state ID and execution steps.
+    """
+    machine.current_state = start
     steps = []
     for a in word:
-        if (state, a) not in delta:
-            raise ValueError(f"input {a!r} is not in the model's alphabet {model['inputs']}")
-        t = delta[(state, a)]
-        steps.append({"input": a, "output": t["output"], "state": t["dst"]})
-        state = t["dst"]
-    return {"start": _state(model, start), "steps": steps}
+        if a not in machine.current_state.transitions:
+            raise ValueError(f"input {a!r} is not in the model's alphabet {sorted(machine.get_input_alphabet())}")
+        output = machine.step(a)
+        steps.append({"input": a, "output": output, "state": machine.current_state.state_id})
+    return {"start": start.state_id, "steps": steps}
 
 
 def shortest_path(model: dict[str, Any], output: str, *, regex: bool = False,
                   start: str | None = None) -> dict[str, Any] | None:
-    """Shortest input word from ``start`` (default: initial) whose *last* output matches ``output``.
+    """Find a shortest word whose final output matches.
 
-    Matching is substring, or a regular expression with ``regex=True``.
+    :param model: Persisted model snapshot.
+    :param output: Output substring or regular expression to match.
+    :param regex: Whether to interpret the output pattern as a regular expression.
+    :param start: Starting state ID, or None for the initial state.
+    :return: A shortest matching word with its execution trace, or None.
     """
     match = re.compile(output).search if regex else (lambda o: output in o)
-    delta, origin = _delta(model), _state(model, start)
-    prev: dict[str, tuple[str, str] | None] = {origin: None}
+    machine = model_from_dict(model)
+    origin = _state(machine, start)
+    prev = {origin: None}
     queue = deque([origin])
     while queue:
         s = queue.popleft()
         for a in model["inputs"]:
-            t = delta[(s, a)]
-            if match(t["output"]):
+            successor = s.transitions[a]
+            if match(s.output_fun[a]):
                 word = _backtrack(prev, s) + [a]
-                return {"word": word, **run(model, word, origin)}
-            if t["dst"] not in prev:
-                prev[t["dst"]] = (s, a)
-                queue.append(t["dst"])
+                return {"word": word, **_run(machine, word, origin)}
+            if successor not in prev:
+                prev[successor] = (s, a)
+                queue.append(successor)
     return None
 
 
 def to_text(model: dict[str, Any], labels: dict[str, str] | None = None) -> str:
-    """Compact, agent-readable listing: per state, its access word, moves to other states, and self-loops."""
+    """Render a compact state listing with access words and transitions.
+
+    :param model: Persisted model snapshot.
+    :param labels: Optional display labels keyed by state ID.
+    :return: Plain-text listing.
+    """
     labels = labels or {}
     lines = [f"{len(model['states'])} states, inputs: {', '.join(model['inputs'])}; initial {model['initial']}"]
     by_src: dict[str, list[dict[str, Any]]] = {}
@@ -87,6 +166,12 @@ def to_text(model: dict[str, Any], labels: dict[str, str] | None = None) -> str:
 
 
 def to_dot(model: dict[str, Any], *, self_loops: bool = True) -> str:
+    """Export a Graphviz graph with grouped edge labels.
+
+    :param model: Persisted model snapshot.
+    :param self_loops: Whether to include transitions back to the same state.
+    :return: DOT source.
+    """
     out = ["digraph learned {", "  rankdir=LR;", '  node [shape=circle, fontname="Helvetica"];',
            '  __start [shape=point]; __start -> ' + model["initial"] + ";"]
     edges: dict[tuple[str, str], list[str]] = {}
@@ -103,46 +188,82 @@ def to_dot(model: dict[str, Any], *, self_loops: bool = True) -> str:
 
 def differences(a: dict[str, Any], b: dict[str, Any], *, start_a: str | None = None, start_b: str | None = None,
                 limit: int = 10) -> dict[str, Any]:
-    """Input words on which two Mealy machines (or two states of one) give different outputs.
+    """Group first output differences on the shared alphabet.
 
-    Breadth-first search over the product of both machines, on the inputs they share. Differences are grouped by
-    (last input, output in a, output in b); each group is reported with its shortest word, shortest groups first.
+    Each group's witness matches on every step before its final input.
+
+    :param a: First persisted model snapshot.
+    :param b: Second persisted model snapshot.
+    :param start_a: Starting state ID in the first model, or None for its initial state.
+    :param start_b: Starting state ID in the second model, or None for its initial state.
+    :param limit: Maximum number of witness groups to include.
+    :return: Equivalence on shared inputs, alphabet differences, and shortest witnesses by group.
     """
     in_a, in_b = set(a["inputs"]), set(b["inputs"])
     inputs = [x for x in a["inputs"] if x in in_b]
-    da, db = _delta(a), _delta(b)
-    origin = (_state(a, start_a), _state(b, start_b))
-    prev: dict[tuple[str, str], tuple[tuple[str, str], str] | None] = {origin: None}
+    ma = model_from_dict(a)
+    mb = ma if a is b else model_from_dict(b)
+    origin = (_state(ma, start_a), _state(mb, start_b))
+    prev = {origin: None}
     queue, found = deque([origin]), {}
 
     while queue:
         pair = queue.popleft()
         for x in inputs:
-            ta, tb = da[(pair[0], x)], db[(pair[1], x)]
-            if ta["output"] != tb["output"]:
-                key = (x, ta["output"], tb["output"])
+            sa, sb = pair
+            if sa.output_fun[x] != sb.output_fun[x]:
+                key = (x, sa.output_fun[x], sb.output_fun[x])
                 if key not in found:
                     found[key] = _backtrack(prev, pair) + [x]
                 continue  # behaviour already differs here; what follows is not informative
-            nxt = (ta["dst"], tb["dst"])
+            nxt = (sa.transitions[x], sb.transitions[x])
             if nxt not in prev:
                 prev[nxt] = (pair, x)
                 queue.append(nxt)
     groups = sorted(found.items(), key=lambda kv: (len(kv[1]), kv[1]))
     out = [{"word": w, "input": k[0], "output_a": k[1], "output_b": k[2],
-            "outputs_a": [s["output"] for s in run(a, w, origin[0])["steps"]],
-            "outputs_b": [s["output"] for s in run(b, w, origin[1])["steps"]]} for k, w in groups[:limit]]
+            "outputs_a": ma.compute_output_seq(origin[0], w),
+            "outputs_b": mb.compute_output_seq(origin[1], w)} for k, w in groups[:limit]]
     return {"equivalent": not found, "shared_inputs": inputs,
             "only_in_a": [x for x in a["inputs"] if x not in inputs],
             "only_in_b": [x for x in b["inputs"] if x not in in_a],
             "difference_kinds": len(found), "differences": out}
 
 
+def distinguish(model: dict[str, Any], start_a: str, start_b: str, limit: int) -> dict[str, Any]:
+    """Compare two states of a machine.
+
+    :param model: Persisted model snapshot.
+    :param start_a: First state ID.
+    :param start_b: Second state ID.
+    :param limit: Maximum number of witness groups to include.
+    :return: Whether the states agree and any requested distinguishing witnesses.
+    """
+    if limit not in (0, 1):
+        result = differences(model, model, start_a=start_a, start_b=start_b, limit=limit)
+        return {"equivalent": result["equivalent"], "differences": result["differences"]}
+    machine = model_from_dict(model)
+    a, b = _state(machine, start_a), _state(machine, start_b)
+    word = bisimilar(MealyMachine(a, machine.states), MealyMachine(b, machine.states), return_cex=True)
+    witnesses = []
+    if word is not None and limit:
+        word = list(word)
+        outputs_a = machine.compute_output_seq(a, word)
+        outputs_b = machine.compute_output_seq(b, word)
+        witnesses.append({"word": word, "input": word[-1], "output_a": outputs_a[-1], "output_b": outputs_b[-1],
+                          "outputs_a": outputs_a, "outputs_b": outputs_b})
+    return {"equivalent": word is None, "differences": witnesses}
+
+
 def equivalent_inputs(model: dict[str, Any]) -> list[list[str]]:
-    """Groups of inputs that act identically (same output, same successor) in every state: candidates to merge."""
-    delta = _delta(model)
+    """Find inputs with identical outputs and successors in every state.
+
+    :param model: Persisted model snapshot.
+    :return: Groups of two or more interchangeable input symbols.
+    """
+    machine = model_from_dict(model)
     groups: dict[tuple, list[str]] = {}
     for a in model["inputs"]:
-        column = tuple((delta[(st["id"], a)]["output"], delta[(st["id"], a)]["dst"]) for st in model["states"])
+        column = tuple((state.output_fun[a], state.transitions[a]) for state in machine.states)
         groups.setdefault(column, []).append(a)
     return [g for g in groups.values() if len(g) > 1]

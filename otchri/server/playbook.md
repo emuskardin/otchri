@@ -38,8 +38,9 @@ notes and open questions recorded so far. Do not redo what it already covers.
    time: repeating identical content turns "equal or not" into a count, and the model never converges.
    Every change to the adapter file or its config is a new version, and a new version starts with no stored traces.
    When a change should not change what the system answers (a refactor, a fix elsewhere, an added input or value
-   class), load it with `same_as` set to the previous version's id: if a sample of the old traces replays the same,
-   the new version keeps them all. `list_adapters` shows the versions.
+   class), load it with `same_as` set to the previous version's id. When the sample agrees, the new version can
+   reuse the checked evidence under the current mapper. Runs verified against raw observations are reusable under
+   any mapper. `list_adapters` shows the versions and their eligible traces.
 
 3. **Mapper: start coarse.** Read `mapper_contract`. Call `probe_volatility` on a short word to see which raw
    fields change between identical runs. Write the coarsest `abstract(raw) -> str` you can justify: usually the

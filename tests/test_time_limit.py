@@ -1,11 +1,18 @@
 """A job's time limit: running out during the last equivalence check keeps the hypothesis, as likely final."""
 
+import random
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
+from aalpy.automata import MealyMachine
 from conftest import load_conn as _conn
 from conftest import wait_job
 
+from otchri.core.project import BudgetExceeded
 from otchri.learning import jobs as jobs_module
-from otchri.learning.jobs import Jobs
+from otchri.learning.jobs import Job, Jobs, ProjectSUL, Stop
+from otchri.learning.oracles import WALKS_PER_SCENARIO
 
 
 def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path):
@@ -44,3 +51,46 @@ def test_time_limit_must_be_positive(project, tmp_path):
     _conn(project, tmp_path, terminal=False)
     with pytest.raises(ValueError, match="time_limit_s"):
         Jobs(project).start(time_limit_s=0)
+
+
+@pytest.mark.parametrize(("oracle", "planned"), [
+    ("scenarios", 2),
+    ("random_w", 15),
+    ("combined", 15 + 2 * (1 + WALKS_PER_SCENARIO)),
+])
+def test_planned_tests_reflect_the_selected_oracle(project, oracle, planned):
+    job = Job(project, {"oracle": oracle, "walks_per_state": 5, "scenarios": [["a"], ["b"]]})
+    assert job._planned_tests(states=3) == planned
+
+
+@pytest.mark.parametrize(("error", "reports_refinement"), [
+    (BudgetExceeded("later query exceeded its budget"), False),
+    (Stop("time_limit"), False),
+    (Stop("conflict"), True),
+    (Stop("terminal_violation"), True),
+])
+def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement(
+    project, tmp_path, monkeypatch, error, reports_refinement,
+):
+    _conn(project, tmp_path, terminal=False)
+    project.run_word(["hello"])
+    sul = ProjectSUL(project, project.view(), threading.Event(), 10, random.Random(0), {"reused": 0})
+    sul.hosts = [None] * 3
+    hypothesis = MealyMachine.from_state_setup({
+        "s0": {"hello": ("wrong", "s0"), "data": ("ERR", "s0"), "bye": ("BYE", "s0")},
+    })
+
+    def execute(word, _host, expected, _steps, **_kw):
+        if word == ("data",):
+            raise error
+        return expected
+
+    monkeypatch.setattr(sul, "execute", execute)
+    with ThreadPoolExecutor(max_workers=3) as sul.pool:
+        tests = [("hello",), ("data",), ("bye",)]
+        if reports_refinement:
+            with pytest.raises(Stop) as exc_info:
+                sul.first_cex(tests, hypothesis)
+            assert exc_info.value.kind == error.kind
+        else:
+            assert sul.first_cex(tests, hypothesis) == (("hello",), ("hello",))

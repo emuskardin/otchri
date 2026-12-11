@@ -12,20 +12,36 @@ from typing import IO, Any
 
 
 class AdapterError(RuntimeError):
-    """The adapter's own code raised. ``traceback`` is the worker-side traceback."""
+    """Worker communication or plugin execution failed."""
 
     def __init__(self, message: str, traceback: str = ""):
+        """Store the worker failure and optional traceback.
+
+        :param message: Failure summary.
+        :param traceback: Formatted worker traceback.
+        :return: None.
+        """
         super().__init__(message)
         self.traceback = traceback
 
 
 class AdapterTimeout(RuntimeError):
-    """The worker did not answer in time; it was killed and will be restarted on the next call."""
+    """The worker missed its response deadline and was killed."""
 
 
 class AdapterHost:
     def __init__(self, path: Path, config: dict[str, Any], log_path: Path, *,
                  step_timeout: float = 30.0, reset_timeout: float = 60.0, worker: int = 0):
+        """Configure a worker without starting it.
+
+        :param path: Path to the plugin snapshot.
+        :param config: Configuration for the adapter instance.
+        :param log_path: Destination for worker stderr.
+        :param step_timeout: Response deadline for a step, in seconds.
+        :param reset_timeout: Response deadline for loading or resetting, in seconds.
+        :param worker: Zero-based worker index.
+        :return: None.
+        """
         self.path = Path(path)
         self.config = config
         self.worker = worker
@@ -39,19 +55,32 @@ class AdapterHost:
 
     # -- lifecycle ---------------------------------------------------------------------------------------------
     def start(self) -> dict[str, Any]:
+        """Start a fresh process and load the configured plugin.
+
+        :return: Metadata reported by the loaded plugin.
+        """
         self.close()
+        self.info = {}
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(self.log_path, "a", buffering=1)  # noqa: SIM115 - lives as long as the worker
-        self._proc = subprocess.Popen(
-            [sys.executable, "-m", "otchri.adapter.worker"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._log, text=True, bufsize=1,
-        )
-        self._lines = queue.Queue()
-        threading.Thread(target=self._pump, args=(self._proc.stdout, self._lines), daemon=True).start()
-        self.info = self._call(self._load_request(), self.reset_timeout)
+        try:
+            self._proc = subprocess.Popen(
+                [sys.executable, "-m", "otchri.adapter.worker"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._log, text=True, bufsize=1,
+            )
+            self._lines = queue.Queue()
+            threading.Thread(target=self._pump, args=(self._proc.stdout, self._lines), daemon=True).start()
+            self.info = self._call(self._load_request(), self.reset_timeout)
+        except BaseException:
+            self.close()
+            raise
         return self.info
 
     def close(self) -> None:
+        """Try graceful shutdown, then kill the worker if needed and close its log.
+
+        :return: None.
+        """
         proc, self._proc = self._proc, None
         if proc is not None and proc.poll() is None:
             try:
@@ -67,9 +96,19 @@ class AdapterHost:
 
     # -- operations --------------------------------------------------------------------------------------------
     def reset(self) -> None:
+        """Reset the target, restarting an unavailable worker first.
+
+        :return: None.
+        """
         self._call({"op": "reset"}, self.reset_timeout)
 
     def step(self, name: str, params: dict[str, str] | None = None) -> Any:
+        """Execute one action on the current worker.
+
+        :param name: Adapter input name.
+        :param params: Selected value class for each action parameter.
+        :return: Raw observation returned by the adapter.
+        """
         req: dict[str, Any] = {"op": "step", "input": name}
         if params:
             req["params"] = params
@@ -78,11 +117,23 @@ class AdapterHost:
     # -- internals ---------------------------------------------------------------------------------------------
     @staticmethod
     def _pump(stream: IO[str], lines: queue.Queue) -> None:
+        """Relay responses and signal end of stream with ``None``.
+
+        :param stream: Worker stdout.
+        :param lines: Queue of protocol lines.
+        :return: None.
+        """
         for line in stream:
             lines.put(line)
         lines.put(None)  # worker exited
 
     def _call(self, req: dict[str, Any], timeout: float) -> Any:
+        """Send a request and await the next protocol response.
+
+        :param req: JSON request including its operation name.
+        :param timeout: Maximum wait for a response after writing, in seconds.
+        :return: Decoded result from the worker.
+        """
         if self._proc is None or self._proc.poll() is not None:
             if not self._may_restart(req["op"]):
                 raise AdapterError("adapter worker is not running (killed after a failure); the run must restart "
@@ -107,13 +158,26 @@ class AdapterHost:
         return resp["result"]
 
     def _load_request(self) -> dict[str, Any]:
+        """Describe the adapter to load in a fresh worker.
+
+        :return: Load request with the snapshot, configuration, and worker index.
+        """
         return {"op": "load", "path": str(self.path), "config": self.config, "worker": self.worker}
 
     def _may_restart(self, op: str) -> bool:
+        """Allow automatic recovery at a query boundary.
+
+        :param op: Pending operation name.
+        :return: Whether the operation may start a fresh worker.
+        """
         # only a reset may bring a dead adapter back: a step on a fresh worker would run from an unknown state
         return op == "reset"
 
     def _kill(self) -> None:
+        """Terminate a worker immediately and wait for it to exit.
+
+        :return: None.
+        """
         proc, self._proc = self._proc, None
         if proc is not None and proc.poll() is None:
             proc.kill()
@@ -126,21 +190,45 @@ class MapperHost(AdapterHost):
     BATCH = 500
 
     def __init__(self, path: Path, log_path: Path, *, timeout: float = 30.0):
+        """Configure a shared mapper worker.
+
+        :param path: Path to the mapper snapshot.
+        :param log_path: Destination for worker stderr.
+        :param timeout: Response deadline for loading or mapping a batch, in seconds.
+        :return: None.
+        """
         super().__init__(path, {}, log_path, step_timeout=timeout, reset_timeout=timeout)
         self._map_lock = threading.Lock()  # parallel learning workers share one mapper
 
     @property
     def terminal(self) -> frozenset[str]:
-        """Output symbols the mapper declares absorbing (its TERMINAL)."""
+        """Read the mapper's terminal declaration.
+
+        :return: Absorbing symbols reported by the mapper, or an empty set before loading.
+        """
         return frozenset(self.info.get("terminal", ()))
 
     def _load_request(self) -> dict[str, Any]:
+        """Describe the mapper to load in a fresh worker.
+
+        :return: Load request with the mapper snapshot path.
+        """
         return {"op": "load_mapper", "path": str(self.path)}
 
     def _may_restart(self, op: str) -> bool:
+        """Allow mapper operations to recover from a dead process.
+
+        :param op: Pending operation name.
+        :return: Whether the operation may start a fresh worker.
+        """
         return op != "load_mapper"
 
     def map(self, raws: list[Any]) -> list[str]:
+        """Map observations in batches on the shared worker.
+
+        :param raws: Raw observations in trace order.
+        :return: One abstract output per observation, in the same order.
+        """
         out: list[str] = []
         with self._map_lock:
             for i in range(0, len(raws), self.BATCH):

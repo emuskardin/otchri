@@ -2,7 +2,7 @@ import textwrap
 
 import pytest
 
-from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
+from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
 
 COUNTER = textwrap.dedent("""
     import time
@@ -177,6 +177,10 @@ def test_a_worker_that_exits_mid_step(tmp_path):
      "class A(Adapter):\n    @action()\n    def a(self):\n        pass\n"
      "class B(Adapter):\n    @action()\n    def b(self):\n        pass\n", "exactly one Adapter subclass, found 2"),
     ("raise SystemError('import fails')\n", "import fails"),
+    ("from otchri.adapter import Adapter, action\n"
+     "class A(Adapter):\n"
+     "    def setup(self):\n        raise RuntimeError('setup fails')\n"
+     "    @action()\n    def a(self):\n        return 'ready'\n", "setup fails"),
 ])
 def test_bad_adapter_files(tmp_path, source, match):
     path = tmp_path / "bad.py"
@@ -184,7 +188,39 @@ def test_bad_adapter_files(tmp_path, source, match):
     h = AdapterHost(path, {}, tmp_path / "log.txt")
     with pytest.raises(AdapterError, match=match):
         h.start()
+    assert h.info == {}
+    with pytest.raises(AdapterError, match="must restart from reset"):
+        h.step("a")
     h.close()
+
+
+def test_adapter_module_is_registered_during_import(tmp_path):
+    path = tmp_path / "demo.py"
+    path.write_text(textwrap.dedent("""
+        from __future__ import annotations
+
+        from dataclasses import dataclass
+        from otchri.adapter import Adapter, action
+
+        @dataclass
+        class Reply:
+            value: str = "ok"
+
+        class Demo(Adapter):
+            def reset(self):
+                pass
+
+            @action()
+            def reply(self):
+                return Reply().value
+    """))
+    h = AdapterHost(path, {}, tmp_path / "log.txt")
+    try:
+        h.start()
+        h.reset()
+        assert h.step("reply") == "ok"
+    finally:
+        h.close()
 
 
 @pytest.mark.parametrize(("source", "match"), [
@@ -192,8 +228,6 @@ def test_bad_adapter_files(tmp_path, source, match):
     ("def abstract(raw):\n    return 'x'\nTERMINAL = 'END'\n", "TERMINAL must be a set"),
 ])
 def test_bad_mapper_files(tmp_path, source, match):
-    from otchri.adapter.host import MapperHost
-
     path = tmp_path / "m.py"
     path.write_text(source)
     h = MapperHost(path, tmp_path / "log.txt")
@@ -203,8 +237,6 @@ def test_bad_mapper_files(tmp_path, source, match):
 
 
 def test_mapper_host_checks_symbols_and_restarts_by_itself(tmp_path):
-    from otchri.adapter.host import MapperHost
-
     path = tmp_path / "m.py"
     path.write_text("import os\ndef abstract(raw):\n    if raw == 'die':\n        os._exit(1)\n"
                     "    return raw if isinstance(raw, str) else len(raw)\nTERMINAL = ['END']\n")
@@ -218,6 +250,17 @@ def test_mapper_host_checks_symbols_and_restarts_by_itself(tmp_path):
         h.map(["die"])
     assert h.map(["back"]) == ["back"]  # stateless: restarted without a reset
     h.close()
+
+
+def test_mapper_preserves_terminal_symbols_from_an_iterator(tmp_path):
+    path = tmp_path / "m.py"
+    path.write_text("TERMINAL = iter(['END', 'CLOSED'])\ndef abstract(raw): return raw\n")
+    h = MapperHost(path, tmp_path / "log.txt")
+    try:
+        h.start()
+        assert h.terminal == frozenset({"END", "CLOSED"})
+    finally:
+        h.close()
 
 
 def test_worker_protocol_errors():

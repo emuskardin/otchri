@@ -66,3 +66,42 @@ def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):
     (tmp_path / "mapper.py").write_text(CONN_MAPPER)
     project.set_mapper(tmp_path / "mapper.py")
     assert len(project.view().runs) == 2  # the old run and the check's replay
+
+
+def test_inherited_evidence_is_frozen_and_scoped_to_its_mapper(project, tmp_path):
+    _conn(project, tmp_path, terminal=False)
+    coarse = tmp_path / "coarse.py"
+    coarse.write_text("def abstract(raw): return 'OK'\n")
+    project.set_mapper(coarse)
+    old = project.adapter_id
+    word = ["hello", "data"]
+    first = project.run_word(word)["run_id"]
+    source = CONN.format(reopens=False).replace('"DATA" if self.greeted', '"DATA2" if self.greeted')
+    new = _version(project, tmp_path, "conn2.py", source, same_as=old)
+    assert new["same_as"]["ok"]
+    replay = project.store.list_runs(aid=new["adapter_id"])[0]["run_id"]
+    project.load_adapter(tmp_path / "conn.py")
+    project.run_word(["hello", "data", "data"])
+    project.load_adapter(tmp_path / "conn2.py")
+    assert {r.trace.run_id for r in project.view().runs} == {first, replay}
+    fine = project.set_mapper(tmp_path / "mapper.py")
+    assert fine["conflicts"] == 0 and fine["traces"] == 1
+    project.set_mapper(coarse)
+    assert {r.trace.run_id for r in project.view().runs} == {first, replay}
+
+
+def test_failed_recheck_revokes_prior_inherited_evidence(project, tmp_path):
+    _conn(project, tmp_path, terminal=False)
+    old = project.adapter_id
+    old_run = project.run_word(["hello", "data"])["run_id"]
+    source = "from pathlib import Path\n" + CONN.format(reopens=False).replace(
+        '"DATA" if self.greeted',
+        '("DRIFTED" if Path(self.config["marker"]).exists() else "DATA") if self.greeted',
+    )
+    marker = tmp_path / "drift"
+    config = {"marker": str(marker)}
+    assert _version(project, tmp_path, "changing.py", source, config=config, same_as=old)["same_as"]["ok"]
+    marker.touch()
+    result = project.load_adapter(tmp_path / "changing.py", config, same_as=old)
+    assert not result["same_as"]["ok"]
+    assert old_run not in {r.trace.run_id for r in project.view().runs}

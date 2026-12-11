@@ -17,12 +17,17 @@ import re
 from collections import deque
 from typing import Any
 
-from otchri.analysis.model import _backtrack, run
+from otchri.analysis.model import _backtrack, _run, model_from_dict
 
 KINDS = ("never", "requires", "absent_after")
 
 
 def _matcher(pattern: str | None):
+    """Build a transition-label predicate.
+
+    :param pattern: Regular expression, or None to match nothing.
+    :return: Predicate that tests a transition label.
+    """
     if pattern is None:
         return lambda _: False
     rx = re.compile(pattern)
@@ -31,6 +36,17 @@ def _matcher(pattern: str | None):
 
 def check(model: dict[str, Any], kind: str, target: str, *, requires: str | None = None, reset: str | None = None,
           trigger: str | None = None, release: str | None = None) -> dict[str, Any]:
+    """Check a safety property by exploring the machine and its monitor.
+
+    :param model: Persisted model snapshot.
+    :param kind: Rule type, one of ``never``, ``requires``, or ``absent_after``.
+    :param target: Pattern identifying transitions subject to the rule.
+    :param requires: Pattern that satisfies a prerequisite.
+    :param reset: Pattern that clears the prerequisite.
+    :param trigger: Pattern that starts a period in which the target is forbidden.
+    :param release: Pattern that ends the forbidden period.
+    :return: Whether the rule holds, with a shortest witness on violation.
+    """
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
     if kind == "requires" and requires is None:
@@ -39,30 +55,29 @@ def check(model: dict[str, Any], kind: str, target: str, *, requires: str | None
         raise ValueError("kind 'absent_after' needs `trigger`")
     is_target, is_req, is_reset = _matcher(target), _matcher(requires), _matcher(reset)
     is_trigger, is_release = _matcher(trigger), _matcher(release)
-    delta = {(t["src"], t["input"]): t for t in model["transitions"]}
+    machine = model_from_dict(model)
 
     # monitor flag: requires -> "precondition seen"; absent_after -> "armed"; never -> unused
-    start = (model["initial"], False)
-    prev: dict[tuple[str, bool], tuple[tuple[str, bool], str] | None] = {start: None}
+    start = (machine.initial_state, False)
+    prev = {start: None}
     queue = deque([start])
     while queue:
         node = queue.popleft()
         state, flag = node
         for a in model["inputs"]:
-            t = delta[(state, a)]
-            label = f"{a} / {t['output']}"
+            label = f"{a} / {state.output_fun[a]}"
             violated = is_target(label) and (kind == "never" or (kind == "requires" and not flag)
                                              or (kind == "absent_after" and flag))
             if violated:
                 word = _backtrack(prev, node) + [a]
-                return {"holds": False, "kind": kind, "witness": {"word": word, **run(model, word)}}
+                return {"holds": False, "kind": kind, "witness": {"word": word, **_run(machine, word, start[0])}}
             if kind == "requires":
                 nflag = True if is_req(label) else (False if is_reset(label) else flag)
             elif kind == "absent_after":
                 nflag = False if is_release(label) else (True if is_trigger(label) else flag)
             else:
                 nflag = False
-            nxt = (t["dst"], nflag)
+            nxt = (state.transitions[a], nflag)
             if nxt not in prev:
                 prev[nxt] = (node, a)
                 queue.append(nxt)

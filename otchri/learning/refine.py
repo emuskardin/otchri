@@ -25,12 +25,23 @@ VALUE_LIMIT = 120
 
 
 def _short(v: Any) -> Any:
+    """Keep small JSON values intact and shorten larger ones for display.
+
+    :param v: JSON-compatible value.
+    :return: Original value or its truncated serialization.
+    """
     text = json.dumps(v)
     return v if len(text) <= VALUE_LIMIT else text[:VALUE_LIMIT] + "…"
 
 
 def json_diff(a: Any, b: Any, path: str = "") -> list[dict[str, Any]]:
-    """Paths (dotted, list indices as [i]) where two JSON values differ."""
+    """Compare two JSON values recursively and report changed paths.
+
+    :param a: First JSON-compatible value.
+    :param b: Second JSON-compatible value.
+    :param path: Optional dotted path prefix for the comparison.
+    :return: Changed paths with their before and after values.
+    """
     if isinstance(a, dict) and isinstance(b, dict):
         out = []
         for k in sorted(set(a) | set(b), key=str):
@@ -46,15 +57,23 @@ def json_diff(a: Any, b: Any, path: str = "") -> list[dict[str, Any]]:
 
 
 def _clip(raw: Any, limit: int = 1500) -> Any:
+    """Limit the size of a JSON observation in a report.
+
+    :param raw: Raw JSON-compatible observation.
+    :param limit: Maximum serialized length to keep.
+    :return: Original observation or a preview marked as truncated.
+    """
     text = json.dumps(raw)
     return raw if len(text) <= limit else {"__truncated__": True, "head": text[:limit]}
 
 
 def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[str, Any]:
-    """Run the same word ``repeats`` times; report, per step, the raw fields whose values change between runs.
+    """Repeat one set of concrete inputs to find raw fields that change between runs.
 
-    Those fields cannot carry behavior: a mapper that keeps them makes every output unique. Every repeat uses the
-    same concrete steps (parameter classes drawn once), so a class that behaves differently is not taken for noise.
+    :param project: Project used to run and map the experiment.
+    :param inputs: Input word to resolve once and replay.
+    :param repeats: Requested repetitions, with a minimum of two.
+    :return: Volatile fields and run IDs, or the first execution error.
     """
     ab = project.input_abstraction()
     steps = [ab.parse(a, project.rng) for a in inputs]
@@ -80,8 +99,12 @@ def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[st
 
 
 def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
-    """The two concrete traces behind a conflict, aligned at the step where they disagree, and the parameter
-    classes in which the two runs differ."""
+    """Align conflicting concrete traces and highlight differences in their inputs and outputs.
+
+    :param project: Project whose store holds the traces.
+    :param conflict: Conflict carrying the abstract word and paired run IDs.
+    :return: Refinement report describing the disagreement and its likely cause.
+    """
     i = len(conflict.inputs) - 1
     sides, runs = [], []
     for run_id, sym in ((conflict.known_run, conflict.known), (conflict.observed_run, conflict.observed)):
@@ -126,8 +149,12 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
 
 
 def terminal_report(project: Project, detail: dict[str, Any]) -> dict[str, Any]:
-    """A declared terminal output that was followed by a different one: during learning (``run_id``) or in the
-    stored traces (``terminal_run``, ``observed_run``)."""
+    """Report evidence against a mapper's terminal declaration.
+
+    :param project: Project whose store holds the failing run.
+    :param detail: Terminal symbol, observed mismatch, and run and input details.
+    :return: Refinement report with the input prefix and conflicting observation.
+    """
     run_id = detail.get("run_id", detail.get("observed_run"))
     run = project.store.run(run_id) if run_id is not None else None
     observed = detail["outputs"][-1] if "outputs" in detail else detail["observed"]
@@ -150,8 +177,13 @@ def terminal_report(project: Project, detail: dict[str, Any]) -> dict[str, Any]:
 
 
 def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, Any]:
-    """Too many symbols or states: show which inputs produce many symbols and what differs between two of them,
-    and tell leaked per-request values (outputs too fine) from a system that counts without bound."""
+    """Explain why the available evidence exceeds a state or output limit.
+
+    :param view: Abstracted observation view.
+    :param kind: Refinement reason, either output_variety or state_budget.
+    :param detail: Additional evidence such as the allowed limit or hypothesis.
+    :return: Refinement report with examples and suggested investigation.
+    """
     ranked = sorted(view.per_input().items(), key=lambda kv: -len(kv[1]))
     examples = []
     for a, syms in ranked[:3]:
@@ -215,8 +247,12 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
 
 
 def _deepest(model: dict[str, Any], n: int = 3) -> dict[str, Any]:
-    """The states with the longest access words, how often each input occurs in them, and the segments that
-    repeat back to back in them (``inc inc inc``, ``change checkout change checkout ...``): a counter's signature."""
+    """Summarize the longest access words and their repeated input patterns.
+
+    :param model: Serialized hypothesis with access words for its states.
+    :param n: Number of deepest access words to inspect.
+    :return: Selected words, input frequencies, and repeated segments.
+    """
     states = sorted(model["states"], key=lambda st: -len(st["access"]))[:n]
     counts = Counter(a for st in states for a in st["access"])
     repeated: dict[str, int] = {}
@@ -228,7 +264,13 @@ def _deepest(model: dict[str, Any], n: int = 3) -> dict[str, Any]:
 
 
 def _runs(word: list[str], min_times: int = 3, max_len: int = 3) -> list[tuple[str, int]]:
-    """Segments of up to ``max_len`` inputs that occur at least ``min_times`` times in a row in ``word``."""
+    """Find short input segments repeated consecutively in a word.
+
+    :param word: Input sequence to inspect.
+    :param min_times: Minimum consecutive repetitions.
+    :param max_len: Maximum input length of a repeated segment.
+    :return: Repeated segments and their observed repetition counts.
+    """
     out = []
     for size in range(1, max_len + 1):
         for i in range(len(word) - size * min_times + 1):
@@ -242,8 +284,14 @@ def _runs(word: list[str], min_times: int = 3, max_len: int = 3) -> list[tuple[s
 
 def probe_params(project: Project, text: str, prefixes: list[list[str]] | None = None,
                  suffixes: list[list[str]] | None = None) -> dict[str, Any]:
-    """Run ``prefix + input(class combination) + suffix`` for every class combination the input stands for, and
-    group the combinations that behave alike on every (prefix, suffix) pair: a proposal for split_input."""
+    """Compare concrete parameter choices in fixed prefix and suffix contexts.
+
+    :param project: Project used to run the experiment.
+    :param text: Input symbol or action whose classes should be compared.
+    :param prefixes: Optional words used to reach the state under test.
+    :param suffixes: Optional words used to observe behavior after the input.
+    :return: Per-class runs and a proposed grouping by observed behavior.
+    """
     ab = project.input_abstraction()
     action, combos = ab.resolve(text)
     if action not in ab.params:
@@ -252,22 +300,21 @@ def probe_params(project: Project, text: str, prefixes: list[list[str]] | None =
     if len(combos) * len(prefixes) * len(suffixes) > 200:
         raise ValueError("more than 200 runs: use fewer prefixes or suffixes")
     mapper = project.mapper_id is not None
+    contexts = [(pre, suf, [ab.parse(a, project.rng) for a in pre], [ab.parse(a, project.rng) for a in suf])
+                for pre in prefixes for suf in suffixes]
     table, groups = [], {}
     for combo in combos:
         sig = []
-        for pre in prefixes:
-            for suf in suffixes:
-                steps = ([ab.parse(a, project.rng) for a in pre] + [(action, combo)]
-                         + [ab.parse(a, project.rng) for a in suf])
-                res = project.execute(steps, purpose="probe", abstraction=ab)
-                raws = [st["raw"] for st in res["steps"][len(pre):]]
-                if res["status"] != "complete":
-                    out: Any = f"error: {str(res['error']).splitlines()[0]}"
-                else:
-                    out = project.map_raws(raws) if mapper else [_clip(r, 300) for r in raws]
-                sig.append(json.dumps(out))
-                table.append({"prefix": pre, "input": concrete_name(action, combo), "suffix": suf,
-                              "outputs": out, "run_id": res["run_id"]})
+        for pre, suf, before, after in contexts:
+            res = project.execute(before + [(action, combo)] + after, purpose="probe", abstraction=ab)
+            raws = [st["raw"] for st in res["steps"][len(pre):]]
+            if res["status"] != "complete":
+                out: Any = f"error: {str(res['error']).splitlines()[0]}"
+            else:
+                out = project.map_raws(raws) if mapper else [_clip(r, 300) for r in raws]
+            sig.append(json.dumps(out))
+            table.append({"prefix": pre, "input": concrete_name(action, combo), "suffix": suf,
+                          "outputs": out, "run_id": res["run_id"]})
         groups.setdefault(tuple(sig), []).append(combo)
     proposal = {"_".join(combo_name(c) for c in cs[:3]) + ("_etc" if len(cs) > 3 else ""): cs
                 for cs in groups.values()}

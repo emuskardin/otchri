@@ -6,7 +6,7 @@ import textwrap
 import pytest
 from conftest import CONN, load_conn
 
-from otchri.core.project import BudgetExceeded, NoMapper, Run
+from otchri.core.project import BudgetExceeded, NoMapper, Project, Run
 from otchri.core.store import INTERFERED
 
 # resets fail while the file named in config exists
@@ -84,6 +84,29 @@ def test_a_failed_reset_is_recorded(project, tmp_path):
     res = project.run_word(["ping"])
     assert res["status"] == "error" and res["steps"] == []
     assert res["error"].startswith("reset: ConnectionError: target down")
+
+
+def test_reopened_adapter_retries_setup_before_executing(tmp_path):
+    marker = tmp_path / "blocked"
+    adapter = tmp_path / "adapter.py"
+    adapter.write_text(FLAKY.replace("def reset(self):", "def setup(self):")
+                       .replace("    @action()", "    def reset(self): pass\n\n    @action()"))
+    root = tmp_path / "project"
+    first = Project(root)
+    try:
+        first.load_adapter(adapter, {"broken": str(marker)})
+    finally:
+        first.close()
+    marker.touch()
+    reopened = Project(root)
+    try:
+        for _ in range(2):
+            res = reopened.run_word(["ping"])
+            assert res["status"] == "error" and "target down" in res["error"]
+        marker.unlink()
+        assert reopened.run_word(["ping"])["steps"] == [{"input": "ping", "raw": "pong"}]
+    finally:
+        reopened.close()
 
 
 def test_a_run_is_recorded_once(project, tmp_path):

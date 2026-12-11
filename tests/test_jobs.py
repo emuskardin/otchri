@@ -1,5 +1,8 @@
 """Learning jobs: parameter checks, and that every job ends with a status and keeps what the system answered."""
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from conftest import CONN_MAPPER, load_conn, wait_job
 from test_input_refinement import MAPPER, VAULT
@@ -40,6 +43,90 @@ def test_job_lookup(project, tmp_path):
         jobs.get("job_nope")
 
 
+def test_target_is_reserved_across_job_registries(project, tmp_path, monkeypatch):
+    load_conn(project, tmp_path)
+    stop = threading.Event()
+    start = threading.Barrier(2)
+    monkeypatch.setattr(jobs_module.Job, "_learn", lambda _: stop.wait(10))
+
+    def start_job():
+        jobs = Jobs(project)
+        start.wait(timeout=5)
+        try:
+            return jobs.start()
+        except ValueError as exc:
+            assert "owns the target" in str(exc)
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            first, second = pool.map(lambda _: start_job(), range(2))
+            assert (first is None) != (second is None)
+            with pytest.raises(ValueError, match="owns the target"):
+                project.run_word(["hello"])
+        finally:
+            stop.set()
+    (first or second).thread.join(timeout=5)
+    assert project.run_word(["hello"])["status"] == "complete"
+
+
+def test_batch_keeps_target_ownership_through_child_jobs(project, tmp_path, monkeypatch):
+    load_conn(project, tmp_path)
+    entered, finish = threading.Event(), threading.Event()
+
+    def paused(_):
+        entered.set()
+        assert finish.wait(5)
+
+    monkeypatch.setattr(jobs_module.Job, "_learn", paused)
+    spec = {"path": str(tmp_path / "conn.py")}
+    jobs = Jobs(project)
+    batch = jobs.start_batch([spec, spec])
+    try:
+        assert entered.wait(5)
+        with pytest.raises(ValueError, match=f"learning {batch.id} is running"):
+            jobs.start()
+    finally:
+        finish.set()
+    batch.thread.join(timeout=5)
+    assert batch.status == "done" and len(batch.brief()["jobs"]) == 2
+    jobs.ensure_idle()
+
+
+def test_learning_honors_step_budget_at_dispatch(project, tmp_path):
+    load_conn(project, tmp_path)
+    project.set_budget(max_steps=0)
+    status = wait_job(Jobs(project).start())
+    assert status["status"] == "stopped" and "step budget" in status["error"]
+    assert project.budget_status()["used"]["steps"] == 0
+
+
+def test_parallel_independence_honors_query_budget(project, tmp_path):
+    load_conn(project, tmp_path)
+    project.set_budget(max_queries=2)
+    job = Jobs(project).start(alphabet=["hello"], walk_len=2, workers=2)
+    status = wait_job(job)
+    assert status["status"] == "stopped" and "query budget" in status["error"]
+    assert project.budget_status()["used"]["queries"] <= 2
+
+
+def test_scenario_replays_a_concrete_class_and_feature_view_ignores_other_inputs(project, tmp_path):
+    (tmp_path / "vault.py").write_text(VAULT)
+    (tmp_path / "mapper.py").write_text(MAPPER)
+    project.load_adapter(tmp_path / "vault.py")
+    project.set_mapper(tmp_path / "mapper.py")
+    project.run_word(["open(code=right)", "take"])
+    project.add_scenarios([{"inputs": ["open(code=wrong)"]}])
+    status = wait_job(Jobs(project).start(alphabet=["open"], oracle="scenarios"))
+    assert status["refinement_report"]["cause"] == "input"
+    assert status["refinement_report"]["inputs"] == ["open"]
+    observed = project.store.run(status["refinement_report"]["b"]["run_id"])
+    assert observed["purpose"] == "equivalence"
+    assert observed["steps"][0]["params"] == {"code": "wrong"}
+    narrow = wait_job(Jobs(project).start(alphabet=["take"], walks_per_state=0))
+    assert narrow["status"] == "done" and narrow["params"]["oracle"] == "random_w"
+
+
 def test_a_failure_while_reporting_still_ends_the_job(project, tmp_path, monkeypatch):
     load_conn(project, tmp_path, reopens=True)
     project.run_word(["bye", "data", "hello"])  # a stored terminal violation: the job stops at once
@@ -52,7 +139,10 @@ def test_a_failure_while_reporting_still_ends_the_job(project, tmp_path, monkeyp
     job.thread.join(timeout=30)
     assert not job.thread.is_alive()
     assert job.status == "failed" and job.error == "RuntimeError: report failed"
-    Jobs(project).ensure_idle()  # the target is free again
+    history = Jobs(project)
+    history.ensure_idle()
+    assert history.get(job.id).status == "failed"
+    assert history.get(job.id).error == job.error
 
 
 def test_running_out_of_budget_while_checking_interference(project, tmp_path, monkeypatch):

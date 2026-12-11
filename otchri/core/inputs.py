@@ -20,9 +20,19 @@ from __future__ import annotations
 import itertools
 import random
 import re
+from dataclasses import dataclass
 from typing import Any
 
 Combo = dict[str, str]  # parameter -> class name
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """An abstract test word with optional concrete choices at particular positions."""
+
+    inputs: tuple[str, ...]
+    choices: dict[int, tuple[tuple[str, Combo], ...]]
+
 
 _CONCRETE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*\((.*)\)\s*$")
 _GROUP_NAME = re.compile(r"[\w.-]+")
@@ -31,6 +41,13 @@ _GROUP_NAME = re.compile(r"[\w.-]+")
 class InputAbstraction:
     def __init__(self, docs: dict[str, str], params: dict[str, dict[str, list[str]]],
                  partition: dict[str, dict[str, Any]] | None = None):
+        """Build input symbols and drop partitions incompatible with the current adapter.
+
+        :param docs: Action descriptions by name.
+        :param params: Parameter classes by action and parameter.
+        :param partition: Optional groups by action.
+        :return: None.
+        """
         self.docs = docs  # action -> doc
         self.params = params  # action -> {param: [class names]}, only actions that have parameters
         self.partition: dict[str, dict[str, list[Combo]]] = {}  # action -> {group: combos}
@@ -52,9 +69,11 @@ class InputAbstraction:
 
     # -- spelling ----------------------------------------------------------------------------------------------
     def resolve(self, text: str) -> tuple[str, list[Combo]]:
-        """The action and class combinations an input stands for: an abstract input (``add_item``,
-        ``add_item[valid]``), an action name (all its classes, even when split), or one concrete combination
-        (``add_item(qty=zero)``)."""
+        """Resolve an input spelling without drawing parameter classes.
+
+        :param text: Abstract symbol, action name, or concrete spelling such as ``add_item(qty=zero)``.
+        :return: Action name and possible class combinations.
+        """
         if text in self._combos:
             return self._combos[text]
         if text in self.docs:
@@ -74,12 +93,20 @@ class InputAbstraction:
         return action, [self.complete(action, combo)]
 
     def parse(self, text: str, rng: random.Random) -> tuple[str, Combo]:
-        """One concrete step for an input: its classes are drawn with ``rng`` when it stands for several."""
+        """Select one concrete step for an input.
+
+        :param text: Abstract symbol, action name, or concrete spelling.
+        :param rng: Random source for choosing among equivalent combinations.
+        :return: Action name and a copy of the selected combination.
+        """
         action, combos = self.resolve(text)
         return action, (dict(rng.choice(combos)) if len(combos) > 1 else dict(combos[0]))
 
     def symbols(self) -> dict[str, str]:
-        """Abstract inputs and their docs (with the classes a split input stands for)."""
+        """Describe the current abstract alphabet.
+
+        :return: Descriptions keyed by abstract symbol, with parameter classes where applicable.
+        """
         out = {}
         for sym, (action, combos) in self._combos.items():
             doc = self.docs.get(action, "")
@@ -89,22 +116,41 @@ class InputAbstraction:
         return out
 
     def abstract(self, action: str, combo: Combo) -> str:
-        """The abstract input of a concrete step."""
+        """Map a concrete step to its abstract input.
+
+        :param action: Adapter action name.
+        :param combo: Chosen classes by parameter.
+        :return: The matching group symbol or the action name.
+        """
         return self._symbol.get((action, _key(self.complete(action, combo))), action)
 
     def complete(self, action: str, combo: Combo) -> Combo:
-        """Every parameter's class: unchosen parameters take their first class."""
+        """Fill in the first declared class for each omitted parameter.
+
+        :param action: Adapter action name.
+        :param combo: Partial parameter class selection.
+        :return: The class for every parameter of the action.
+        """
         return {p: combo.get(p, classes[0]) for p, classes in self.params.get(action, {}).items()}
 
     def all_combos(self, action: str) -> list[Combo]:
+        """Enumerate the Cartesian product of an action's parameter classes.
+
+        :param action: Adapter action name.
+        :return: All combinations, including one empty combination for an unparameterized action.
+        """
         ps = self.params.get(action, {})
         names = sorted(ps)
         return [dict(zip(names, values, strict=True)) for values in itertools.product(*(ps[p] for p in names))]
 
     # -- refinement ----------------------------------------------------------------------------------------------
     def split(self, text: str, groups: dict[str, Any] | None) -> dict[str, Any]:
-        """A new partition in which the abstract input ``text`` is split into ``groups`` (default: one group per
-        class combination). Other inputs of the same action keep their groups, minus the combinations split off."""
+        """Move the selected combinations into new groups and keep the remaining groups.
+
+        :param text: Input symbol, action name, or concrete spelling to subdivide.
+        :param groups: Group definitions, or ``None`` to create one per combination.
+        :return: The proposed partition.
+        """
         action, combos = self.resolve(text)
         if action not in self.params:
             raise ValueError(f"{action!r} has no parameter classes to split on; actions with parameters: "
@@ -114,8 +160,12 @@ class InputAbstraction:
         return self._regroup(action, combos, self._groups(action, groups, combos))
 
     def merge(self, texts: list[str], name: str | None = None) -> dict[str, Any]:
-        """A new partition in which the given abstract inputs of one action become one. Merging all of them, or
-        naming just the action, makes the action coarse again."""
+        """Group the selected combinations from one action and restore a coarse input when they cover it.
+
+        :param texts: Input spellings to merge.
+        :param name: Optional name for the merged group.
+        :return: The proposed partition.
+        """
         resolved = [self.resolve(t) for t in texts]
         actions = {a for a, _ in resolved}
         if len(actions) != 1:
@@ -128,8 +178,13 @@ class InputAbstraction:
         return self._regroup(action, merged, self._groups(action, {name: merged}, merged))
 
     def _regroup(self, action: str, taken: list[Combo], new: dict[str, list[Combo]]) -> dict[str, Any]:
-        """The partition with the combinations ``taken`` moved out of ``action``'s groups into the groups ``new``.
-        Groups left empty disappear; every combination of the action must still be in exactly one group."""
+        """Move selected combinations between groups and validate complete, disjoint coverage.
+
+        :param action: Action whose groups are changing.
+        :param taken: Combinations being moved.
+        :param new: Replacement groups for those combinations.
+        :return: The proposed partition.
+        """
         gone = {_key(c) for c in taken}
         kept = {g: rest for g, cs in self.partition.get(action, {}).items()
                 if (rest := [c for c in cs if _key(c) not in gone])}
@@ -145,14 +200,25 @@ class InputAbstraction:
         return self._with(action, groups)
 
     def _with(self, action: str, groups: dict[str, list[Combo]]) -> dict[str, Any]:
+        """Replace one action's groups in a copy of the partition.
+
+        :param action: Action whose groups are changing.
+        :param groups: Replacement groups, or an empty mapping for a coarse action.
+        :return: The revised partition.
+        """
         out = {a: g for a, g in self.partition.items() if a != action}
         if groups:
             out[action] = groups
         return out
 
     def _groups(self, action: str, groups: dict[str, Any], cover: list[Combo]) -> dict[str, list[Combo]]:
-        """Validate ``groups`` (name -> ``{param: [classes]}`` or a list of combinations): every combination in
-        ``cover`` in exactly one group, nothing else."""
+        """Expand and validate a disjoint cover of the requested combinations.
+
+        :param action: Adapter action name.
+        :param groups: Class filters or explicit combinations keyed by group name.
+        :param cover: Exactly the combinations that this grouping must cover.
+        :return: Expanded combinations keyed by group name.
+        """
         out, seen = {}, {}
         for name, spec in groups.items():
             if not _GROUP_NAME.fullmatch(name):
@@ -174,8 +240,12 @@ class InputAbstraction:
         return out
 
     def _expand(self, action: str, spec: dict[str, list[str]] | list[Combo]) -> list[Combo]:
-        """A group's class combinations: ``{param: [classes]}`` (omitted parameters: all classes), or an explicit
-        list of ``{param: class}`` combinations."""
+        """Expand a group definition for an action.
+
+        :param action: Adapter action name.
+        :param spec: Class filters or a list of explicit combinations.
+        :return: The concrete combinations in the group.
+        """
         ps = self.params.get(action, {})
         if isinstance(spec, list):
             out = []
@@ -196,22 +266,48 @@ class InputAbstraction:
 
 
 def combo_name(combo: Combo) -> str:
+    """Build a default group label from class names in parameter order.
+
+    :param combo: Chosen classes by parameter.
+    :return: The underscore-separated label.
+    """
     return "_".join(combo[p] for p in sorted(combo))
 
 
 def concrete_name(action: str, combo: Combo) -> str:
-    """The run_word spelling of a concrete input, ``add_item(qty=zero)``."""
+    """Format a concrete step for ``run_word`` and reports.
+
+    :param action: Adapter action name.
+    :param combo: Chosen classes by parameter.
+    :return: The concrete input spelling.
+    """
     return f"{action}({', '.join(f'{p}={c}' for p, c in sorted(combo.items()))})" if combo else action
 
 
 def _label(text: str, combos: list[Combo]) -> str:
-    """A group name for an input being merged: its group, its one class combination, or the text itself."""
+    """Choose a base label for an input being merged.
+
+    :param text: Original input spelling.
+    :param combos: Combinations selected by the input.
+    :return: The group label, combination label, or original text.
+    """
     return text.partition("[")[2].rstrip("]") or (combo_name(combos[0]) if len(combos) == 1 else text)
 
 
 def _key(combo: Combo) -> tuple[tuple[str, str], ...]:
+    """Build a hashable key for a class combination.
+
+    :param combo: Chosen classes by parameter.
+    :return: Parameter and class pairs in parameter order.
+    """
     return tuple(sorted(combo.items()))
 
 
 def _describe(params: dict[str, list[str]], combos: list[Combo]) -> str:
+    """Summarize the classes present in a group.
+
+    :param params: Declared class names by parameter in display order.
+    :param combos: Class combinations covered by the group.
+    :return: A compact description for input listings.
+    """
     return "; ".join(f"{p}: {', '.join(sorted({c[p] for c in combos}, key=params[p].index))}" for p in sorted(params))

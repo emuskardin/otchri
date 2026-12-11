@@ -67,6 +67,18 @@ def test_a_stored_violation_stops_before_learning(project, tmp_path):
     assert st["refinement_report"]["inputs"] == ["bye", "data", "hello"]
 
 
+def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs_module, "TERMINAL_CHECK_EVERY", 1)
+    _conn(project, tmp_path, reopens=True)
+    project.run_word(["bye", "data"])
+    word = ["bye", "data", "hello"]
+    project.add_scenarios([{"inputs": word}])
+    st = wait_job(Jobs(project).start(oracle="scenarios"))
+    assert st["status"] == "needs_refinement"
+    assert st["refinement_report"]["kind"] == "terminal_violation"
+    assert st["refinement_report"]["inputs"] == word
+
+
 # The vault keeps its state either in the adapter (one per worker: independent) or in a file all workers share.
 VAULT = textwrap.dedent("""
     from pathlib import Path
@@ -124,6 +136,25 @@ def test_independent_workers_learn_the_same_model(project, tmp_path):
         jobs.get(one["job_id"]).model["transitions"])
     again = wait_job(jobs.start(workers=2, seed=4))  # checked before for as many workers or more: not again
     assert again["parallel"]["independence"]["checked"].startswith("earlier")
+
+
+def test_independence_replays_the_same_parameter_classes(project, tmp_path):
+    adapter = tmp_path / "adapter.py"
+    adapter.write_text(VAULT + """
+    @action(params={"value": {"left": "left", "right": "right"}})
+    def echo(self, value):
+        return value
+""")
+    project.load_adapter(adapter)
+    mapper = tmp_path / "mapper.py"
+    mapper.write_text("def abstract(raw): return raw\n")
+    project.set_mapper(mapper)
+    hosts = project.worker_hosts(2)
+    try:
+        result = parallel.check(project, project.view(), hosts, ["echo"], 2, seed=3)
+        assert result["ok"], result
+    finally:
+        hosts[1].close()
 
 
 def test_shared_state_fails_the_independence_check_and_learns_on_one_worker(project, tmp_path):

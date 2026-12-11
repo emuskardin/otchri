@@ -33,11 +33,22 @@ class Conflict:
 
 class ObservationTree:
     def __init__(self) -> None:
+        """Create an empty prefix tree and conflict list.
+
+        :return: None.
+        """
         self.root = _Node()
         self.conflicts: list[Conflict] = []
 
     def insert(self, inputs: list[str] | tuple[str, ...], outputs: list[str] | tuple[str, ...],
                run_id: int | None = None) -> list[Conflict]:
+        """Record a trace up to its first disagreement with an existing branch.
+
+        :param inputs: Observed input word.
+        :param outputs: Outputs aligned with the inputs.
+        :param run_id: Optional ID of the run that produced the observation.
+        :return: New conflicts detected during insertion.
+        """
         if len(inputs) != len(outputs):
             raise ValueError("inputs and outputs must have the same length")
         node, new = self.root, []
@@ -54,8 +65,12 @@ class ObservationTree:
         return new
 
     def lookup(self, inputs: list[str] | tuple[str, ...], terminal: frozenset[str] = frozenset()) -> list[str] | None:
-        """The observed outputs of ``inputs``, or None if not observed. Past a ``terminal`` output, unobserved
-        steps repeat it."""
+        """Read a cached word, inferring any missing suffix from a declared terminal output.
+
+        :param inputs: Input word to resolve.
+        :param terminal: Outputs assumed absorbing for this lookup.
+        :return: Observed or inferred outputs, or ``None`` when evidence is incomplete.
+        """
         node, outputs, dead = self.root, [], None
         for i, a in enumerate(inputs):
             child = node.children.get(a)
@@ -68,7 +83,11 @@ class ObservationTree:
         return outputs
 
     def terminal_violations(self, terminal: frozenset[str]) -> list[dict]:
-        """Observed words where a ``terminal`` output was followed by a different output."""
+        """Find observed transitions that contradict a terminal declaration.
+
+        :param terminal: Outputs declared absorbing.
+        :return: Violations with run IDs, shortest witness first.
+        """
         found: list[dict] = []
         stack: list[tuple[_Node, tuple[str, ...], str | None, int | None]] = [(self.root, (), None, None)]
         while stack:
@@ -86,7 +105,10 @@ class ObservationTree:
         return sorted(found, key=lambda v: len(v["inputs"]))
 
     def outputs(self) -> dict[str, int]:
-        """Distinct output symbols and how often each was observed."""
+        """Count observations on the accepted branches of the tree.
+
+        :return: Observation counts keyed by output symbol.
+        """
         seen: dict[str, int] = {}
         stack = [self.root]
         while stack:

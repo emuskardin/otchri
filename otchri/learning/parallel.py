@@ -8,13 +8,12 @@ would then see nondeterminism the system does not have, or learn a wrong model.
 Two checks guard this:
 
 1. Before a job uses N workers, ``check`` runs a set of words one at a time (the reference), then on all workers
-   at once in lockstep: the workers reset together and take each step together. In each round every worker runs a
-   different word; in the last round they all run the same word. Every concurrent run must match the reference.
-   The result is kept per adapter version. If the check fails, the job runs on one worker.
+   at once in lockstep. The workers reset and take each step together. The final round repeats the same word on all
+   workers. Every concurrent run must match the reference for the same concrete steps. Failed checks fall back to
+   one worker.
 2. During the job, ``confirm`` re-runs a conflict that involves a parallel run twice, on one worker. If the two
-   re-runs agree with each other and not with the parallel run, the workers interfered: every parallel run of the
-   job is marked interfered (kept, but no longer used as evidence) and the job stops with an ``interference``
-   report.
+   replays agree and reproduce the other side of the conflict, the job marks all its parallel runs interfered and
+   reports the evidence.
 """
 
 from __future__ import annotations
@@ -22,10 +21,11 @@ from __future__ import annotations
 import random
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
-from otchri.core.inputs import InputAbstraction
+from otchri.core.inputs import Combo
 from otchri.core.obstree import Conflict
 from otchri.core.project import Project, Run, View
 from otchri.core.store import INTERFERED
@@ -34,64 +34,94 @@ MAX_WORKERS = 32
 MIN_WORDS = 8  # reference words in the independence check (at least 2 per worker)
 
 
-class _Failed(Exception):
-    """Another worker failed; this one stopped at the next barrier."""
+def _sequential(project: Project, steps: list[tuple[str, Combo]],
+                check_running: Callable[[], None] | None = None) -> tuple[int, list[str]]:
+    """Execute a concrete comparison word from reset on the main worker.
+
+    :param project: Project that runs and records the experiment.
+    :param steps: Ordered actions and their selected parameter classes.
+    :param check_running: Optional callback that raises when execution should stop.
+    :return: Persisted run ID and mapped outputs.
+    """
+    with Run(project, "independence") as run:
+        if check_running:
+            check_running()
+        run.reset(required_steps=len(steps))
+        for action, combo in steps:
+            if check_running:
+                check_running()
+            run.step(action, combo)
+        return run.finish(), project.map_raws(run.raws)
 
 
-def _sequential(project: Project, ab: InputAbstraction, rng: random.Random, word: tuple) -> tuple[int, list[str]]:
-    run = Run(project, "independence")
-    try:
-        run.reset()
-        for a in word:
-            run.step(*ab.parse(a, rng))
-    except (AdapterError, AdapterTimeout) as exc:
-        run.finish(exc)
-        raise
-    return run.finish(), project.map_raws(run.raws)
+def _lockstep(project: Project, hosts: list[AdapterHost], steps: list[list[tuple[str, Combo]]],
+              check_running: Callable[[], None] | None) -> tuple[list[tuple[int, list[str]] | None], list[str]]:
+    """Run the sequential reference steps across workers, synchronizing each step.
 
-
-def _lockstep(project: Project, ab: InputAbstraction, rng: random.Random, hosts: list[AdapterHost],
-              words: list[tuple]) -> tuple[list[tuple[int, list[str]] | None], list[str]]:
-    """Run ``words[i]`` on ``hosts[i]``, all at once: every worker resets, then takes step k, together."""
-    steps = [[ab.parse(a, rng) for a in w] for w in words]
+    :param project: Project that runs and records the experiments.
+    :param hosts: Adapter hosts participating in the comparison.
+    :param steps: One concrete step sequence per host.
+    :param check_running: Optional callback that raises when execution should stop.
+    :return: Per-worker results and recoverable worker errors.
+    """
     longest = max(len(s) for s in steps)
     # the adapter host times out a hung call itself; the barrier's timeout only guards against a bug here
     barrier = threading.Barrier(len(hosts), timeout=2 * max(h.reset_timeout + h.step_timeout for h in hosts))
     results: list[tuple[int, list[str]] | None] = [None] * len(hosts)
     errors: list[str] = []
+    failures: list[BaseException] = []
 
     def go(i: int) -> None:
-        run = None
+        """Run one worker's word and release waiting workers on error.
+
+        :param i: Index of the worker and its assigned word.
+        :return: None.
+        """
         try:
-            run = Run(project, "independence", hosts[i])
-            barrier.wait()
-            run.reset()
-            for k in range(longest):
+            with Run(project, "independence", hosts[i]) as run:
                 barrier.wait()
-                if k < len(steps[i]):
-                    run.step(*steps[i][k])
-            barrier.wait()  # every worker done before any maps or records
-            run_id, raws, run = run.finish(), run.raws, None  # recorded: not again if mapping fails
-            results[i] = (run_id, project.map_raws(raws))
+                if check_running:
+                    check_running()
+                run.reset(required_steps=bool(steps[i]))
+                for k in range(longest):
+                    barrier.wait()
+                    if k < len(steps[i]):
+                        if check_running:
+                            check_running()
+                        run.step(*steps[i][k])
+                barrier.wait()
+                outputs = project.map_raws(run.raws)
+                results[i] = (run.finish(), outputs)
         except threading.BrokenBarrierError:
-            if run is not None:
-                run.finish(_Failed("another worker failed"))
+            errors.append(f"worker {i}: independence barrier broken")
         except BaseException as exc:  # noqa: BLE001 - any failure must release the other workers
             barrier.abort()
-            if run is not None:
-                run.finish(exc)
-            errors.append(f"worker {i}: {type(exc).__name__}: {exc}")
+            if isinstance(exc, (AdapterError, AdapterTimeout)):
+                errors.append(f"worker {i}: {type(exc).__name__}: {exc}")
+            else:
+                failures.append(exc)
 
     threads = [threading.Thread(target=go, args=(i,), daemon=True) for i in range(len(hosts))]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+    if failures:
+        project.discard_runs([r[0] for r in results if r is not None], INTERFERED)
+        raise failures[0]
     return results, errors
 
 
 def _words(view: View, alphabet: list[str], n: int, walk_len: int, rng: random.Random) -> list[tuple]:
-    """Words for the check: stored words over the alphabet (they reach real states), then random ones."""
+    """Select recent observation words and random words for the isolation check.
+
+    :param view: Observation view supplying previously executed words.
+    :param alphabet: Abstract inputs available for this check.
+    :param n: Number of participating workers.
+    :param walk_len: Maximum length of a random test word, with a minimum of two.
+    :param rng: Generator used to choose random words.
+    :return: Ordered test words for the sequential reference.
+    """
     want = max(MIN_WORDS, 2 * n)
     allowed = set(alphabet)
     stored = list(dict.fromkeys(r.inputs[:2 * walk_len] for r in reversed(view.runs)
@@ -103,19 +133,34 @@ def _words(view: View, alphabet: list[str], n: int, walk_len: int, rng: random.R
 
 
 def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list[str], walk_len: int,
-          seed: int) -> dict[str, Any]:
-    """Whether ``hosts`` (the same adapter, one worker each) answer the same when run at once as one at a time."""
+          seed: int, check_running: Callable[[], None] | None = None) -> dict[str, Any]:
+    """Compare isolated execution with concurrent execution of the same concrete steps.
+
+    :param project: Project that runs and records the experiments.
+    :param view: Observation view supplying the input abstraction and recent words.
+    :param hosts: Adapter hosts checked together.
+    :param alphabet: Abstract inputs available for the test.
+    :param walk_len: Configured maximum length of a random test word.
+    :param seed: Seed for selecting words and parameter classes.
+    :param check_running: Optional callback that raises when execution should stop.
+    :return: Independence result with any observed discrepancies or errors.
+    """
     n, rng, ab = len(hosts), random.Random(seed), view.abstraction
     started = time.perf_counter()
     words = _words(view, alphabet, n, walk_len, rng)
-    reference = {w: _sequential(project, ab, rng, w)[1] for w in words}
+    steps = {word: [ab.parse(a, rng) for a in word] for word in dict.fromkeys(words)}
+    reference = {w: _sequential(project, chosen, check_running)[1] for w, chosen in steps.items()}
     rounds = [[words[(r * n + i) % len(words)] for i in range(n)] for r in range(-(-len(words) // n))]
     rounds.append([max(words, key=len)] * n)  # all workers on the same word: collisions on names, files, accounts
     runs: list[int] = []
     differences: list[dict[str, Any]] = []
     errors: list[str] = []
     for batch in rounds:
-        results, errs = _lockstep(project, ab, rng, hosts, batch)
+        try:
+            results, errs = _lockstep(project, hosts, [steps[w] for w in batch], check_running)
+        except BaseException:
+            project.discard_runs(runs, INTERFERED)
+            raise
         errors += errs
         for i, (word, res) in enumerate(zip(batch, results, strict=True)):
             if res is None:
@@ -133,8 +178,10 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     if out["ok"]:
         return out
     project.discard_runs(runs, INTERFERED)
-    for d in differences[:3]:  # same answer again on one worker: the difference came from running together
-        d["alone_again"] = _sequential(project, ab, rng, tuple(d["inputs"]))[1][-1]
+    for d in differences[:3]:
+        record = project.store.run(d["run_id"])
+        chosen = [(s["input"], s.get("params", {})) for s in record["steps"][:len(d["inputs"])]]
+        d["alone_again"] = _sequential(project, chosen, check_running)[1][-1]
     out.update(differences=differences[:3], different_runs=len(differences), errors=errors[:3])
     out["explanation"] = (
         "Run at the same time, the workers did not answer as they do one at a time, so they share something: a "
@@ -150,25 +197,27 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     return out
 
 
-def confirm(project: Project, view: View, conflict: Conflict, parallel_runs: list[int],
-            seed: int) -> dict[str, Any] | None:
-    """An ``interference`` report if a conflict came from running workers together, else None."""
+def confirm(project: Project, conflict: Conflict, parallel_runs: list[int]) -> dict[str, Any] | None:
+    """Replay conflicting concurrent evidence twice and discard affected runs if interference is confirmed.
+
+    :param project: Project holding the conflicting evidence.
+    :param conflict: Conflicting outputs for one abstract word.
+    :param parallel_runs: IDs of runs that overlapped on different workers.
+    :return: An interference report if the replays confirm it, or None.
+    """
     parallel = set(parallel_runs)
-    if conflict.known_run not in parallel and conflict.observed_run not in parallel:
-        return None
-    rng, word = random.Random(seed), tuple(conflict.inputs)
-    again = [_sequential(project, view.abstraction, rng, word) for _ in range(2)]
-    alone = again[0][1][-1]
-    if again[1][1][-1] != alone:
-        return None  # nondeterministic on one worker too: a plain conflict
-    if alone == conflict.known:
-        bad, wrong = conflict.observed_run, conflict.observed
-    elif alone == conflict.observed:
-        bad, wrong = conflict.known_run, conflict.known
+    word = conflict.inputs
+    for bad, alone in ((conflict.observed_run, conflict.known), (conflict.known_run, conflict.observed)):
+        if bad not in parallel:
+            continue
+        record = project.store.run(bad)
+        steps = [(s["input"], s.get("params", {})) for s in record["steps"][:len(word)]]
+        again = [_sequential(project, steps) for _ in range(2)]
+        if again[0][1] == again[1][1] and again[0][1][-1] == alone:
+            break
     else:
         return None
-    if bad not in parallel:
-        return None
+    wrong = conflict.observed if bad == conflict.observed_run else conflict.known
     project.discard_runs(parallel_runs, INTERFERED)
     return {
         "kind": "interference",

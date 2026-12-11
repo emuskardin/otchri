@@ -31,20 +31,42 @@ class _State:
 
 
 def _import(path: str, name: str):
+    """Execute a plugin module from a Python source file.
+
+    :param path: Path to the plugin snapshot.
+    :param name: Module name used for the load.
+    :return: Loaded Python module.
+    """
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot import {path}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
+        raise
     return module
 
 
 def _load_mapper(path: str) -> dict[str, Any]:
+    """Load and register a mapper.
+
+    :param path: Path to the mapper snapshot.
+    :return: Mapper function name and declared terminal symbols.
+    """
     module = _import(path, "otchri_user_mapper")
     fn = getattr(module, "abstract", None)
     if not callable(fn):
         raise ValueError("the mapper file must define a function abstract(raw) -> str")
     terminal = getattr(module, "TERMINAL", ())
+    if not isinstance(terminal, str):
+        terminal = list(terminal)
     if isinstance(terminal, str) or not all(isinstance(t, str) for t in terminal):
         raise TypeError("TERMINAL must be a set of output symbols (str)")
     _State.mapper = fn
@@ -52,6 +74,11 @@ def _load_mapper(path: str) -> dict[str, Any]:
 
 
 def _map(raws: list[Any]) -> list[str]:
+    """Run the loaded mapper and validate its results.
+
+    :param raws: Raw observations to abstract.
+    :return: Mapper symbols in observation order.
+    """
     out = []
     for i, raw in enumerate(raws):
         try:
@@ -65,6 +92,13 @@ def _map(raws: list[Any]) -> list[str]:
 
 
 def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
+    """Start an adapter and publish it after setup succeeds.
+
+    :param path: Path to the adapter snapshot.
+    :param config: Configuration for the adapter instance.
+    :param worker: Zero-based worker index.
+    :return: Adapter class name, inputs, and parameter classes.
+    """
     module = _import(path, "otchri_user_adapter")
     classes = [
         obj for obj in vars(module).values()
@@ -76,15 +110,21 @@ def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
     actions = collect_actions(classes[0])
     if not actions:
         raise ValueError("the adapter defines no @action methods")
-    _State.adapter = classes[0](config)
-    _State.adapter.worker = worker  # set here too, in case the adapter overrides __init__
+    adapter = classes[0](config)
+    adapter.worker = worker  # set here too, in case the adapter overrides __init__
+    adapter.setup()
+    _State.adapter = adapter
     _State.actions = actions
-    _State.adapter.setup()
     return {"adapter": classes[0].__name__, "inputs": {k: v["doc"] for k, v in actions.items()},
             "params": {k: {p: list(cs) for p, cs in v["params"].items()} for k, v in actions.items() if v["params"]}}
 
 
 def _handle(req: dict[str, Any]) -> Any:
+    """Dispatch a plugin request.
+
+    :param req: Decoded request and its operation-specific arguments.
+    :return: Operation result to send to the host.
+    """
     op = req.get("op")
     if op == "ping":
         return "pong"
@@ -114,6 +154,10 @@ def _handle(req: dict[str, Any]) -> Any:
 
 
 def main() -> None:
+    """Serve the line protocol and redirect plugin stdout to stderr.
+
+    :return: None.
+    """
     proto = os.fdopen(os.dup(1), "w", buffering=1)
     os.dup2(2, 1)  # anything the adapter writes to stdout lands on stderr
     sys.stdout = sys.stderr
