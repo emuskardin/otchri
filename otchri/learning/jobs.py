@@ -31,7 +31,7 @@ from aalpy.base import SUL, Oracle
 from aalpy.learning_algs import run_KV, run_Lsharp
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
-from otchri.analysis.model import equivalent_inputs
+from otchri.analysis.model import equivalent_inputs, labels_for_snapshot
 from otchri.analysis.model import model_to_dict as model_to_dict
 from otchri.core.inputs import Combo, InputAbstraction, Scenario
 from otchri.core.obstree import Conflict
@@ -121,7 +121,8 @@ class ProjectSUL(SUL):
     ``first_cex`` runs equivalence tests on ``hosts``, one adapter worker each, ``len(hosts)`` at a time."""
 
     def __init__(self, project: Project, view: View, stop: threading.Event, max_outputs: int,
-                 rng: random.Random, counts: dict[str, int], terminal: frozenset[str] = frozenset()):
+                 rng: random.Random, counts: dict[str, int], terminal: frozenset[str] = frozenset(), *,
+                 job_id: str | None = None):
         """Seed AALpy's system adapter from the current observation view.
 
         :param project: Project that runs experiments.
@@ -131,10 +132,12 @@ class ProjectSUL(SUL):
         :param rng: Generator used to choose parameter classes.
         :param counts: Counters shared with the job.
         :param terminal: Output symbols declared absorbing by the mapper.
+        :param job_id: Learning job that scheduled the queries, if any.
         :return: None.
         """
         super().__init__()
         self.project, self.tree, self.abstraction = project, view.tree, view.abstraction
+        self.job_id = job_id
         self.mapper_id = view.mapper_id
         self.stop, self.max_outputs, self.rng, self.counts = stop, max_outputs, rng, counts
         self.terminal = terminal
@@ -142,7 +145,6 @@ class ProjectSUL(SUL):
         self.purpose = "membership"
         self.hosts: list[AdapterHost | None] = [None]  # None: the project's own adapter host
         self.pool: ThreadPoolExecutor | None = None
-        self.parallel_runs: list[int] = []  # runs made next to other workers
         self._lock = threading.Lock()  # tree, outputs, counts: shared by the parallel workers
         self._cut = 0  # queries stopped at a terminal output
         self.deadline: float | None = None  # time.time() after which no new query starts
@@ -218,7 +220,7 @@ class ProjectSUL(SUL):
         """
         self._check_can_start()
         word, outputs = list(word), []
-        with Run(self.project, self.purpose) as run:
+        with Run(self.project, self.purpose, job_id=self.job_id) as run:
             def step(letter) -> str:
                 """Execute and map the next input of the adaptive query.
 
@@ -240,7 +242,7 @@ class ProjectSUL(SUL):
                     continue
                 word.append(letter)
                 last = step(letter)
-            self._record(tuple(word), outputs, run.finish(), parallel=False)
+            self._record(tuple(word), outputs, run.finish())
         return word, outputs
 
     def _check_can_start(self) -> None:
@@ -269,7 +271,8 @@ class ProjectSUL(SUL):
         self._check_can_start()
         steps = steps or [self.abstraction.parse(a, self.rng) for a in word]
         symbols, dead, cut = [], None, False
-        with Run(self.project, self.purpose, host) as run:
+        worker = host.worker if parallel and host is not None else None
+        with Run(self.project, self.purpose, host, job_id=self.job_id, worker=worker) as run:
             run.reset(required_steps=bool(steps))
             for i, (action, combo) in enumerate(steps):
                 self._check_can_start()
@@ -286,7 +289,7 @@ class ProjectSUL(SUL):
                     if cut:
                         break
             run_id = run.finish()
-        self._record(word[:len(symbols)], symbols, run_id, parallel)
+        self._record(word[:len(symbols)], symbols, run_id)
         if cut:
             with self._lock:
                 self.counts["skipped_steps"] += len(word) - len(symbols)
@@ -306,22 +309,18 @@ class ProjectSUL(SUL):
             run.finish()
             raise
 
-    def _record(self, inputs: tuple, symbols: list[str], run_id: int, parallel: bool) -> None:
+    def _record(self, inputs: tuple, symbols: list[str], run_id: int) -> None:
         """Cache a persisted run and check it for refinement evidence.
 
         :param inputs: Abstract inputs actually executed.
         :param symbols: Output symbols actually observed.
         :param run_id: Persistent ID of the concrete run.
-        :param parallel: Whether other experiments ran concurrently.
         :return: None.
         """
         with self._lock:
             self.counts["queries"] += 1
             self.counts["steps"] += len(symbols)
-            if parallel:
-                self.parallel_runs.append(run_id)
-            with self.project._lock:
-                self.project._symbols[(self.mapper_id, run_id)] = tuple(symbols)
+            self.project.remember_symbols(self.mapper_id, run_id, symbols)
             conflicts = self.tree.insert(list(inputs), symbols, run_id)
             if conflicts:
                 raise Stop("conflict", conflict=conflicts[0])
@@ -379,12 +378,13 @@ class ProjectSUL(SUL):
             for i, future in futures.items():
                 try:
                     results[i] = future.result()
-                except Stop as exc:
-                    if exc.kind not in ("stopped", "time_limit"):
-                        raise  # Refinement evidence from any executed word must be reported.
+                except (Stop, BudgetExceeded, AdapterError, AdapterTimeout) as exc:
                     results[i] = exc
-                except (BudgetExceeded, AdapterError, AdapterTimeout) as exc:
-                    results[i] = exc
+            refinements = [result for result in results
+                           if isinstance(result, Stop) and result.kind not in ("stopped", "time_limit")]
+            if refinements:
+                # Resolve conflicting parallel evidence before acting on another worker's refinement.
+                raise next((stop for stop in refinements if stop.kind == "conflict"), refinements[0])
         for test, observed in zip(tests, results, strict=True):
             if isinstance(observed, Exception):
                 raise observed
@@ -494,6 +494,8 @@ class Job:
         self.error: str | None = None
         self.stats: dict[str, Any] = {}
         self.labels: dict[str, str] = {}
+        self._labels_lock = threading.Lock()
+        self._model_event: int | None = None
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True, name=self.id)
         # real queries and steps; queries answered by the store (or past a terminal output); steps not run after one
@@ -517,19 +519,21 @@ class Job:
 
         :param project: Project that owns the event store.
         :param job_id: Persisted job ID.
-        :param events: Ordered job events starting with its start event.
+        :param events: Ordered event records starting with the job's admission or start.
         :return: Historical job with its latest saved hypothesis and status.
         """
-        job = cls(project, events[0]["params"])
-        job.id, job.earlier, job.started_at = job_id, True, events[0]["t"]
-        job.counts.update({k: events[-1].get(k, 0) for k in job.counts})
-        for event in events:
+        first, last = events[0]["data"], events[-1]["data"]
+        job = cls(project, first["params"])
+        job.id, job.earlier, job.started_at = job_id, True, first["t"]
+        job.counts.update({k: last.get(k, 0) for k in job.counts})
+        for record in events:
+            event = record["data"]
             if "model" in event:
                 job._latest = event["model"]
+                job._model_event = record["id"]
             if event["type"] == "hypothesis":
                 job.round = event["round"]
             job.events.append({k: v for k, v in event.items() if k != "model"})
-        last = events[-1]
         job.status = job.phase = END_STATUS.get(last["type"], "interrupted")
         if last["type"] in ("final", "time_limit") and "model" in last:
             job.model = last["model"]
@@ -544,7 +548,7 @@ class Job:
         :return: None.
         """
         event = {"job": self.id, **event, "t": time.time(), **self.counts}
-        self.project.store.log_event("learning", event)
+        event_id = self.project.store.log_event("learning", event)
         kind = event["type"]
         if kind == "hypothesis":
             self.phase = "equivalence"
@@ -555,6 +559,7 @@ class Job:
             self._cex_tests.append(self.counts["queries"] + self.counts["reused"] - self._eq_base)
         if "model" in event:
             self._latest = event["model"]
+            self._model_event = event_id
             event = {k: v for k, v in event.items() if k != "model"}  # in memory, only the latest model is kept
         self.events.append(event)
         log.info("%s %s", self.id, self.progress()["summary"] if kind in ("hypothesis", "counterexample")
@@ -567,6 +572,29 @@ class Job:
         :return: Final model if available, otherwise the latest hypothesis or None.
         """
         return self.model if self.model is not None else self._latest
+
+    def label_states(self, labels: dict[str, str]) -> dict[str, str]:
+        """Persist labels for the job's stable model snapshot.
+
+        :param labels: Display names keyed by state ID.
+        :return: Labels attached to this snapshot after the update.
+        """
+        with self._labels_lock:
+            if self.status in ("running", "interrupted"):
+                raise ValueError("labeling requires a learning job that has finished")
+            model = self.latest_model
+            if model is None or self._model_event is None:
+                raise ValueError("the job has no model to label")
+            known = {state["id"] for state in model["states"]}
+            unknown = sorted(set(labels) - known)
+            if unknown:
+                raise ValueError(f"unknown states {unknown}")
+            updated = self.labels | labels
+            self.project.store.log_event("labels", {
+                "job": self.id, "model_event": self._model_event, "labels": updated,
+            })
+            self.labels = updated
+            return updated.copy()
 
     def _planned_tests(self, states: int) -> int:
         """Estimate the size of the upcoming equivalence check.
@@ -767,7 +795,7 @@ class Job:
         else:
             self._emit({"type": "independence_check", "workers": n})
             self.independence = parallel.check(p, view, hosts, self.params["alphabet"], self.params["walk_len"],
-                                               self.params["seed"], sul._check_can_start)
+                                               self.params["seed"], sul._check_can_start, job_id=self.id)
             self._remember_independence(self.independence)
         self._emit({"type": "independence", **self.independence})
         if not self.independence["ok"]:
@@ -824,10 +852,14 @@ class Job:
                 status = "done"
             except Stop as stop:  # reporting may query or map again, and fail: handled below like any failure
                 status = self._stopped(stop)
-        except BudgetExceeded as exc:
-            status, self.error = "stopped", str(exc)
-            self._emit({"type": "stopped", "error": self.error})
+            except BudgetExceeded as exc:
+                status, self.error = "stopped", str(exc)
+                self._emit({"type": "stopped", "error": self.error})
+            pending_check = (self.report or {}).get("interference_check", {}).get("status") == "pending"
+            if self.workers > 1 and not pending_check:
+                self.project.accept_parallel_runs(self.project.store.pending_parallel_runs(self.id))
         except Exception as exc:  # a job thread must always end with a status
+            status = "failed"
             self.error = f"{type(exc).__name__}: {exc}"
             self._emit({"type": "failed", "error": self.error})
         finally:
@@ -858,7 +890,7 @@ class Job:
             raise Stop("terminal_violation", violations[0])
         alphabet = params["alphabet"]
         sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
-                                     random.Random(params["seed"]), self.counts, terminal)
+                                     random.Random(params["seed"]), self.counts, terminal, job_id=self.id)
         if params.get("time_limit_s"):
             sul.deadline = self.started_at + params["time_limit_s"]
         if params.get("workers", 1) > 1:
@@ -887,17 +919,8 @@ class Job:
         :return: Final job status.
         """
         p = self.project
-        interference = None
-        if stop.kind == "conflict" and self._sul is not None and self._sul.parallel_runs:
-            try:
-                interference = parallel.confirm(p, stop.conflict, self._sul.parallel_runs)
-            except (AdapterError, AdapterTimeout) as exc:  # cannot tell: report the plain conflict
-                log.info("%s interference check failed: %s", self.id, exc)
-        if interference:
-            self.report = interference
-            self._remember_independence({"ok": False, "workers": self.workers, "found_during": self.id})
-        elif stop.kind == "conflict":
-            self.report = conflict_report(p, stop.conflict)
+        if stop.kind == "conflict":
+            self.report = self._report_conflict(stop.conflict)
         elif stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):
@@ -915,6 +938,32 @@ class Job:
         self._emit({"type": "refinement" if status == "needs_refinement" else "stopped",
                     "report": self.report})
         return status
+
+    def _report_conflict(self, conflict: Conflict) -> dict[str, Any]:
+        """Report the disagreement and resolve the status of any implicated parallel evidence.
+
+        :param conflict: First conflicting prefix and its concrete run IDs.
+        :return: Conflict report with the result of any sequential interference check.
+        """
+        pending = self.project.store.pending_parallel_runs(self.id)
+        if conflict.known_run not in pending and conflict.observed_run not in pending:
+            return conflict_report(self.project, conflict)
+        try:
+            check_running = self._sul._check_can_start if self._sul is not None else None
+            report = parallel.confirm(self.project, conflict, pending, check_running)
+        except (BudgetExceeded, AdapterError, AdapterTimeout, Stop) as exc:
+            self._remember_independence({"ok": False, "workers": self.workers})
+            return conflict_report(self.project, conflict) | {
+                "cause": "parallel_confirmation_pending",
+                "interference_check": {"status": "pending", "error": str(exc), "parallel_runs": len(pending)},
+                "explanation": "Parallel runs disagreed and the sequential check could not finish.",
+                "next": "Inspect the conflicting runs with get_run. Restart learning with one worker to check the "
+                        "behavior sequentially. Pending parallel runs stay out of learning evidence.",
+            }
+        if report is not None:
+            self._remember_independence({"ok": False, "workers": self.workers})
+            return report
+        return conflict_report(self.project, conflict)
 
 
 class Batch:
@@ -1046,14 +1095,18 @@ class Jobs:
         """
         events: dict[str, list[dict[str, Any]]] = {}
         for e in self.project.store.events(kind="learning"):
-            events.setdefault(e["data"]["job"], []).append(e["data"])
+            events.setdefault(e["data"]["job"], []).append(e)
         for job_id, evs in events.items():
-            first = next((i for i, e in enumerate(evs) if e["type"] in ("admitted", "started")), None)
+            first = next((i for i, e in enumerate(evs) if e["data"]["type"] in ("admitted", "started")), None)
             if first is not None:
                 self.jobs[job_id] = Job.restore(self.project, job_id, evs[first:])
+        label_events: dict[str, list[dict[str, Any]]] = {}
         for e in self.project.store.events(kind="labels"):
-            if e["data"]["job"] in self.jobs:
-                self.jobs[e["data"]["job"]].labels = e["data"]["labels"]
+            label_events.setdefault(e["data"]["job"], []).append(e)
+        for job_id, evs in label_events.items():
+            job = self.jobs.get(job_id)
+            if job is not None and job._model_event is not None:
+                job.labels = labels_for_snapshot(job.latest_model, job._model_event, evs)
 
     def start(self, **kw: Any) -> Job:
         """Start learning on the current adapter.

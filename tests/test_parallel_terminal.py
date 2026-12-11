@@ -134,6 +134,11 @@ def test_independent_workers_learn_the_same_model(project, tmp_path):
     assert three["parallel"]["workers"] == 3 and three["parallel"]["independence"]["ok"]
     assert _transitions(jobs.get(three["job_id"]).model["transitions"]) == _transitions(
         jobs.get(one["job_id"]).model["transitions"])
+    concurrent = [run for run in project.store.list_runs(limit=10_000)
+                  if run.get("job_id") == three["job_id"] and "worker" in run]
+    assert {run["worker"] for run in concurrent} == {0, 1, 2}
+    assert {run["status"] for run in concurrent} == {"complete"}
+    assert project.store.pending_parallel_runs(three["job_id"]) == []
     again = wait_job(jobs.start(workers=2, seed=4))  # checked before for as many workers or more: not again
     assert again["parallel"]["independence"]["checked"].startswith("earlier")
 

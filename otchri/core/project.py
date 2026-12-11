@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import random
+import sqlite3
 import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Collection
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from typing import Any
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
 from otchri.core.inputs import Combo, InputAbstraction, Scenario, concrete_name
 from otchri.core.obstree import Conflict, ObservationTree
-from otchri.core.store import COMPLETE, ERROR, Trace, TraceStore, adapter_id, mapper_id
+from otchri.core.store import COMPLETE, ERROR, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
 
 BUDGET_KEYS = ("max_queries", "max_steps", "max_wall_s")
 SAME_AS_SAMPLE = 20  # stored traces of the old version replayed on the new one before it inherits them
@@ -35,6 +36,10 @@ class NoAdapter(RuntimeError):
 
 class NoMapper(RuntimeError):
     pass
+
+
+class ProjectBusy(RuntimeError):
+    """The project directory already has an active owner."""
 
 
 @dataclass(frozen=True)
@@ -121,15 +126,19 @@ class Run:
     failed. Every query goes through here, from run_word and from learning, so each is recorded the same way.
     ``host`` is a parallel worker's adapter; by default the project's own."""
 
-    def __init__(self, project: Project, purpose: str, host: AdapterHost | None = None):
+    def __init__(self, project: Project, purpose: str, host: AdapterHost | None = None, *,
+                 job_id: str | None = None, worker: int | None = None):
         """Prepare a query record for the active adapter.
 
         :param project: Project that owns the target and trace store.
         :param purpose: Reason for running the query.
         :param host: Parallel adapter host, or ``None`` for the project host.
+        :param job_id: Learning job that scheduled the query, if any.
+        :param worker: Worker index when the query ran concurrently, including worker zero.
         :return: None.
         """
         self.project, self.purpose, self.host = project, purpose, host
+        self.job_id, self.worker = job_id, worker
         self.aid = project._require_adapter()
         self.actions: list[str] = []
         self.params: list[Combo] = []
@@ -193,7 +202,9 @@ class Run:
             return self.run_id
         assert self.started is not None
         message = None
+        status = PARALLEL_PENDING if self.worker is not None else COMPLETE
         if error is not None:
+            status = ERROR
             where = f"after {len(self.raws)} steps" if self.raws else "reset"
             if len(self.raws) < len(self.actions):
                 where = f"step {len(self.raws)} ({self.actions[-1]})"
@@ -203,9 +214,9 @@ class Run:
         with self.project._budget_lock:
             try:
                 self.run_id = self.project.store.add_run(
-                    self.aid, self.actions, self.raws, status=ERROR if error else COMPLETE, error=message,
+                    self.aid, self.actions, self.raws, status=status, error=message,
                     purpose=self.purpose, params=self.params, attempted_steps=len(self.actions),
-                    wall_s=time.perf_counter() - self.started,
+                    wall_s=time.perf_counter() - self.started, job_id=self.job_id, worker=self.worker,
                 )
             finally:
                 self.project._active_runs.pop(self, None)
@@ -223,8 +234,13 @@ class Project:
         """
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
-        (self.root / "adapters").mkdir(exist_ok=True)
-        self.store = TraceStore(self.root / "otchri.sqlite")
+        self._ownership = self._claim_directory()
+        try:
+            (self.root / "adapters").mkdir(exist_ok=True)
+            self.store = TraceStore(self.root / "otchri.sqlite")
+        except BaseException:
+            self._ownership.close()
+            raise
         self.step_timeout = step_timeout
         self.reset_timeout = reset_timeout
         self._host: AdapterHost | None = None
@@ -240,6 +256,21 @@ class Project:
         self._active_runs: dict[Run, int] = {}  # running queries and their dispatched steps
         self._findings_lock = threading.Lock()  # tools run in threads: record_finding reads, then writes the list
         self.rng = random.Random(0)  # parameter classes for run_word; learning jobs use their own seed
+
+    def _claim_directory(self) -> sqlite3.Connection:
+        """Hold a process-wide writer lock on a database separate from trace storage.
+
+        :return: Connection that owns the directory until closed.
+        """
+        lock = sqlite3.connect(self.root / ".otchri.lock", timeout=0, check_same_thread=False)
+        try:
+            lock.execute("BEGIN IMMEDIATE")
+        except sqlite3.Error as exc:
+            lock.close()
+            if exc.sqlite_errorcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise ProjectBusy(f"project {self.root.resolve()} is already open in another Otchri instance") from exc
+            raise
+        return lock
 
     @contextmanager
     def target_access(self, owner: str | None = None):
@@ -296,11 +327,16 @@ class Project:
                 self._owner[1]()
                 self._target.wait_for(lambda: self._owner is None)
         with self._lock:
-            for h in (self._host, self._mapper):
-                if h is not None:
-                    h.close()
-            self._host = self._mapper = None
-            self.store.close()
+            if self._ownership is None:
+                return
+            with ExitStack() as cleanup:
+                cleanup.callback(self._ownership.close)
+                cleanup.callback(self.store.close)
+                for h in (self._host, self._mapper):
+                    if h is not None:
+                        cleanup.callback(h.close)
+                self._host = self._mapper = None
+                self._ownership = None
 
     # -- adapter -----------------------------------------------------------------------------------------------
     @property
@@ -539,6 +575,29 @@ class Project:
             self.store.set_status(run_ids, status)
             for aid, traces in self._traces.items():
                 self._traces[aid] = [t for t in traces if t.run_id not in drop]
+
+    def accept_parallel_runs(self, run_ids: list[int]) -> None:
+        """Admit previously pending runs to the project's evidence.
+
+        :param run_ids: Successfully checked concurrent runs.
+        :return: None.
+        """
+        if not run_ids:
+            return
+        with self._lock:
+            self.store.set_status(run_ids, COMPLETE, previous=PARALLEL_PENDING)
+            self._traces.clear()  # newly eligible runs can precede already cached traces
+
+    def remember_symbols(self, mapper_id: str, run_id: int, symbols: list[str]) -> None:
+        """Cache a recorded run's mapped observations.
+
+        :param mapper_id: Version that produced the output symbols.
+        :param run_id: Recorded run ID.
+        :param symbols: Mapped observations in order.
+        :return: None.
+        """
+        with self._lock:
+            self._symbols[(mapper_id, run_id)] = tuple(symbols)
 
     def inputs(self) -> dict[str, str]:
         """Describe the current abstract input alphabet.

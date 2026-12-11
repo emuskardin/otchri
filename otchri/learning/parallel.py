@@ -35,15 +35,16 @@ MIN_WORDS = 8  # reference words in the independence check (at least 2 per worke
 
 
 def _sequential(project: Project, steps: list[tuple[str, Combo]],
-                check_running: Callable[[], None] | None = None) -> tuple[int, list[str]]:
+                check_running: Callable[[], None] | None = None, *, job_id: str | None = None) -> tuple[int, list[str]]:
     """Execute a concrete comparison word from reset on the main worker.
 
     :param project: Project that runs and records the experiment.
     :param steps: Ordered actions and their selected parameter classes.
     :param check_running: Optional callback that raises when execution should stop.
+    :param job_id: Job that scheduled the comparison, if any.
     :return: Persisted run ID and mapped outputs.
     """
-    with Run(project, "independence") as run:
+    with Run(project, "independence", job_id=job_id) as run:
         if check_running:
             check_running()
         run.reset(required_steps=len(steps))
@@ -55,13 +56,15 @@ def _sequential(project: Project, steps: list[tuple[str, Combo]],
 
 
 def _lockstep(project: Project, hosts: list[AdapterHost], steps: list[list[tuple[str, Combo]]],
-              check_running: Callable[[], None] | None) -> tuple[list[tuple[int, list[str]] | None], list[str]]:
+              check_running: Callable[[], None] | None, job_id: str | None
+              ) -> tuple[list[tuple[int, list[str]] | None], list[str]]:
     """Run the sequential reference steps across workers, synchronizing each step.
 
     :param project: Project that runs and records the experiments.
     :param hosts: Adapter hosts participating in the comparison.
     :param steps: One concrete step sequence per host.
     :param check_running: Optional callback that raises when execution should stop.
+    :param job_id: Job that scheduled the comparison, if any.
     :return: Per-worker results and recoverable worker errors.
     """
     longest = max(len(s) for s in steps)
@@ -78,7 +81,7 @@ def _lockstep(project: Project, hosts: list[AdapterHost], steps: list[list[tuple
         :return: None.
         """
         try:
-            with Run(project, "independence", hosts[i]) as run:
+            with Run(project, "independence", hosts[i], job_id=job_id, worker=hosts[i].worker) as run:
                 barrier.wait()
                 if check_running:
                     check_running()
@@ -133,7 +136,7 @@ def _words(view: View, alphabet: list[str], n: int, walk_len: int, rng: random.R
 
 
 def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list[str], walk_len: int,
-          seed: int, check_running: Callable[[], None] | None = None) -> dict[str, Any]:
+          seed: int, check_running: Callable[[], None] | None = None, *, job_id: str | None = None) -> dict[str, Any]:
     """Compare isolated execution with concurrent execution of the same concrete steps.
 
     :param project: Project that runs and records the experiments.
@@ -143,13 +146,14 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     :param walk_len: Configured maximum length of a random test word.
     :param seed: Seed for selecting words and parameter classes.
     :param check_running: Optional callback that raises when execution should stop.
+    :param job_id: Job that scheduled the comparison, if any.
     :return: Independence result with any observed discrepancies or errors.
     """
     n, rng, ab = len(hosts), random.Random(seed), view.abstraction
     started = time.perf_counter()
     words = _words(view, alphabet, n, walk_len, rng)
     steps = {word: [ab.parse(a, rng) for a in word] for word in dict.fromkeys(words)}
-    reference = {w: _sequential(project, chosen, check_running)[1] for w, chosen in steps.items()}
+    reference = {w: _sequential(project, chosen, check_running, job_id=job_id)[1] for w, chosen in steps.items()}
     rounds = [[words[(r * n + i) % len(words)] for i in range(n)] for r in range(-(-len(words) // n))]
     rounds.append([max(words, key=len)] * n)  # all workers on the same word: collisions on names, files, accounts
     runs: list[int] = []
@@ -157,7 +161,7 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     errors: list[str] = []
     for batch in rounds:
         try:
-            results, errs = _lockstep(project, hosts, [steps[w] for w in batch], check_running)
+            results, errs = _lockstep(project, hosts, [steps[w] for w in batch], check_running, job_id)
         except BaseException:
             project.discard_runs(runs, INTERFERED)
             raise
@@ -176,12 +180,13 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     out: dict[str, Any] = {"ok": not differences and not errors, "workers": n, "words": len(words),
                            "concurrent_runs": len(runs), "wall_s": round(time.perf_counter() - started, 2)}
     if out["ok"]:
+        project.accept_parallel_runs(runs)
         return out
     project.discard_runs(runs, INTERFERED)
     for d in differences[:3]:
         record = project.store.run(d["run_id"])
         chosen = [(s["input"], s.get("params", {})) for s in record["steps"][:len(d["inputs"])]]
-        d["alone_again"] = _sequential(project, chosen, check_running)[1][-1]
+        d["alone_again"] = _sequential(project, chosen, check_running, job_id=job_id)[1][-1]
     out.update(differences=differences[:3], different_runs=len(differences), errors=errors[:3])
     out["explanation"] = (
         "Run at the same time, the workers did not answer as they do one at a time, so they share something: a "
@@ -197,12 +202,14 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     return out
 
 
-def confirm(project: Project, conflict: Conflict, parallel_runs: list[int]) -> dict[str, Any] | None:
+def confirm(project: Project, conflict: Conflict, parallel_runs: list[int],
+            check_running: Callable[[], None] | None = None) -> dict[str, Any] | None:
     """Replay conflicting concurrent evidence twice and discard affected runs if interference is confirmed.
 
     :param project: Project holding the conflicting evidence.
     :param conflict: Conflicting outputs for one abstract word.
     :param parallel_runs: IDs of runs that overlapped on different workers.
+    :param check_running: Optional callback that raises if the job is cancelled or has timed out.
     :return: An interference report if the replays confirm it, or None.
     """
     parallel = set(parallel_runs)
@@ -212,7 +219,7 @@ def confirm(project: Project, conflict: Conflict, parallel_runs: list[int]) -> d
             continue
         record = project.store.run(bad)
         steps = [(s["input"], s.get("params", {})) for s in record["steps"][:len(word)]]
-        again = [_sequential(project, steps) for _ in range(2)]
+        again = [_sequential(project, steps, check_running, job_id=record.get("job_id")) for _ in range(2)]
         if again[0][1] == again[1][1] and again[0][1][-1] == alone:
             break
     else:

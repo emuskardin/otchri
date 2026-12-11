@@ -92,11 +92,15 @@ notes and open questions recorded so far. Do not redo what it already covers.
      make the mapper tell the absorbing case apart.
    - `interference`: parallel workers changed each other's answers. Isolate them with `self.worker`, or use
      `workers=1`; the parallel runs are discarded, everything else is kept.
+   - `parallel_confirmation_pending`: parallel runs disagreed and the sequential check could not finish.
+     Inspect the conflicting runs with `get_run` and restart with `workers=1` to check the behavior sequentially.
+     Pending parallel runs stay out of learning evidence.
    When a job is `done`, start one more with a larger budget (e.g. walks_per_state=150, walk_len=20). If the model
    does not grow, it is stable. `merge_candidates` in the status lists split inputs that turned out to act alike:
    merge them (`merge_input`) for a smaller model.
 
-6. **Analyze.** Read `get_hypothesis(format="text")` and `label_states` with short meanings ("signed in, cart
+6. **Analyze.** After the job finishes, read `get_hypothesis(format="text")` and use `label_states` with short
+   meanings ("signed in, cart
    empty"). State what must hold as properties and `check_property` them, e.g. every successful confirm requires a
    payment since the last checkout; after logout, authenticated actions fail until the next login. Use
    `shortest_path`, `model_query` and `distinguishing_sequence` for other questions. To compare two

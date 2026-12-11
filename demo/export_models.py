@@ -14,25 +14,34 @@ import json
 import sqlite3
 from pathlib import Path
 
-from otchri.analysis.model import to_dot, to_text
+from otchri.analysis.model import labels_for_snapshot, to_dot, to_text
 
 
 def finished_jobs(db: Path) -> dict[str, dict]:
-    """Final models by job id, with the job's parameters and the agent's state labels."""
+    """Read final models and their labels from the event store.
+
+    :param db: SQLite event store for the recorded project.
+    :return: Model, parameters, and state labels keyed by job ID.
+    """
     con = sqlite3.connect(db)
     jobs: dict[str, dict] = {}
-    for kind, data in con.execute("SELECT kind, data FROM events WHERE kind IN ('learning', 'labels') ORDER BY id"):
+    sql = "SELECT id, kind, data FROM events WHERE kind IN ('learning', 'labels') ORDER BY id"
+    for event_id, kind, data in con.execute(sql):
         e = json.loads(data)
         job = jobs.setdefault(e["job"], {})
         if kind == "labels":
-            job["labels"] = e["labels"]
+            job.setdefault("label_events", []).append({"id": event_id, "data": e})
         elif e["type"] == "started":
             job["params"] = e["params"]
         elif e["type"] == "final" or (e["type"] == "time_limit" and "model" in e):
             job["model"] = e["model"]  # a time-limited job keeps its hypothesis only when it is likely final
             job["status"] = e["type"]
+            job["model_event"] = event_id
     con.close()
-    return {j: v for j, v in jobs.items() if "model" in v}
+    finished = {j: v for j, v in jobs.items() if "model" in v}
+    for job in finished.values():
+        job["labels"] = labels_for_snapshot(job["model"], job.pop("model_event"), job.pop("label_events", []))
+    return finished
 
 
 def main() -> None:

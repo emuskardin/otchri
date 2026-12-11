@@ -77,6 +77,7 @@ Gemini CLI, Cursor, Claude Desktop and most others (`~/.gemini/settings.json`, `
 ```
 
 Use absolute paths: clients may start the server from another directory.
+Use a separate project directory for each running Otchri server. A stopped server's project can be reopened.
 
 </details>
 

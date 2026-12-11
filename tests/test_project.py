@@ -1,13 +1,16 @@
 """The project: budgets, scenarios, the abstracted view of stored traces, and adapter versions, on a fast local
 target."""
 
+import subprocess
+import sys
 import textwrap
 
 import pytest
 from conftest import CONN, load_conn
 
-from otchri.core.project import BudgetExceeded, NoMapper, Project, Run
-from otchri.core.store import INTERFERED
+from otchri.core import project as project_module
+from otchri.core.project import BudgetExceeded, NoMapper, Project, ProjectBusy, Run
+from otchri.core.store import INTERFERED, PARALLEL_PENDING
 
 # resets fail while the file named in config exists
 FLAKY = textwrap.dedent("""
@@ -107,6 +110,69 @@ def test_reopened_adapter_retries_setup_before_executing(tmp_path):
         assert reopened.run_word(["ping"])["steps"] == [{"input": "ping", "raw": "pong"}]
     finally:
         reopened.close()
+
+
+def test_project_directory_has_one_owner_across_processes(tmp_path):
+    root = tmp_path / "project"
+    project = Project(root)
+    try:
+        load_conn(project, tmp_path)
+        with pytest.raises(ProjectBusy, match="already open"):
+            Project(root)
+        result = subprocess.run([sys.executable, "-m", "otchri.server.app", "--project", str(root)],
+                                capture_output=True, text=True, timeout=10, check=False)
+        assert result.returncode == 2 and "already open" in result.stderr
+        assert result.stdout == ""
+        assert project.run_word(["hello"])["steps"][0]["raw"] == {"msg": "HELLO"}
+    finally:
+        project.close()
+    code = """
+import os, sys
+from pathlib import Path
+from otchri.core.project import Project
+project = Project(Path(sys.argv[1]))
+project.store.set_meta('child_owned_project', True)
+os._exit(0)
+"""
+    subprocess.run([sys.executable, "-c", code, str(root)], timeout=10, check=True)
+    reopened = Project(root)
+    try:
+        assert reopened.store.get_meta("child_owned_project") is True
+        assert reopened.view().runs[0].outputs == ("HELLO",)
+        project.close()  # A repeated close must leave the new owner's lock alone.
+        with pytest.raises(ProjectBusy, match="already open"):
+            Project(root)
+    finally:
+        reopened.close()
+
+
+def test_project_lock_is_released_when_storage_cannot_open(tmp_path, monkeypatch):
+    def broken_store(*args):
+        raise OSError("storage unavailable")
+
+    root = tmp_path / "project"
+    with monkeypatch.context() as patch:
+        patch.setattr(project_module, "TraceStore", broken_store)
+        with pytest.raises(OSError, match="storage unavailable"):
+            Project(root)
+    Project(root).close()
+
+
+def test_admitting_parallel_evidence_refreshes_an_already_cached_view(project, tmp_path):
+    load_conn(project, tmp_path)
+    with Run(project, "equivalence", job_id="job_test", worker=0) as run:
+        run.reset()
+        run.step("hello", {})
+        parallel_id = run.finish()
+    serial_id = project.run_word(["bye"])["run_id"]
+    assert [r.trace.run_id for r in project.view().runs] == [serial_id]
+    assert project.store.run(parallel_id)["status"] == PARALLEL_PENDING
+    assert project.store.pending_parallel_runs("job_test") == [parallel_id]
+    project.accept_parallel_runs([parallel_id])
+    assert [r.trace.run_id for r in project.view().runs] == [parallel_id, serial_id]
+    project.discard_runs([parallel_id], INTERFERED)
+    project.accept_parallel_runs([parallel_id])  # Retrying admission must leave discarded evidence out.
+    assert [r.trace.run_id for r in project.view().runs] == [serial_id]
 
 
 def test_a_run_is_recorded_once(project, tmp_path):

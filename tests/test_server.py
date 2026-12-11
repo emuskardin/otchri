@@ -1,12 +1,15 @@
 """The MCP surface, exercised in-process through the official client."""
 
 import json
+import threading
 
 import anyio
 import pytest
-from conftest import load_conn
+from conftest import load_conn, mealy
 from mcp import Client
 
+from otchri.analysis.model import model_from_dict
+from otchri.learning.jobs import Job
 from otchri.server.app import build_server
 
 
@@ -144,6 +147,58 @@ def test_a_running_job_owns_the_target(project, tmp_path):
         assert res.is_error and "owns the target" in res.content[0].text
     assert stopped.structured_content["status"] == "stopped"
     assert status.structured_content["status"] == "stopped"
+
+
+def test_state_labels_follow_the_finished_snapshot_and_survive_reopening(project, tmp_path, monkeypatch):
+    load_conn(project, tmp_path)
+    ready, refine = threading.Event(), threading.Event()
+    original = mealy("s0", [("s0", "bye", "moved", "s1"), ("s0", "hello", "stay", "s0"),
+                            ("s1", "bye", "stay", "s1"), ("s1", "hello", "stay", "s1")])
+    refined = mealy("s0", [("s0", "bye", "stay", "s0"), ("s0", "hello", "moved", "s1"),
+                           ("s1", "bye", "stay", "s1"), ("s1", "hello", "stay", "s1")])
+
+    def learn(job):
+        job._emit({"type": "started", "params": job.params})
+        job._on_hypothesis(model_from_dict(original), 1)
+        ready.set()
+        if not refine.wait(10):
+            raise RuntimeError("test never released the first hypothesis")
+        job._on_hypothesis(model_from_dict(refined), 2)
+        job.model = job.latest_model
+        job._emit({"type": "final", "states": 2, "model": job.model})
+
+    monkeypatch.setattr(Job, "_learn", learn)
+
+    async def staged_session():
+        async with Client(build_server(project)) as client:
+            started = await client.call_tool("start_learning", {})
+            job_id = started.structured_content["job_id"]
+            try:
+                assert await anyio.to_thread.run_sync(ready.wait, 5)
+                early = await client.call_tool("label_states", {"labels": {"s1": "wrong state"}})
+                assert early.is_error and "finish" in early.content[0].text
+                assert project.store.events(kind="labels") == []
+                # Inject the kind of unversioned record that older servers could write mid-job.
+                project.store.log_event("labels", {"job": job_id, "labels": {"s1": "stale label"}})
+            finally:
+                refine.set()
+            status = await client.call_tool("job_status", {"wait_s": 5})
+            assert status.structured_content["status"] == "done"
+            return job_id
+
+    job_id = anyio.run(staged_session)
+    project.store.log_event("labels", {"job": job_id, "labels": {"s0": "initial", "s1": "stale label"}})
+    brief, labeled = _call(project, [
+        ("get_hypothesis", {"job_id": job_id}),
+        ("label_states", {"job_id": job_id, "labels": {"s1": "greeted"}}),
+    ])
+    assert "s0 [initial]" in brief.content[0].text and "stale label" not in brief.content[0].text
+    assert labeled.structured_content == {"s0": "initial", "s1": "greeted"}
+    (restored,) = _call(project, [("get_hypothesis", {"job_id": job_id})])
+    assert "s1 [greeted]  (reached by: hello)" in restored.content[0].text
+    from demo.export_models import finished_jobs
+
+    assert finished_jobs(project.store.path)[job_id]["labels"] == labeled.structured_content
 
 
 def test_model_and_bookkeeping_tools(project, tmp_path):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
+from collections.abc import Iterable
 from typing import Any
 
 from aalpy.automata import Dfa, DfaState, MealyMachine, MealyState
@@ -138,6 +139,30 @@ def shortest_path(model: dict[str, Any], output: str, *, regex: bool = False,
         return None
     word = list(path)
     return {"word": word, **_run(machine, word, origin)}
+
+
+def labels_for_snapshot(model: dict[str, Any], model_event: int, events: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """Restore labels for one snapshot, including edits made by older servers.
+
+    :param model: Persisted model snapshot whose states can be labeled.
+    :param model_event: Event ID that recorded the snapshot.
+    :param events: Label events of the same job, in append order.
+    :return: Labels assigned to the selected snapshot.
+    """
+    labels: dict[str, str] = {}
+    legacy: dict[str, str] = {}
+    for event in events:
+        data = event["data"]
+        updates = data["labels"]
+        if "model_event" in data:
+            if data["model_event"] == model_event:
+                labels = dict(updates)
+        else:
+            if event["id"] > model_event:
+                # Legacy events included all earlier labels, even if they came from a different hypothesis.
+                labels.update((state, label) for state, label in updates.items() if legacy.get(state) != label)
+            legacy = updates
+    return {state["id"]: labels[state["id"]] for state in model["states"] if state["id"] in labels}
 
 
 def to_text(model: dict[str, Any], labels: dict[str, str] | None = None) -> str:

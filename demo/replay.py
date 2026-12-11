@@ -28,6 +28,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from otchri.analysis.model import labels_for_snapshot
 from otchri.analysis.model import run as run_model
 from otchri.core.store import TraceStore
 
@@ -393,23 +394,40 @@ def feature(alphabet: list[str]) -> str:
     return " ".join(sorted(alphabet))
 
 
-def finals_by_feature(events: list[dict]) -> tuple[dict[str, dict], dict[str, str], dict[str, dict[str, str]]]:
-    """The last final model per feature (input alphabet), the feature of each job, and the agent's state labels per
-    feature."""
-    finals, job_feature, labels = {}, {}, {}
+def finals_by_feature(events: list[dict]) -> tuple[dict, dict, dict, dict]:
+    """Collect the last model and its labels per feature.
+
+    :param events: Project events in append order.
+    :return: Final models, job features, labels, and final snapshot references.
+    """
+    finals, job_feature, final_refs, label_events = {}, {}, {}, {}
     for ev in events:
         d = ev["data"]
         if ev["kind"] == "learning" and d["type"] == "started":
             job_feature[d["job"]] = feature(d["params"]["alphabet"])
         elif ev["kind"] == "learning" and d["type"] == "final":
-            finals[job_feature[d["job"]]] = d["model"]
-        elif ev["kind"] == "labels" and d.get("job") in job_feature:
-            labels[job_feature[d["job"]]] = d["labels"]
-    return finals, job_feature, labels
+            key = job_feature[d["job"]]
+            finals[key] = d["model"]
+            final_refs[key] = d["job"], ev["id"]
+        elif ev["kind"] == "labels":
+            label_events.setdefault(d["job"], []).append(ev)
+    labels = {key: labels_for_snapshot(finals[key], model_event, label_events.get(job_id, []))
+              for key, (job_id, model_event) in final_refs.items()}
+    return finals, job_feature, labels, final_refs
 
 
-def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str, str],
+def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str, str], final_refs: dict,
              findings: list[tuple[str, list[str]]], card: list[str] | None = None) -> list[Frame]:
+    """Build replay frames from project events.
+
+    :param events: Project events in append order.
+    :param finals: Most recent final model for each feature.
+    :param job_feature: Feature represented by each job.
+    :param final_refs: Job and event IDs for the displayed final models.
+    :param findings: Titles and words to show at the end of the replay.
+    :param card: Optional title card lines.
+    :return: Frames in playback order.
+    """
     frames: list[Frame] = []
     # jobs that only re-confirm the previous model with a larger budget are shown as one line
     recheck, last_states = set(), None
@@ -445,8 +463,11 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
             continue
         if kind == "labels":
             key = job_feature.get(data.get("job"))
-            push(labels=cur.labels | {key}, model=key if key in finals else cur.model, duration=1.0,
-                 phase="the agent names the states")
+            if key in final_refs:
+                job_id, model_event = final_refs[key]
+                same_model = data.get("model_event", model_event) == model_event
+                if data["job"] == job_id and ev["id"] > model_event and same_model:
+                    push(labels=cur.labels | {key}, model=key, duration=1.0, phase="the agent names the states")
             continue
         if kind == "learning" and data.get("job") in recheck:
             if data["type"] == "final":
@@ -655,13 +676,13 @@ def main() -> None:
     args = ap.parse_args()
     store = TraceStore(args.project / "otchri.sqlite")
     events = store.events()
-    finals, job_feature, labels = finals_by_feature(events)
+    finals, job_feature, labels, final_refs = finals_by_feature(events)
     if not finals:
         raise SystemExit("no finished learning job in this project")
     findings = [(title, word.split(",")) for title, _, word in (f.partition("=") for f in args.finding)]
     findings = findings or property_findings(events)
     lays = {k: layout(m, (LEFT + 40, 112, W - 40, H - 58), labels.get(k, {})) for k, m in finals.items()}
-    frames = timeline(events, finals, job_feature, findings, args.card or SHOP_CARD)
+    frames = timeline(events, finals, job_feature, final_refs, findings, args.card or SHOP_CARD)
     last = render(frames, lays, args.title, args.out, args.dump)
     if args.frames:
         last.save(args.frames)

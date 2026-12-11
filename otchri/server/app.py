@@ -21,7 +21,7 @@ from pydantic import Field
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import model as analysis
 from otchri.analysis import properties
-from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project
+from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project, ProjectBusy
 from otchri.learning.jobs import Job, Jobs
 from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO
 from otchri.learning.refine import probe_params as probe_param_classes
@@ -677,8 +677,8 @@ def build_server(project: Project) -> MCPServer:
         return properties.check(_model(job_id), kind, target, requires=requires, reset=reset, trigger=trigger,
                                 release=release)
 
-    @server.tool(description="Give states of the learned model short meaningful names (e.g. {'s3': 'paid, cart "
-                             "empty'}); they appear in get_hypothesis text and in replays.")
+    @server.tool(description="Give states of a finished job's model short meaningful names. The labels appear in "
+                             "get_hypothesis text and in replays.")
     @guard
     def label_states(labels: dict[str, str], job_id: str | None = None) -> dict[str, str]:
         """Persist readable labels for model states.
@@ -687,14 +687,7 @@ def build_server(project: Project) -> MCPServer:
         :param job_id: Learning job ID.
         :return: The job's updated labels.
         """
-        job = jobs.get(job_id)
-        known = {s["id"] for s in (job.latest_model or {}).get("states", [])}
-        unknown = sorted(set(labels) - known)
-        if unknown:
-            raise ValueError(f"unknown states {unknown}")
-        job.labels.update(labels)
-        project.store.log_event("labels", {"job": job.id, "labels": job.labels})
-        return job.labels
+        return jobs.get(job_id).label_states(labels)
 
     @server.tool(description="All learning jobs of this project, earlier sessions' included: id, status, adapter, "
                              "mapper, alphabet, states. Use the ids with compare_models, get_hypothesis, "
@@ -879,9 +872,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--step-timeout", type=float, default=30.0)
     parser.add_argument("--reset-timeout", type=float, default=60.0)
     args = parser.parse_args(argv)
-    project = Project(args.project, step_timeout=args.step_timeout, reset_timeout=args.reset_timeout)
-    setup_logging(project.root / "logs" / "otchri.log")
     try:
+        project = Project(args.project, step_timeout=args.step_timeout, reset_timeout=args.reset_timeout)
+    except ProjectBusy as exc:
+        parser.error(str(exc))
+    try:
+        setup_logging(project.root / "logs" / "otchri.log")
         build_server(project).run()
     finally:
         project.close()

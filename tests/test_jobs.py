@@ -1,5 +1,6 @@
 """Learning jobs: parameter checks, and that every job ends with a status and keeps what the system answered."""
 
+import textwrap
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -7,7 +8,8 @@ import pytest
 from conftest import CONN_MAPPER, load_conn, wait_job
 from test_input_refinement import MAPPER, VAULT
 
-from otchri.core.project import BudgetExceeded
+from otchri.core.project import Project
+from otchri.core.store import PARALLEL_PENDING
 from otchri.learning import jobs as jobs_module
 from otchri.learning import parallel
 from otchri.learning.jobs import Jobs, model_to_dict
@@ -145,18 +147,65 @@ def test_a_failure_while_reporting_still_ends_the_job(project, tmp_path, monkeyp
     assert history.get(job.id).error == job.error
 
 
-def test_running_out_of_budget_while_checking_interference(project, tmp_path, monkeypatch):
-    """The interference check re-runs the conflict's word; without budget left the job stops, it does not hang."""
-    from test_parallel_terminal import _vault
+def test_budget_interrupted_confirmation_preserves_the_conflict_across_restart(tmp_path, monkeypatch):
+    adapter = tmp_path / "workers.py"
+    adapter.write_text(textwrap.dedent("""
+        from otchri.adapter import Adapter, action
 
-    def no_budget(*args):
-        raise BudgetExceeded("query budget exhausted")
+        class WorkerDependent(Adapter):
+            def reset(self):
+                pass
 
-    _vault(project, tmp_path, shared=True)
-    monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})  # a check that missed it
-    monkeypatch.setattr(parallel, "confirm", no_budget)
-    st = wait_job(Jobs(project).start(walks_per_state=40, workers=4))
-    assert st["status"] == "stopped" and st["error"] == "query budget exhausted"
+            @action()
+            def ping(self):
+                return 'other' if self.worker else 'main'
+    """))
+    mapper = tmp_path / "mapper.py"
+    mapper.write_text("def abstract(raw):\n    return raw\n")
+    confirm = parallel.confirm
+
+    def allow_one_replay(proj, conflict, runs, check_running):
+        proj.set_budget(max_queries=proj.store.counts()["queries"] + 1)
+        return confirm(proj, conflict, runs, check_running)
+
+    # Simulate an independence check that missed the difference. Real workers and replays still run.
+    monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})
+    monkeypatch.setattr(parallel, "confirm", allow_one_replay)
+    root = tmp_path / "project"
+    project = Project(root)
+    try:
+        project.load_adapter(adapter)
+        project.set_mapper(mapper)
+        job = Jobs(project).start(walks_per_state=12, workers=4, seed=3)
+        status = wait_job(job)
+        report = status["refinement_report"]
+        assert status["status"] == "needs_refinement"
+        assert report["kind"] == "conflict" and report["interference_check"]["status"] == "pending"
+        assert "query budget exhausted" in report["interference_check"]["error"]
+        assert {report["a"]["symbol"], report["b"]["symbol"]} == {"main", "other"}
+        pending = project.store.pending_parallel_runs(job.id)
+        assert pending and any(report[key]["run_id"] in pending for key in ("a", "b"))
+        assert {project.store.run(run_id)["worker"] for run_id in pending} >= {0, 1}
+        replays = [run for run in project.store.list_runs(limit=100) if run["purpose"] == "independence"]
+        assert len(replays) == 1 and replays[0]["status"] == "complete"
+    finally:
+        project.close()
+
+    reopened = Project(root)
+    try:
+        jobs = Jobs(reopened)
+        assert jobs.get(job.id).report == report
+        for run_id in pending:
+            record = reopened.store.run(run_id)
+            assert record["job_id"] == job.id and record["status"] == PARALLEL_PENDING
+            assert record["steps"] and record["worker"] in range(4)
+        view = reopened.view()
+        assert not view.conflicts and set(pending).isdisjoint(r.trace.run_id for r in view.runs)
+        reopened.set_budget(max_queries=None)
+        assert wait_job(jobs.start(walks_per_state=5, workers=1))["status"] == "done"
+        assert reopened.store.pending_parallel_runs(job.id) == pending
+    finally:
+        reopened.close()
 
 
 def test_a_mapper_failure_keeps_the_run_for_a_fixed_mapper(project, tmp_path):

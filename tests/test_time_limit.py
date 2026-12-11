@@ -81,14 +81,15 @@ def test_random_w_stops_at_the_first_differing_output(project, tmp_path, cached)
     assert job.counts["steps"] == (0 if cached else 2)
 
 
-@pytest.mark.parametrize(("error", "reports_refinement"), [
-    (BudgetExceeded("later query exceeded its budget"), False),
-    (Stop("time_limit"), False),
-    (Stop("conflict"), True),
-    (Stop("terminal_violation"), True),
+@pytest.mark.parametrize(("error", "last_error", "refinement"), [
+    (BudgetExceeded("later query exceeded its budget"), None, None),
+    (Stop("time_limit"), None, None),
+    (Stop("conflict"), None, "conflict"),
+    (Stop("terminal_violation"), None, "terminal_violation"),
+    (Stop("terminal_violation"), Stop("conflict"), "conflict"),
 ])
 def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement(
-    project, tmp_path, monkeypatch, error, reports_refinement,
+    project, tmp_path, monkeypatch, error, last_error, refinement,
 ):
     _conn(project, tmp_path, terminal=False)
     project.run_word(["hello"])
@@ -101,14 +102,16 @@ def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement
     def execute(word, _host, expected, _steps, **_kw):
         if word == ("data",):
             raise error
+        if word == ("bye",) and last_error is not None:
+            raise last_error
         return expected
 
     monkeypatch.setattr(sul, "execute", execute)
     with ThreadPoolExecutor(max_workers=3) as sul.pool:
         tests = [("hello",), ("data",), ("bye",)]
-        if reports_refinement:
+        if refinement:
             with pytest.raises(Stop) as exc_info:
                 sul.first_cex(tests, hypothesis)
-            assert exc_info.value.kind == error.kind
+            assert exc_info.value.kind == refinement
         else:
             assert sul.first_cex(tests, hypothesis) == (("hello",), ("hello",))

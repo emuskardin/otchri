@@ -51,10 +51,13 @@ MIGRATIONS = (
     ("adapters", "params", "TEXT NOT NULL DEFAULT '{}'"),  # action -> {param: [class names]}
     ("adapters", "inherits", "TEXT"),  # an earlier version shown to behave the same: its traces count for this one
     ("runs", "attempted_steps", "INTEGER"),  # older runs are charged by their recorded observations
+    ("runs", "job_id", "TEXT"),
+    ("runs", "worker", "INTEGER"),
 )
 
 COMPLETE, ERROR = "complete", "error"
 INTERFERED = "interfered"  # ran next to other workers and disagreed with sequential runs: not evidence
+PARALLEL_PENDING = "parallel_pending"  # kept for inspection until the concurrent evidence is accepted
 
 
 def adapter_id(source: str, config: dict[str, Any]) -> str:
@@ -101,6 +104,7 @@ class TraceStore:
             cols = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
             if column not in cols:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        self._db.execute("CREATE INDEX IF NOT EXISTS runs_job_status ON runs(job_id, status) WHERE job_id IS NOT NULL")
         # every use of the connection: sqlite3 shares prepared statements, so two threads running the same query
         # at once (parallel learning workers) can lose rows
         self._lock = threading.RLock()
@@ -314,7 +318,8 @@ class TraceStore:
     # -- runs --------------------------------------------------------------------------------------------------
     def add_run(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
                 error: str | None = None, purpose: str = "explore", wall_s: float = 0.0,
-                params: list[dict[str, str]] | None = None, attempted_steps: int | None = None) -> int:
+                params: list[dict[str, str]] | None = None, attempted_steps: int | None = None,
+                job_id: str | None = None, worker: int | None = None) -> int:
         """Write a query and its successful observation prefix in one transaction.
 
         :param aid: Adapter version that executed the query.
@@ -326,6 +331,8 @@ class TraceStore:
         :param wall_s: Elapsed seconds charged to the run.
         :param params: Chosen classes by step, with empty classes by default.
         :param attempted_steps: Number of dispatched actions, defaulting to the number of observations.
+        :param job_id: Learning job that scheduled the query, if any.
+        :param worker: Worker index when the query ran concurrently.
         :return: The new run ID.
         """
         if len(raws) > len(inputs):
@@ -339,9 +346,10 @@ class TraceStore:
             self._db.execute("BEGIN")
             try:
                 cur = self._db.execute(
-                    "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s, attempted_steps) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s, attempted_steps),
+                    "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s, attempted_steps, "
+                    "job_id, worker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s,
+                     attempted_steps, job_id, worker),
                 )
                 run_id = cur.lastrowid
                 self._db.executemany(
@@ -359,15 +367,34 @@ class TraceStore:
                 self._totals["wall_s"] += wall_s
         return run_id
 
-    def set_status(self, run_ids: list[int], status: str) -> None:
+    def set_status(self, run_ids: list[int], status: str, *, previous: str | None = None) -> None:
         """Update the status of existing runs.
 
         :param run_ids: IDs of runs to update.
         :param status: Status to assign.
+        :param previous: Restrict the update to runs with this status, if supplied.
         :return: None.
         """
+        if not run_ids:
+            return
         with self._lock:
-            self._db.executemany("UPDATE runs SET status=? WHERE id=?", [(status, r) for r in run_ids])
+            self._db.execute("BEGIN")
+            try:
+                self._db.executemany("UPDATE runs SET status=? WHERE id=? AND (? IS NULL OR status=?)",
+                                     ((status, run_id, previous, previous) for run_id in run_ids))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def pending_parallel_runs(self, job_id: str) -> list[int]:
+        """List successful concurrent runs that have yet to become eligible evidence.
+
+        :param job_id: Learning job that scheduled the runs.
+        :return: Pending run IDs in recording order.
+        """
+        return [row[0] for row in self._all("SELECT id FROM runs WHERE job_id=? AND status=? ORDER BY id",
+                                            (job_id, PARALLEL_PENDING))]
 
     def run(self, run_id: int) -> dict[str, Any] | None:
         """Read a recorded query and its successful steps.
@@ -376,7 +403,8 @@ class TraceStore:
         :return: Run record with observations, or ``None``.
         """
         row = self._one(
-            "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s FROM runs WHERE id=?", (run_id,)
+            "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s, job_id, worker "
+            "FROM runs WHERE id=?", (run_id,)
         )
         if row is None:
             return None
@@ -384,6 +412,8 @@ class TraceStore:
                                  (run_id,))
         return {"run_id": row[0], "adapter_id": row[1], "inputs": json.loads(row[2]), "status": row[3],
                 "error": row[4], "purpose": row[5], "created": row[6], "wall_s": row[7],
+                **({"job_id": row[8]} if row[8] is not None else {}),
+                **({"worker": row[9]} if row[9] is not None else {}),
                 "steps": [{"input": a, "raw": json.loads(r), **({"params": json.loads(p)} if p != "{}" else {})}
                           for a, r, p in steps]}
 
@@ -394,13 +424,14 @@ class TraceStore:
         :param limit: Maximum number of rows.
         :return: Run summaries in descending ID order.
         """
-        sql = "SELECT id, adapter_id, inputs, status, purpose, created FROM runs"
+        sql = "SELECT id, adapter_id, inputs, status, purpose, created, job_id, worker FROM runs"
         args: tuple = ()
         if aid is not None:
             sql, args = sql + " WHERE adapter_id=?", (aid,)
         rows = self._all(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
         return [{"run_id": r[0], "adapter_id": r[1], "inputs": json.loads(r[2]), "status": r[3], "purpose": r[4],
-                 "created": r[5]} for r in rows]
+                 "created": r[5], **({"job_id": r[6]} if r[6] is not None else {}),
+                 **({"worker": r[7]} if r[7] is not None else {})} for r in rows]
 
     _evidence = ("(r.adapter_id=? OR r.id IN (SELECT run_id FROM inherited_runs WHERE adapter_id=? "
                  "AND (mapper_id IS NULL OR mapper_id=?)))")
