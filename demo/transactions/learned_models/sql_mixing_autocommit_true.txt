@@ -1,0 +1,72 @@
+13 states, inputs: commit, insert_a, insert_b, rollback, sql_begin, sql_commit, sql_rollback; initial s0
+
+s0  (reached by: ε)
+  insert_a / ok {a} -> s1
+  insert_b / ok {b} -> s2
+  sql_begin / ok {} -> s3
+  stays: commit/ok {}, rollback/ok {}, sql_commit/err_txn {}, sql_rollback/err_txn {}
+
+s1  (reached by: insert_a)
+  insert_b / ok {a,b} -> s4
+  sql_begin / ok {a} -> s5
+  stays: commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}, sql_commit/err_txn {a}, sql_rollback/err_txn {a}
+
+s2  (reached by: insert_b)
+  insert_a / ok {a,b} -> s4
+  sql_begin / ok {b} -> s6
+  stays: commit/ok {b}, insert_b/err_constraint {b}, rollback/ok {b}, sql_commit/err_txn {b}, sql_rollback/err_txn {b}
+
+s3  (reached by: sql_begin)
+  insert_a / ok {} -> s7
+  insert_b / ok {} -> s8
+  sql_commit / ok {} -> s0
+  sql_rollback / ok {} -> s0
+  stays: commit/ok {}, rollback/ok {}, sql_begin/err_txn {}
+
+s4  (reached by: insert_a insert_b)
+  sql_begin / ok {a,b} -> s9
+  stays: commit/ok {a,b}, insert_a/err_constraint {a,b}, insert_b/err_constraint {a,b}, rollback/ok {a,b}, sql_commit/err_txn {a,b}, sql_rollback/err_txn {a,b}
+
+s5  (reached by: insert_a sql_begin)
+  insert_b / ok {a} -> s10
+  sql_commit / ok {a} -> s1
+  sql_rollback / ok {a} -> s1
+  stays: commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}, sql_begin/err_txn {a}
+
+s6  (reached by: insert_b sql_begin)
+  insert_a / ok {b} -> s11
+  sql_commit / ok {b} -> s2
+  sql_rollback / ok {b} -> s2
+  stays: commit/ok {b}, insert_b/err_constraint {b}, rollback/ok {b}, sql_begin/err_txn {b}
+
+s7  (reached by: sql_begin insert_a)
+  insert_b / ok {} -> s12
+  sql_commit / ok {a} -> s1
+  sql_rollback / ok {} -> s0
+  stays: commit/ok {}, insert_a/err_constraint {}, rollback/ok {}, sql_begin/err_txn {}
+
+s8  (reached by: sql_begin insert_b)
+  insert_a / ok {} -> s12
+  sql_commit / ok {b} -> s2
+  sql_rollback / ok {} -> s0
+  stays: commit/ok {}, insert_b/err_constraint {}, rollback/ok {}, sql_begin/err_txn {}
+
+s9  (reached by: insert_a insert_b sql_begin)
+  sql_commit / ok {a,b} -> s4
+  sql_rollback / ok {a,b} -> s4
+  stays: commit/ok {a,b}, insert_a/err_constraint {a,b}, insert_b/err_constraint {a,b}, rollback/ok {a,b}, sql_begin/err_txn {a,b}
+
+s10  (reached by: insert_a sql_begin insert_b)
+  sql_commit / ok {a,b} -> s4
+  sql_rollback / ok {a} -> s1
+  stays: commit/ok {a}, insert_a/err_constraint {a}, insert_b/err_constraint {a}, rollback/ok {a}, sql_begin/err_txn {a}
+
+s11  (reached by: insert_b sql_begin insert_a)
+  sql_commit / ok {a,b} -> s4
+  sql_rollback / ok {b} -> s2
+  stays: commit/ok {b}, insert_a/err_constraint {b}, insert_b/err_constraint {b}, rollback/ok {b}, sql_begin/err_txn {b}
+
+s12  (reached by: sql_begin insert_a insert_b)
+  sql_commit / ok {a,b} -> s4
+  sql_rollback / ok {} -> s0
+  stays: commit/ok {}, insert_a/err_constraint {}, insert_b/err_constraint {}, rollback/ok {}, sql_begin/err_txn {}

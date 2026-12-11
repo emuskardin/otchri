@@ -1,0 +1,59 @@
+13 states, inputs: begin, commit, insert_a, rollback, with_insert_b, with_insert_b_raise; initial s0
+
+s0  (reached by: ε)
+  begin / ok {} -> s1
+  insert_a / ok {a} -> s2
+  with_insert_b / ok {b} -> s3
+  with_insert_b_raise / ok {b} -> s3
+  stays: commit/ok {}, rollback/ok {}
+
+s1  (reached by: begin)
+  insert_a / ok {} -> s4
+  with_insert_b / ok {} -> s5
+  with_insert_b_raise / ok {} -> s5
+  stays: begin/err_txn {}, commit/ok {}, rollback/ok {}
+
+s2  (reached by: insert_a)
+  begin / ok {a} -> s6
+  with_insert_b / ok {a,b} -> s7
+  with_insert_b_raise / ok {a,b} -> s7
+  stays: commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}
+
+s3  (reached by: with_insert_b)
+  begin / ok {b} -> s8
+  insert_a / ok {a,b} -> s7
+  stays: commit/ok {b}, rollback/ok {b}, with_insert_b/err_constraint {b}, with_insert_b_raise/err_constraint {b}
+
+s4  (reached by: begin insert_a)
+  with_insert_b / ok {} -> s9
+  with_insert_b_raise / ok {} -> s9
+  stays: begin/err_txn {}, commit/ok {}, insert_a/err_constraint {}, rollback/ok {}
+
+s5  (reached by: begin with_insert_b)
+  insert_a / ok {} -> s9
+  stays: begin/err_txn {}, commit/ok {}, rollback/ok {}, with_insert_b/err_constraint {}, with_insert_b_raise/err_constraint {}
+
+s6  (reached by: insert_a begin)
+  with_insert_b / ok {a} -> s10
+  with_insert_b_raise / ok {a} -> s10
+  stays: begin/err_txn {a}, commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}
+
+s7  (reached by: insert_a with_insert_b)
+  begin / ok {a,b} -> s11
+  stays: commit/ok {a,b}, insert_a/err_constraint {a,b}, rollback/ok {a,b}, with_insert_b/err_constraint {a,b}, with_insert_b_raise/err_constraint {a,b}
+
+s8  (reached by: with_insert_b begin)
+  insert_a / ok {b} -> s12
+  stays: begin/err_txn {b}, commit/ok {b}, rollback/ok {b}, with_insert_b/err_constraint {b}, with_insert_b_raise/err_constraint {b}
+
+s9  (reached by: begin insert_a with_insert_b)
+  stays: begin/err_txn {}, commit/ok {}, insert_a/err_constraint {}, rollback/ok {}, with_insert_b/err_constraint {}, with_insert_b_raise/err_constraint {}
+
+s10  (reached by: insert_a begin with_insert_b)
+  stays: begin/err_txn {a}, commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}, with_insert_b/err_constraint {a}, with_insert_b_raise/err_constraint {a}
+
+s11  (reached by: insert_a with_insert_b begin)
+  stays: begin/err_txn {a,b}, commit/ok {a,b}, insert_a/err_constraint {a,b}, rollback/ok {a,b}, with_insert_b/err_constraint {a,b}, with_insert_b_raise/err_constraint {a,b}
+
+s12  (reached by: with_insert_b begin insert_a)
+  stays: begin/err_txn {b}, commit/ok {b}, insert_a/err_constraint {b}, rollback/ok {b}, with_insert_b/err_constraint {b}, with_insert_b_raise/err_constraint {b}

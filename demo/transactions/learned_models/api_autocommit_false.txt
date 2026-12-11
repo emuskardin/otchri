@@ -1,0 +1,52 @@
+9 states, inputs: bad_sql, begin, commit, insert_a, insert_b, insert_dup, reconnect, rollback; initial s0
+
+s0  (reached by: ε)
+  insert_a / ok {} -> s1
+  insert_b / ok {} -> s2
+  insert_dup / ok {} -> s1
+  stays: bad_sql/err_other {}, begin/err_txn {}, commit/ok {}, reconnect/ok {}, rollback/ok {}
+
+s1  (reached by: insert_a)
+  commit / ok {a} -> s3
+  insert_b / ok {} -> s4
+  reconnect / ok {} -> s0
+  rollback / ok {} -> s0
+  stays: bad_sql/err_other {}, begin/err_txn {}, insert_a/err_constraint {}, insert_dup/err_constraint {}
+
+s2  (reached by: insert_b)
+  commit / ok {b} -> s5
+  insert_a / ok {} -> s4
+  insert_dup / ok {} -> s4
+  reconnect / ok {} -> s0
+  rollback / ok {} -> s0
+  stays: bad_sql/err_other {}, begin/err_txn {}, insert_b/err_constraint {}
+
+s3  (reached by: insert_a commit)
+  insert_b / ok {a} -> s6
+  stays: bad_sql/err_other {a}, begin/err_txn {a}, commit/ok {a}, insert_a/err_constraint {a}, insert_dup/err_constraint {a}, reconnect/ok {a}, rollback/ok {a}
+
+s4  (reached by: insert_a insert_b)
+  commit / ok {a,b} -> s7
+  reconnect / ok {} -> s0
+  rollback / ok {} -> s0
+  stays: bad_sql/err_other {}, begin/err_txn {}, insert_a/err_constraint {}, insert_b/err_constraint {}, insert_dup/err_constraint {}
+
+s5  (reached by: insert_b commit)
+  insert_a / ok {b} -> s8
+  insert_dup / ok {b} -> s8
+  stays: bad_sql/err_other {b}, begin/err_txn {b}, commit/ok {b}, insert_b/err_constraint {b}, reconnect/ok {b}, rollback/ok {b}
+
+s6  (reached by: insert_a commit insert_b)
+  commit / ok {a,b} -> s7
+  reconnect / ok {a} -> s3
+  rollback / ok {a} -> s3
+  stays: bad_sql/err_other {a}, begin/err_txn {a}, insert_a/err_constraint {a}, insert_b/err_constraint {a}, insert_dup/err_constraint {a}
+
+s7  (reached by: insert_a insert_b commit)
+  stays: bad_sql/err_other {a,b}, begin/err_txn {a,b}, commit/ok {a,b}, insert_a/err_constraint {a,b}, insert_b/err_constraint {a,b}, insert_dup/err_constraint {a,b}, reconnect/ok {a,b}, rollback/ok {a,b}
+
+s8  (reached by: insert_b commit insert_a)
+  commit / ok {a,b} -> s7
+  reconnect / ok {b} -> s5
+  rollback / ok {b} -> s5
+  stays: bad_sql/err_other {b}, begin/err_txn {b}, insert_a/err_constraint {b}, insert_b/err_constraint {b}, insert_dup/err_constraint {b}

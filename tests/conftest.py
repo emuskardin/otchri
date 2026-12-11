@@ -8,8 +8,9 @@ import pytest
 import uvicorn
 
 ROOT = Path(__file__).resolve().parents[1]
-SHOP_ADAPTER = ROOT / "demo" / "shop" / "adapter.py"
-SHOP_MAPPER = ROOT / "demo" / "shop" / "mapper.py"
+SHOP_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "shop"
+SHOP_ADAPTER = SHOP_FIXTURES / "adapter.py"
+SHOP_MAPPER = SHOP_FIXTURES / "mapper.py"
 # B2, the shop's deep bug: a payment outlives its cancelled order and confirms the next one
 EXPLOIT = ["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout", "confirm"]
 SHOP_SCENARIOS = [{"inputs": EXPLOIT, "rationale": "does a payment outlive its cancelled order?"},

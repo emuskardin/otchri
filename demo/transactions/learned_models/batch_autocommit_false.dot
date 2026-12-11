@@ -1,0 +1,25 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="begin / err_txn {}\ncommit / ok {}\nrollback / ok {}"];
+  s0 -> s1 [label="insert_a / ok {}"];
+  s0 -> s2 [label="many_bac / ok {}"];
+  s1 -> s1 [label="begin / err_txn {}\ninsert_a / err_constraint {}"];
+  s1 -> s3 [label="commit / ok {a}"];
+  s1 -> s4 [label="many_bac / err_constraint {}"];
+  s1 -> s0 [label="rollback / ok {}"];
+  s2 -> s2 [label="begin / err_txn {}\ninsert_a / err_constraint {}\nmany_bac / err_constraint {}"];
+  s2 -> s5 [label="commit / ok {a,b,c}"];
+  s2 -> s0 [label="rollback / ok {}"];
+  s3 -> s3 [label="begin / err_txn {a}\ncommit / ok {a}\ninsert_a / err_constraint {a}\nrollback / ok {a}"];
+  s3 -> s6 [label="many_bac / err_constraint {a}"];
+  s4 -> s4 [label="begin / err_txn {}\ninsert_a / err_constraint {}\nmany_bac / err_constraint {}"];
+  s4 -> s7 [label="commit / ok {a,b}"];
+  s4 -> s0 [label="rollback / ok {}"];
+  s5 -> s5 [label="begin / err_txn {a,b,c}\ncommit / ok {a,b,c}\ninsert_a / err_constraint {a,b,c}\nmany_bac / err_constraint {a,b,c}\nrollback / ok {a,b,c}"];
+  s6 -> s6 [label="begin / err_txn {a}\ninsert_a / err_constraint {a}\nmany_bac / err_constraint {a}"];
+  s6 -> s7 [label="commit / ok {a,b}"];
+  s6 -> s3 [label="rollback / ok {a}"];
+  s7 -> s7 [label="begin / err_txn {a,b}\ncommit / ok {a,b}\ninsert_a / err_constraint {a,b}\nmany_bac / err_constraint {a,b}\nrollback / ok {a,b}"];
+}

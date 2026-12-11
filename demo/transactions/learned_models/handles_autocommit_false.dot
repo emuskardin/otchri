@@ -1,0 +1,30 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="begin / err_txn {}\ncommit / ok {}\nrollback / ok {}"];
+  s0 -> s1 [label="cur_insert_b / ok {}"];
+  s0 -> s2 [label="cur_insert_dup / ok {}\ninsert_a / ok {}"];
+  s1 -> s1 [label="begin / err_txn {}\ncur_insert_b / err_constraint {}"];
+  s1 -> s3 [label="commit / ok {b}"];
+  s1 -> s4 [label="cur_insert_dup / ok {}\ninsert_a / ok {}"];
+  s1 -> s0 [label="rollback / ok {}"];
+  s2 -> s2 [label="begin / err_txn {}\ncur_insert_dup / err_constraint {}\ninsert_a / err_constraint {}"];
+  s2 -> s5 [label="commit / ok {a}"];
+  s2 -> s4 [label="cur_insert_b / ok {}"];
+  s2 -> s0 [label="rollback / ok {}"];
+  s3 -> s3 [label="begin / err_txn {b}\ncommit / ok {b}\ncur_insert_b / err_constraint {b}\nrollback / ok {b}"];
+  s3 -> s6 [label="cur_insert_dup / ok {b}\ninsert_a / ok {b}"];
+  s4 -> s4 [label="begin / err_txn {}\ncur_insert_b / err_constraint {}\ncur_insert_dup / err_constraint {}\ninsert_a / err_constraint {}"];
+  s4 -> s7 [label="commit / ok {a,b}"];
+  s4 -> s0 [label="rollback / ok {}"];
+  s5 -> s5 [label="begin / err_txn {a}\ncommit / ok {a}\ncur_insert_dup / err_constraint {a}\ninsert_a / err_constraint {a}\nrollback / ok {a}"];
+  s5 -> s8 [label="cur_insert_b / ok {a}"];
+  s6 -> s6 [label="begin / err_txn {b}\ncur_insert_b / err_constraint {b}\ncur_insert_dup / err_constraint {b}\ninsert_a / err_constraint {b}"];
+  s6 -> s7 [label="commit / ok {a,b}"];
+  s6 -> s3 [label="rollback / ok {b}"];
+  s7 -> s7 [label="begin / err_txn {a,b}\ncommit / ok {a,b}\ncur_insert_b / err_constraint {a,b}\ncur_insert_dup / err_constraint {a,b}\ninsert_a / err_constraint {a,b}\nrollback / ok {a,b}"];
+  s8 -> s8 [label="begin / err_txn {a}\ncur_insert_b / err_constraint {a}\ncur_insert_dup / err_constraint {a}\ninsert_a / err_constraint {a}"];
+  s8 -> s7 [label="commit / ok {a,b}"];
+  s8 -> s5 [label="rollback / ok {a}"];
+}

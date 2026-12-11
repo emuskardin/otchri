@@ -6,27 +6,25 @@ state bugs are planted in it. The GIF at the top of the main README replays this
 ## Setup
 
 The agent gets [task.md](task.md), the shop's OpenAPI description, a test account and the otchri MCP server.
-It has no shell: every query goes through otchri. It writes the adapter and the mapper itself.
-[adapter.py](adapter.py) and [mapper.py](mapper.py) here are the hand-written versions the tests use, not the
-agent's.
+Every query goes through Otchri. The agent writes its adapter and mapper in the recording's `agent/` folder.
+The test suite keeps a separate hand-written adapter and mapper. [Shop test fixtures](../../tests/fixtures/shop)
 
 To reproduce (needs Claude Code; takes about 2 minutes):
 
 ```bash
 uv sync --all-extras
 demo/shop/record.sh
-uv run python demo/replay.py --project demo/shop/project --out demo.gif
+uv run python demo/replay.py --project demo/shop/project/run-XXXXXX --out demo.gif
 ```
 
-`record.sh` starts the shop on 127.0.0.1:8765 for the session. Its output (trace store, the agent's files,
-transcript) goes to `demo/shop/project/`.
+`record.sh` starts a local shop on a free loopback port and gives the agent its URL. The script prints the
+recording directory under `demo/shop/project/`. Replace the example run path with the printed path.
 
 ## What is in this folder
 
-The task, the script that runs it, this README and the learned models. The session itself is not committed: the
-agent's adapter and mapper, otchri's trace store and the transcript are what your own run of `record.sh` produces,
-in `project/` (ignored by git). Your agent writes its own code, so the adapters, query counts and even model
-sizes can differ; the findings below are what to compare against.
+The task, recorder, findings, and reference model live here. Each recording keeps its generated adapter, mapper,
+traces, and transcript together in an ignored `project/run-*/` directory. Agent-written abstractions can produce
+different model sizes. Compare the replayed findings to the ones below.
 
 ## Findings
 
@@ -64,5 +62,6 @@ The session took 34 turns, about 2 minutes and 3,500 queries.
 
 ## Learned models
 
-[learned_models/](learned_models) has `sessions` and `orders`, each as text (per state: how it is reached, its
-moves and its self-loops) and as Graphviz `.dot`.
+The 11-state reference model comes from an earlier recording that learned eight inputs together. The GIF shows
+the later recording with separate session and order models. [Reference model text](learned_models/shop.txt) ·
+[Graphviz model](learned_models/shop.dot)

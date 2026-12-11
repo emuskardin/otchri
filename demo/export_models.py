@@ -1,6 +1,6 @@
 """Write the learned models of a recorded session to a demo's learned_models/ folder.
 
-    uv run python demo/export_models.py --project demo/shop/project --out demo/shop/learned_models \
+    uv run python demo/export_models.py --project demo/shop/project/run-XXXXXX --out demo/shop/learned_models \
         --job shop=job_3f1abad6
 
 Each model is written twice: NAME.txt (per state: how it is reached, its moves and self-loops, with the agent's

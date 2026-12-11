@@ -25,13 +25,14 @@ uv sync --all-extras
 demo/git_learning/record.sh
 ```
 
-The run's output (trace store, the agent's adapters and report, transcript) goes to `demo/git_learning/project/`.
+The recorder prints a new directory under `demo/git_learning/project/` for the trace store, the agent's adapters
+and report, and the transcript.
 
 ## What is in this folder
 
 The task, the script that runs it, this README and the learned models. The session itself is not committed: the
 agent's adapter and mapper, otchri's trace store and the transcript are what your own run of `record.sh` produces,
-in `project/` (ignored by git). Your agent writes its own code, so the adapters, query counts and even model
+in `project/run-*/` (ignored by git). Your agent writes its own code, so the adapters, query counts and even model
 sizes can differ; the findings below are what to compare against.
 
 ## Findings

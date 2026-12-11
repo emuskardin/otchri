@@ -35,11 +35,12 @@ uv sync --all-extras
 demo/obsidian/record.sh
 ```
 
-The script installs the three servers at the versions above from npm into `demo/obsidian/project/servers`
-(without running install scripts), then records the session.
+The recorder installs the npm servers into `demo/obsidian/project/servers` without running install scripts.
+Each recording gets its own directory under `demo/obsidian/project/` and shares that server installation.
 
-If the session is cut off (by a usage limit, say), `record.sh --resume` continues it: the agent picks up from its
-files and otchri's stored queries, so finished work is answered from the store instead of the system.
+Use `demo/obsidian/record.sh --resume` to continue the latest recording, or pass its printed path after
+`--resume` to select an earlier one. The agent reuses its files and stored Otchri queries. Each continuation gets
+its own transcript.
 
 **The servers run without network access.** `record.sh` starts the otchri MCP server with `unshare -rn`, in its
 own network namespace that has nothing but a loopback interface (so `localhost` works, and nothing else). The agent's adapter and the servers it starts
@@ -53,8 +54,8 @@ running as your user, so if you want a hard boundary for the file system too, ru
 ## What is in this folder
 
 The task, the script that runs it, this README, and the learned models in `learned_models/`. The session
-itself is not committed: the servers, the agent's adapter and mapper, otchri's trace store and the transcript are
-what your own run of `record.sh` produces, in `project/` (ignored by git). Your agent writes its own code, so the
+itself is not committed: the agent's adapter and mapper, Otchri's trace store and the transcript go to an ignored
+`project/run-*/` directory. Your agent writes its own code, so the
 adapter, query counts and even model sizes can differ; the findings below are what to compare against.
 
 ## Findings

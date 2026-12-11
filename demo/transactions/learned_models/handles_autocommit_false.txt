@@ -1,0 +1,47 @@
+9 states, inputs: begin, commit, cur_insert_b, cur_insert_dup, insert_a, rollback; initial s0
+
+s0  (reached by: ε)
+  cur_insert_b / ok {} -> s1
+  cur_insert_dup / ok {} -> s2
+  insert_a / ok {} -> s2
+  stays: begin/err_txn {}, commit/ok {}, rollback/ok {}
+
+s1  (reached by: cur_insert_b)
+  commit / ok {b} -> s3
+  cur_insert_dup / ok {} -> s4
+  insert_a / ok {} -> s4
+  rollback / ok {} -> s0
+  stays: begin/err_txn {}, cur_insert_b/err_constraint {}
+
+s2  (reached by: cur_insert_dup)
+  commit / ok {a} -> s5
+  cur_insert_b / ok {} -> s4
+  rollback / ok {} -> s0
+  stays: begin/err_txn {}, cur_insert_dup/err_constraint {}, insert_a/err_constraint {}
+
+s3  (reached by: cur_insert_b commit)
+  cur_insert_dup / ok {b} -> s6
+  insert_a / ok {b} -> s6
+  stays: begin/err_txn {b}, commit/ok {b}, cur_insert_b/err_constraint {b}, rollback/ok {b}
+
+s4  (reached by: cur_insert_b cur_insert_dup)
+  commit / ok {a,b} -> s7
+  rollback / ok {} -> s0
+  stays: begin/err_txn {}, cur_insert_b/err_constraint {}, cur_insert_dup/err_constraint {}, insert_a/err_constraint {}
+
+s5  (reached by: cur_insert_dup commit)
+  cur_insert_b / ok {a} -> s8
+  stays: begin/err_txn {a}, commit/ok {a}, cur_insert_dup/err_constraint {a}, insert_a/err_constraint {a}, rollback/ok {a}
+
+s6  (reached by: cur_insert_b commit cur_insert_dup)
+  commit / ok {a,b} -> s7
+  rollback / ok {b} -> s3
+  stays: begin/err_txn {b}, cur_insert_b/err_constraint {b}, cur_insert_dup/err_constraint {b}, insert_a/err_constraint {b}
+
+s7  (reached by: cur_insert_b cur_insert_dup commit)
+  stays: begin/err_txn {a,b}, commit/ok {a,b}, cur_insert_b/err_constraint {a,b}, cur_insert_dup/err_constraint {a,b}, insert_a/err_constraint {a,b}, rollback/ok {a,b}
+
+s8  (reached by: cur_insert_dup commit cur_insert_b)
+  commit / ok {a,b} -> s7
+  rollback / ok {a} -> s5
+  stays: begin/err_txn {a}, cur_insert_b/err_constraint {a}, cur_insert_dup/err_constraint {a}, insert_a/err_constraint {a}

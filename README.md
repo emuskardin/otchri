@@ -84,19 +84,20 @@ Use absolute paths: clients may start the server from another directory.
 
 <div align="center">
 
-| **Demo** | **What the agent found** |
+| **Demo** | **Result** |
 |---|---|
 | [Web shop](demo/shop) (the GIF) | A session that survives logout; an order confirmed without payment; negative and zero quantities accepted |
 | [Git](demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
-| [SSH](demo/ssh): AsyncSSH against Paramiko | Both authenticate without the ssh-userauth service request; Paramiko disconnects after 10 failed logins, AsyncSSH never does; 11 transport differences |
 | [Transactions](demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
 | [Obsidian](demo/obsidian): three MCP servers for note vaults | A rename makes links silently open another note with the same name; mcp-server-obsidian never rewrites frontmatter links and writes into `.obsidian/`; MCPVault reports writing an absolute path while it writes inside the vault |
+| [Bootstrapping](demo/bootstrapping): Otchri learns Otchri | A seven-state model of the MCP setup and learning lifecycle, with all 42 transitions replayed on fresh projects |
 
 </div>
 
-Each demo commits its task, a `record.sh` that reruns it headlessly with Claude Code, the findings and the learned
-models, not the session: your agent writes its own adapter and learns from scratch (output in the demo's ignored
-`project/`). Render a session as a GIF with `uv run python demo/replay.py --project <project> --out demo.gif`.
+Each demo includes its task, results, reference models, and a `record.sh` entry point for Claude Code. The agent
+writes its adapter and mapper during the recording. Each recorder prints a new directory under the demo's
+ignored `project/` for generated code, traces, and the transcript. Render a session as a GIF with
+`uv run python demo/replay.py --project <project> --out demo.gif`.
 
 ## Testing
 

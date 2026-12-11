@@ -1,0 +1,33 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="begin / ok {}"];
+  s0 -> s0 [label="commit / ok {}\nrollback / err_txn {}"];
+  s0 -> s2 [label="insert_a / ok {a}"];
+  s0 -> s3 [label="with_insert_b / ok {b}\nwith_insert_b_raise / ok {b}"];
+  s1 -> s4 [label="begin / err_txn {}"];
+  s1 -> s0 [label="commit / ok {}\nrollback / ok {}"];
+  s1 -> s5 [label="insert_a / ok {}"];
+  s1 -> s6 [label="with_insert_b / ok {}\nwith_insert_b_raise / ok {}"];
+  s2 -> s7 [label="begin / ok {a}"];
+  s2 -> s2 [label="commit / ok {a}\ninsert_a / err_constraint {a}\nrollback / err_txn {a}"];
+  s2 -> s8 [label="with_insert_b / ok {a,b}\nwith_insert_b_raise / ok {a,b}"];
+  s3 -> s3 [label="begin / err_closed {b}\ncommit / err_closed {b}\ninsert_a / err_closed {b}\nrollback / err_closed {b}\nwith_insert_b / err_closed {b}\nwith_insert_b_raise / err_closed {b}"];
+  s4 -> s4 [label="begin / err_txn {}\ninsert_a / err_txn {}"];
+  s4 -> s0 [label="commit / ok {}\nrollback / ok {}"];
+  s4 -> s6 [label="with_insert_b / err_txn {}\nwith_insert_b_raise / err_txn {}"];
+  s5 -> s4 [label="begin / err_txn {}\ninsert_a / err_constraint {}"];
+  s5 -> s2 [label="commit / ok {a}"];
+  s5 -> s0 [label="rollback / ok {}"];
+  s5 -> s6 [label="with_insert_b / ok {}\nwith_insert_b_raise / ok {}"];
+  s6 -> s6 [label="begin / err_closed {}\ncommit / err_closed {}\ninsert_a / err_closed {}\nrollback / err_closed {}\nwith_insert_b / err_closed {}\nwith_insert_b_raise / err_closed {}"];
+  s7 -> s9 [label="begin / err_txn {a}\ninsert_a / err_constraint {a}"];
+  s7 -> s2 [label="commit / ok {a}\nrollback / ok {a}"];
+  s7 -> s10 [label="with_insert_b / ok {a}\nwith_insert_b_raise / ok {a}"];
+  s8 -> s8 [label="begin / err_closed {a,b}\ncommit / err_closed {a,b}\ninsert_a / err_closed {a,b}\nrollback / err_closed {a,b}\nwith_insert_b / err_closed {a,b}\nwith_insert_b_raise / err_closed {a,b}"];
+  s9 -> s9 [label="begin / err_txn {a}\ninsert_a / err_txn {a}"];
+  s9 -> s2 [label="commit / ok {a}\nrollback / ok {a}"];
+  s9 -> s10 [label="with_insert_b / err_txn {a}\nwith_insert_b_raise / err_txn {a}"];
+  s10 -> s10 [label="begin / err_closed {a}\ncommit / err_closed {a}\ninsert_a / err_closed {a}\nrollback / err_closed {a}\nwith_insert_b / err_closed {a}\nwith_insert_b_raise / err_closed {a}"];
+}

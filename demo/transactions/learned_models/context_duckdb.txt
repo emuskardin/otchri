@@ -1,0 +1,64 @@
+11 states, inputs: begin, commit, insert_a, rollback, with_insert_b, with_insert_b_raise; initial s0
+
+s0  (reached by: ε)
+  begin / ok {} -> s1
+  insert_a / ok {a} -> s2
+  with_insert_b / ok {b} -> s3
+  with_insert_b_raise / ok {b} -> s3
+  stays: commit/ok {}, rollback/err_txn {}
+
+s1  (reached by: begin)
+  begin / err_txn {} -> s4
+  commit / ok {} -> s0
+  insert_a / ok {} -> s5
+  rollback / ok {} -> s0
+  with_insert_b / ok {} -> s6
+  with_insert_b_raise / ok {} -> s6
+
+s2  (reached by: insert_a)
+  begin / ok {a} -> s7
+  with_insert_b / ok {a,b} -> s8
+  with_insert_b_raise / ok {a,b} -> s8
+  stays: commit/ok {a}, insert_a/err_constraint {a}, rollback/err_txn {a}
+
+s3  (reached by: with_insert_b)
+  stays: begin/err_closed {b}, commit/err_closed {b}, insert_a/err_closed {b}, rollback/err_closed {b}, with_insert_b/err_closed {b}, with_insert_b_raise/err_closed {b}
+
+s4  (reached by: begin begin)
+  commit / ok {} -> s0
+  rollback / ok {} -> s0
+  with_insert_b / err_txn {} -> s6
+  with_insert_b_raise / err_txn {} -> s6
+  stays: begin/err_txn {}, insert_a/err_txn {}
+
+s5  (reached by: begin insert_a)
+  begin / err_txn {} -> s4
+  commit / ok {a} -> s2
+  insert_a / err_constraint {} -> s4
+  rollback / ok {} -> s0
+  with_insert_b / ok {} -> s6
+  with_insert_b_raise / ok {} -> s6
+
+s6  (reached by: begin with_insert_b)
+  stays: begin/err_closed {}, commit/err_closed {}, insert_a/err_closed {}, rollback/err_closed {}, with_insert_b/err_closed {}, with_insert_b_raise/err_closed {}
+
+s7  (reached by: insert_a begin)
+  begin / err_txn {a} -> s9
+  commit / ok {a} -> s2
+  insert_a / err_constraint {a} -> s9
+  rollback / ok {a} -> s2
+  with_insert_b / ok {a} -> s10
+  with_insert_b_raise / ok {a} -> s10
+
+s8  (reached by: insert_a with_insert_b)
+  stays: begin/err_closed {a,b}, commit/err_closed {a,b}, insert_a/err_closed {a,b}, rollback/err_closed {a,b}, with_insert_b/err_closed {a,b}, with_insert_b_raise/err_closed {a,b}
+
+s9  (reached by: insert_a begin begin)
+  commit / ok {a} -> s2
+  rollback / ok {a} -> s2
+  with_insert_b / err_txn {a} -> s10
+  with_insert_b_raise / err_txn {a} -> s10
+  stays: begin/err_txn {a}, insert_a/err_txn {a}
+
+s10  (reached by: insert_a begin with_insert_b)
+  stays: begin/err_closed {a}, commit/err_closed {a}, insert_a/err_closed {a}, rollback/err_closed {a}, with_insert_b/err_closed {a}, with_insert_b_raise/err_closed {a}

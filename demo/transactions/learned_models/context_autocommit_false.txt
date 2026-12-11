@@ -1,0 +1,31 @@
+6 states, inputs: begin, commit, insert_a, rollback, with_insert_b, with_insert_b_raise; initial s0
+
+s0  (reached by: ε)
+  insert_a / ok {} -> s1
+  with_insert_b / ok {b} -> s2
+  stays: begin/err_txn {}, commit/ok {}, rollback/ok {}, with_insert_b_raise/ok {}
+
+s1  (reached by: insert_a)
+  commit / ok {a} -> s3
+  rollback / ok {} -> s0
+  with_insert_b / ok {a,b} -> s4
+  with_insert_b_raise / ok {} -> s0
+  stays: begin/err_txn {}, insert_a/err_constraint {}
+
+s2  (reached by: with_insert_b)
+  insert_a / ok {b} -> s5
+  stays: begin/err_txn {b}, commit/ok {b}, rollback/ok {b}, with_insert_b/err_constraint {b}, with_insert_b_raise/err_constraint {b}
+
+s3  (reached by: insert_a commit)
+  with_insert_b / ok {a,b} -> s4
+  stays: begin/err_txn {a}, commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}, with_insert_b_raise/ok {a}
+
+s4  (reached by: insert_a with_insert_b)
+  stays: begin/err_txn {a,b}, commit/ok {a,b}, insert_a/err_constraint {a,b}, rollback/ok {a,b}, with_insert_b/err_constraint {a,b}, with_insert_b_raise/err_constraint {a,b}
+
+s5  (reached by: with_insert_b insert_a)
+  commit / ok {a,b} -> s4
+  rollback / ok {b} -> s2
+  with_insert_b / err_constraint {b} -> s2
+  with_insert_b_raise / err_constraint {b} -> s2
+  stays: begin/err_txn {b}, insert_a/err_constraint {b}

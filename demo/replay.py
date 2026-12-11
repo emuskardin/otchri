@@ -1,6 +1,6 @@
 """Render a recorded Otchri session (a project's event log) as an animated GIF.
 
-    uv run python demo/replay.py --project demo/shop/project --out docs/demo.gif \
+    uv run python demo/replay.py --project demo/shop/project/run-XXXXXX --out docs/demo.gif \
         --finding "session survives logout=login[valid],logout,add_item" \
         --finding "order confirmed without payment=login[valid],add_item,checkout,pay,cancel,add_item,checkout,confirm"
 

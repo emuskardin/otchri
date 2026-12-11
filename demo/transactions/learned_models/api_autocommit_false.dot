@@ -1,0 +1,30 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="bad_sql / err_other {}\nbegin / err_txn {}\ncommit / ok {}\nreconnect / ok {}\nrollback / ok {}"];
+  s0 -> s1 [label="insert_a / ok {}\ninsert_dup / ok {}"];
+  s0 -> s2 [label="insert_b / ok {}"];
+  s1 -> s1 [label="bad_sql / err_other {}\nbegin / err_txn {}\ninsert_a / err_constraint {}\ninsert_dup / err_constraint {}"];
+  s1 -> s3 [label="commit / ok {a}"];
+  s1 -> s4 [label="insert_b / ok {}"];
+  s1 -> s0 [label="reconnect / ok {}\nrollback / ok {}"];
+  s2 -> s2 [label="bad_sql / err_other {}\nbegin / err_txn {}\ninsert_b / err_constraint {}"];
+  s2 -> s5 [label="commit / ok {b}"];
+  s2 -> s4 [label="insert_a / ok {}\ninsert_dup / ok {}"];
+  s2 -> s0 [label="reconnect / ok {}\nrollback / ok {}"];
+  s3 -> s3 [label="bad_sql / err_other {a}\nbegin / err_txn {a}\ncommit / ok {a}\ninsert_a / err_constraint {a}\ninsert_dup / err_constraint {a}\nreconnect / ok {a}\nrollback / ok {a}"];
+  s3 -> s6 [label="insert_b / ok {a}"];
+  s4 -> s4 [label="bad_sql / err_other {}\nbegin / err_txn {}\ninsert_a / err_constraint {}\ninsert_b / err_constraint {}\ninsert_dup / err_constraint {}"];
+  s4 -> s7 [label="commit / ok {a,b}"];
+  s4 -> s0 [label="reconnect / ok {}\nrollback / ok {}"];
+  s5 -> s5 [label="bad_sql / err_other {b}\nbegin / err_txn {b}\ncommit / ok {b}\ninsert_b / err_constraint {b}\nreconnect / ok {b}\nrollback / ok {b}"];
+  s5 -> s8 [label="insert_a / ok {b}\ninsert_dup / ok {b}"];
+  s6 -> s6 [label="bad_sql / err_other {a}\nbegin / err_txn {a}\ninsert_a / err_constraint {a}\ninsert_b / err_constraint {a}\ninsert_dup / err_constraint {a}"];
+  s6 -> s7 [label="commit / ok {a,b}"];
+  s6 -> s3 [label="reconnect / ok {a}\nrollback / ok {a}"];
+  s7 -> s7 [label="bad_sql / err_other {a,b}\nbegin / err_txn {a,b}\ncommit / ok {a,b}\ninsert_a / err_constraint {a,b}\ninsert_b / err_constraint {a,b}\ninsert_dup / err_constraint {a,b}\nreconnect / ok {a,b}\nrollback / ok {a,b}"];
+  s8 -> s8 [label="bad_sql / err_other {b}\nbegin / err_txn {b}\ninsert_a / err_constraint {b}\ninsert_b / err_constraint {b}\ninsert_dup / err_constraint {b}"];
+  s8 -> s7 [label="commit / ok {a,b}"];
+  s8 -> s5 [label="reconnect / ok {b}\nrollback / ok {b}"];
+}

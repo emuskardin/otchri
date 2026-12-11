@@ -1,0 +1,32 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="begin / ok {}"];
+  s0 -> s0 [label="commit / ok {}\nrollback / ok {}"];
+  s0 -> s2 [label="insert_a / ok {a}"];
+  s0 -> s3 [label="with_insert_b / ok {b}\nwith_insert_b_raise / ok {b}"];
+  s1 -> s1 [label="begin / err_txn {}\ncommit / ok {}\nrollback / ok {}"];
+  s1 -> s4 [label="insert_a / ok {}"];
+  s1 -> s5 [label="with_insert_b / ok {}\nwith_insert_b_raise / ok {}"];
+  s2 -> s6 [label="begin / ok {a}"];
+  s2 -> s2 [label="commit / ok {a}\ninsert_a / err_constraint {a}\nrollback / ok {a}"];
+  s2 -> s7 [label="with_insert_b / ok {a,b}\nwith_insert_b_raise / ok {a,b}"];
+  s3 -> s8 [label="begin / ok {b}"];
+  s3 -> s3 [label="commit / ok {b}\nrollback / ok {b}\nwith_insert_b / err_constraint {b}\nwith_insert_b_raise / err_constraint {b}"];
+  s3 -> s7 [label="insert_a / ok {a,b}"];
+  s4 -> s4 [label="begin / err_txn {}\ncommit / ok {}\ninsert_a / err_constraint {}\nrollback / ok {}"];
+  s4 -> s9 [label="with_insert_b / ok {}\nwith_insert_b_raise / ok {}"];
+  s5 -> s5 [label="begin / err_txn {}\ncommit / ok {}\nrollback / ok {}\nwith_insert_b / err_constraint {}\nwith_insert_b_raise / err_constraint {}"];
+  s5 -> s9 [label="insert_a / ok {}"];
+  s6 -> s6 [label="begin / err_txn {a}\ncommit / ok {a}\ninsert_a / err_constraint {a}\nrollback / ok {a}"];
+  s6 -> s10 [label="with_insert_b / ok {a}\nwith_insert_b_raise / ok {a}"];
+  s7 -> s11 [label="begin / ok {a,b}"];
+  s7 -> s7 [label="commit / ok {a,b}\ninsert_a / err_constraint {a,b}\nrollback / ok {a,b}\nwith_insert_b / err_constraint {a,b}\nwith_insert_b_raise / err_constraint {a,b}"];
+  s8 -> s8 [label="begin / err_txn {b}\ncommit / ok {b}\nrollback / ok {b}\nwith_insert_b / err_constraint {b}\nwith_insert_b_raise / err_constraint {b}"];
+  s8 -> s12 [label="insert_a / ok {b}"];
+  s9 -> s9 [label="begin / err_txn {}\ncommit / ok {}\ninsert_a / err_constraint {}\nrollback / ok {}\nwith_insert_b / err_constraint {}\nwith_insert_b_raise / err_constraint {}"];
+  s10 -> s10 [label="begin / err_txn {a}\ncommit / ok {a}\ninsert_a / err_constraint {a}\nrollback / ok {a}\nwith_insert_b / err_constraint {a}\nwith_insert_b_raise / err_constraint {a}"];
+  s11 -> s11 [label="begin / err_txn {a,b}\ncommit / ok {a,b}\ninsert_a / err_constraint {a,b}\nrollback / ok {a,b}\nwith_insert_b / err_constraint {a,b}\nwith_insert_b_raise / err_constraint {a,b}"];
+  s12 -> s12 [label="begin / err_txn {b}\ncommit / ok {b}\ninsert_a / err_constraint {b}\nrollback / ok {b}\nwith_insert_b / err_constraint {b}\nwith_insert_b_raise / err_constraint {b}"];
+}

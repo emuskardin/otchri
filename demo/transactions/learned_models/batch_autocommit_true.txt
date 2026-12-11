@@ -1,0 +1,37 @@
+9 states, inputs: begin, commit, insert_a, many_bac, rollback; initial s0
+
+s0  (reached by: ε)
+  begin / ok {} -> s1
+  insert_a / ok {a} -> s2
+  many_bac / ok {a,b,c} -> s3
+  stays: commit/ok {}, rollback/ok {}
+
+s1  (reached by: begin)
+  insert_a / ok {} -> s4
+  many_bac / ok {} -> s4
+  stays: begin/err_txn {}, commit/ok {}, rollback/ok {}
+
+s2  (reached by: insert_a)
+  begin / ok {a} -> s5
+  many_bac / err_constraint {a,b} -> s6
+  stays: commit/ok {a}, insert_a/err_constraint {a}, rollback/ok {a}
+
+s3  (reached by: many_bac)
+  begin / ok {a,b,c} -> s7
+  stays: commit/ok {a,b,c}, insert_a/err_constraint {a,b,c}, many_bac/err_constraint {a,b,c}, rollback/ok {a,b,c}
+
+s4  (reached by: begin insert_a)
+  stays: begin/err_txn {}, commit/ok {}, insert_a/err_constraint {}, many_bac/err_constraint {}, rollback/ok {}
+
+s5  (reached by: insert_a begin)
+  stays: begin/err_txn {a}, commit/ok {a}, insert_a/err_constraint {a}, many_bac/err_constraint {a}, rollback/ok {a}
+
+s6  (reached by: insert_a many_bac)
+  begin / ok {a,b} -> s8
+  stays: commit/ok {a,b}, insert_a/err_constraint {a,b}, many_bac/err_constraint {a,b}, rollback/ok {a,b}
+
+s7  (reached by: many_bac begin)
+  stays: begin/err_txn {a,b,c}, commit/ok {a,b,c}, insert_a/err_constraint {a,b,c}, many_bac/err_constraint {a,b,c}, rollback/ok {a,b,c}
+
+s8  (reached by: insert_a many_bac begin)
+  stays: begin/err_txn {a,b}, commit/ok {a,b}, insert_a/err_constraint {a,b}, many_bac/err_constraint {a,b}, rollback/ok {a,b}
