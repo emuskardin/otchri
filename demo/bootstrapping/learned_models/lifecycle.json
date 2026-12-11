@@ -1,0 +1,313 @@
+{
+  "initial": "s0",
+  "inputs": [
+    "explore",
+    "learn",
+    "load",
+    "mapper",
+    "model",
+    "observe"
+  ],
+  "states": [
+    {
+      "id": "s0",
+      "access": []
+    },
+    {
+      "id": "s1",
+      "access": [
+        "load"
+      ]
+    },
+    {
+      "id": "s2",
+      "access": [
+        "mapper"
+      ]
+    },
+    {
+      "id": "s3",
+      "access": [
+        "load",
+        "explore"
+      ]
+    },
+    {
+      "id": "s4",
+      "access": [
+        "load",
+        "mapper"
+      ]
+    },
+    {
+      "id": "s5",
+      "access": [
+        "load",
+        "explore",
+        "mapper"
+      ]
+    },
+    {
+      "id": "s6",
+      "access": [
+        "load",
+        "mapper",
+        "learn"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "src": "s0",
+      "input": "explore",
+      "output": "no_adapter",
+      "dst": "s0"
+    },
+    {
+      "src": "s0",
+      "input": "learn",
+      "output": "no_mapper",
+      "dst": "s0"
+    },
+    {
+      "src": "s0",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s1"
+    },
+    {
+      "src": "s0",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s2"
+    },
+    {
+      "src": "s0",
+      "input": "model",
+      "output": "no_model",
+      "dst": "s0"
+    },
+    {
+      "src": "s0",
+      "input": "observe",
+      "output": "no_adapter",
+      "dst": "s0"
+    },
+    {
+      "src": "s1",
+      "input": "explore",
+      "output": "explored_raw",
+      "dst": "s3"
+    },
+    {
+      "src": "s1",
+      "input": "learn",
+      "output": "no_mapper",
+      "dst": "s1"
+    },
+    {
+      "src": "s1",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s1"
+    },
+    {
+      "src": "s1",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s4"
+    },
+    {
+      "src": "s1",
+      "input": "model",
+      "output": "no_model",
+      "dst": "s1"
+    },
+    {
+      "src": "s1",
+      "input": "observe",
+      "output": "no_mapper",
+      "dst": "s1"
+    },
+    {
+      "src": "s2",
+      "input": "explore",
+      "output": "no_adapter",
+      "dst": "s2"
+    },
+    {
+      "src": "s2",
+      "input": "learn",
+      "output": "no_adapter",
+      "dst": "s2"
+    },
+    {
+      "src": "s2",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s4"
+    },
+    {
+      "src": "s2",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s2"
+    },
+    {
+      "src": "s2",
+      "input": "model",
+      "output": "no_model",
+      "dst": "s2"
+    },
+    {
+      "src": "s2",
+      "input": "observe",
+      "output": "no_adapter",
+      "dst": "s2"
+    },
+    {
+      "src": "s3",
+      "input": "explore",
+      "output": "explored_raw",
+      "dst": "s3"
+    },
+    {
+      "src": "s3",
+      "input": "learn",
+      "output": "no_mapper",
+      "dst": "s3"
+    },
+    {
+      "src": "s3",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s3"
+    },
+    {
+      "src": "s3",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s5"
+    },
+    {
+      "src": "s3",
+      "input": "model",
+      "output": "no_model",
+      "dst": "s3"
+    },
+    {
+      "src": "s3",
+      "input": "observe",
+      "output": "no_mapper",
+      "dst": "s3"
+    },
+    {
+      "src": "s4",
+      "input": "explore",
+      "output": "explored_mapped",
+      "dst": "s5"
+    },
+    {
+      "src": "s4",
+      "input": "learn",
+      "output": "learned",
+      "dst": "s6"
+    },
+    {
+      "src": "s4",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s4"
+    },
+    {
+      "src": "s4",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s4"
+    },
+    {
+      "src": "s4",
+      "input": "model",
+      "output": "no_model",
+      "dst": "s4"
+    },
+    {
+      "src": "s4",
+      "input": "observe",
+      "output": "no_evidence",
+      "dst": "s4"
+    },
+    {
+      "src": "s5",
+      "input": "explore",
+      "output": "explored_mapped",
+      "dst": "s5"
+    },
+    {
+      "src": "s5",
+      "input": "learn",
+      "output": "learned",
+      "dst": "s6"
+    },
+    {
+      "src": "s5",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s5"
+    },
+    {
+      "src": "s5",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s5"
+    },
+    {
+      "src": "s5",
+      "input": "model",
+      "output": "no_model",
+      "dst": "s5"
+    },
+    {
+      "src": "s5",
+      "input": "observe",
+      "output": "has_evidence",
+      "dst": "s5"
+    },
+    {
+      "src": "s6",
+      "input": "explore",
+      "output": "explored_mapped",
+      "dst": "s6"
+    },
+    {
+      "src": "s6",
+      "input": "learn",
+      "output": "learned",
+      "dst": "s6"
+    },
+    {
+      "src": "s6",
+      "input": "load",
+      "output": "adapter_loaded",
+      "dst": "s6"
+    },
+    {
+      "src": "s6",
+      "input": "mapper",
+      "output": "mapper_set",
+      "dst": "s6"
+    },
+    {
+      "src": "s6",
+      "input": "model",
+      "output": "model_ready",
+      "dst": "s6"
+    },
+    {
+      "src": "s6",
+      "input": "observe",
+      "output": "has_evidence",
+      "dst": "s6"
+    }
+  ]
+}

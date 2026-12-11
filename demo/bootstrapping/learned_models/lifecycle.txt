@@ -1,0 +1,31 @@
+7 states, inputs: explore, learn, load, mapper, model, observe; initial s0
+
+s0 [Fresh project]  (reached by: ε)
+  load / adapter_loaded -> s1
+  mapper / mapper_set -> s2
+  stays: explore/no_adapter, learn/no_mapper, model/no_model, observe/no_adapter
+
+s1 [Adapter only]  (reached by: load)
+  explore / explored_raw -> s3
+  mapper / mapper_set -> s4
+  stays: learn/no_mapper, load/adapter_loaded, model/no_model, observe/no_mapper
+
+s2 [Mapper only]  (reached by: mapper)
+  load / adapter_loaded -> s4
+  stays: explore/no_adapter, learn/no_adapter, mapper/mapper_set, model/no_model, observe/no_adapter
+
+s3 [Adapter with raw traces]  (reached by: load explore)
+  mapper / mapper_set -> s5
+  stays: explore/explored_raw, learn/no_mapper, load/adapter_loaded, model/no_model, observe/no_mapper
+
+s4 [Configured, no evidence]  (reached by: load mapper)
+  explore / explored_mapped -> s5
+  learn / learned -> s6
+  stays: load/adapter_loaded, mapper/mapper_set, model/no_model, observe/no_evidence
+
+s5 [Configured with evidence]  (reached by: load explore mapper)
+  learn / learned -> s6
+  stays: explore/explored_mapped, load/adapter_loaded, mapper/mapper_set, model/no_model, observe/has_evidence
+
+s6 [Learned model available]  (reached by: load mapper learn)
+  stays: explore/explored_mapped, learn/learned, load/adapter_loaded, mapper/mapper_set, model/model_ready, observe/has_evidence

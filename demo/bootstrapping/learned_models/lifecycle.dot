@@ -1,0 +1,21 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="explore / no_adapter\nlearn / no_mapper\nmodel / no_model\nobserve / no_adapter"];
+  s0 -> s1 [label="load / adapter_loaded"];
+  s0 -> s2 [label="mapper / mapper_set"];
+  s1 -> s3 [label="explore / explored_raw"];
+  s1 -> s1 [label="learn / no_mapper\nload / adapter_loaded\nmodel / no_model\nobserve / no_mapper"];
+  s1 -> s4 [label="mapper / mapper_set"];
+  s2 -> s2 [label="explore / no_adapter\nlearn / no_adapter\nmapper / mapper_set\nmodel / no_model\nobserve / no_adapter"];
+  s2 -> s4 [label="load / adapter_loaded"];
+  s3 -> s3 [label="explore / explored_raw\nlearn / no_mapper\nload / adapter_loaded\nmodel / no_model\nobserve / no_mapper"];
+  s3 -> s5 [label="mapper / mapper_set"];
+  s4 -> s5 [label="explore / explored_mapped"];
+  s4 -> s6 [label="learn / learned"];
+  s4 -> s4 [label="load / adapter_loaded\nmapper / mapper_set\nmodel / no_model\nobserve / no_evidence"];
+  s5 -> s5 [label="explore / explored_mapped\nload / adapter_loaded\nmapper / mapper_set\nmodel / no_model\nobserve / has_evidence"];
+  s5 -> s6 [label="learn / learned"];
+  s6 -> s6 [label="explore / explored_mapped\nlearn / learned\nload / adapter_loaded\nmapper / mapper_set\nmodel / model_ready\nobserve / has_evidence"];
+}
