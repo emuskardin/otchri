@@ -79,6 +79,26 @@ class _BatchedTestCases(TestCaseWrapperSUL):
             self.check(words)
 
 
+class _WalkBudget(dict[tuple, int]):
+    """Track AALpy's per-prefix charges in generation order so a skipped batch tail can be refunded."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.charged: list[tuple] = []
+
+    def __setitem__(self, prefix: tuple, count: int) -> None:
+        if count > self.get(prefix, 0):
+            self.charged.append(prefix)
+        super().__setitem__(prefix, count)
+
+    def finish_batch(self, skipped: int) -> None:
+        """Return the allowance for words omitted from the end of the batch."""
+        for _ in range(skipped):
+            prefix = self.charged.pop()
+            super().__setitem__(prefix, self[prefix] - 1)
+        self.charged.clear()
+
+
 class RandomW(Oracle):
     """Run AALpy's random-W generator and check its words with the project SUL."""
 
@@ -94,6 +114,7 @@ class RandomW(Oracle):
         """
         super().__init__(alphabet, sul)
         self.native = RandomWMethodEqOracle(alphabet, sul, walks_per_state, walk_len)
+        self._budget = self.native.freq_dict = _WalkBudget()
         self.rng = rng
         self.source = "random_w"
 
@@ -111,7 +132,8 @@ class RandomW(Oracle):
                 :return: None.
                 """
                 generation.close()
-                found = self.sul.first_cex(words, hypothesis)
+                found, skipped = self.sul.check_batch(words, hypothesis)
+                self._budget.finish_batch(skipped)
                 if found is not None:
                     raise _FoundCounterexample(found[1])
                 generation.enter_context(_aalpy_random(self.rng))
@@ -129,6 +151,7 @@ class RandomW(Oracle):
             finally:
                 hypothesis.current_state = previous_state
                 self.native.sul = self.sul
+                self._budget.charged.clear()
                 self.num_queries = self.native.num_queries
         return None
 

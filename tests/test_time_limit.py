@@ -28,6 +28,7 @@ def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path):
     assert report["equivalence_tests"]["passed"] > report["longest_earlier_search"]
     assert st["hypothesis_states"] == full["hypothesis_states"]
     assert job.latest_model["transitions"] == job.model["transitions"]
+    assert job._sul is None
 
 
 def test_time_running_out_while_refining_is_not_final(project, tmp_path, monkeypatch):
@@ -81,6 +82,42 @@ def test_random_w_stops_at_the_first_differing_output(project, tmp_path, cached)
     assert job.counts["steps"] == (0 if cached else 2)
 
 
+def test_random_w_keeps_skipped_walks_available_for_the_next_hypothesis(project, tmp_path, monkeypatch):
+    # Refute the first hypothesis from cache and verify the next one still checks both skipped access words.
+    _conn(project, tmp_path, terminal=False)
+    project.run_word(["bye", "hello"])
+    job = Job(project, {})
+    alphabet = ["hello", "bye"]
+    sul = ProjectSUL(project, project.view(alphabet), job.stop_event, 10, random.Random(0), job.counts)
+    sul.hosts = [None] * 3
+    dispatched = []
+
+    def execute(word, _host, expected, _steps, **_kw):
+        dispatched.append(word)
+        return expected
+
+    monkeypatch.setattr(sul, "execute", execute)
+    oracle = RandomW(alphabet, sul, walks_per_state=1, walk_len=1, rng=random.Random(0))
+
+    def hypothesis(closed_hello):
+        model = MealyMachine.from_state_setup({
+            "initial": {"hello": ("HELLO", "greeted"), "bye": ("BYE", "closed")},
+            "greeted": {"hello": ("HELLO", "greeted"), "bye": ("BYE", "closed")},
+            "closed": {"hello": (closed_hello, "closed"), "bye": ("NO_CONN", "closed")},
+        })
+        model.characterization_set = [("hello",)]
+        return model
+
+    with ThreadPoolExecutor(max_workers=3) as sul.pool:
+        assert oracle.find_cex(hypothesis("wrong")) == ("bye", "hello")
+        assert dispatched == []
+        assert oracle.native.freq_dict == {(): 1, ("hello",): 0, ("bye",): 0}
+        assert oracle.find_cex(hypothesis("NO_CONN")) is None
+
+    assert sorted(word[:1] for word in dispatched) == [("bye",), ("hello",)]
+    assert oracle.native.freq_dict == {(): 1, ("hello",): 1, ("bye",): 1}
+
+
 @pytest.mark.parametrize(("error", "last_error", "refinement"), [
     (BudgetExceeded("later query exceeded its budget"), None, None),
     (Stop("time_limit"), None, None),
@@ -92,7 +129,6 @@ def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement
     project, tmp_path, monkeypatch, error, last_error, refinement,
 ):
     _conn(project, tmp_path, terminal=False)
-    project.run_word(["hello"])
     sul = ProjectSUL(project, project.view(), threading.Event(), 10, random.Random(0), {"reused": 0})
     sul.hosts = [None] * 3
     hypothesis = MealyMachine.from_state_setup({
@@ -100,6 +136,8 @@ def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement
     })
 
     def execute(word, _host, expected, _steps, **_kw):
+        if word == ("hello",):
+            return ["HELLO"]
         if word == ("data",):
             raise error
         if word == ("bye",) and last_error is not None:
@@ -115,3 +153,29 @@ def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement
             assert exc_info.value.kind == refinement
         else:
             assert sul.first_cex(tests, hypothesis) == (("hello",), ("hello",))
+
+
+@pytest.mark.parametrize("earlier_output", [None, "ERR", "wrong"])
+def test_equivalence_batch_dispatches_only_tests_before_a_cached_mismatch(
+    project, tmp_path, monkeypatch, earlier_output,
+):
+    _conn(project, tmp_path, terminal=False)
+    project.run_word(["hello"])
+    sul = ProjectSUL(project, project.view(), threading.Event(), 10, random.Random(0), {"reused": 0})
+    hypothesis = MealyMachine.from_state_setup({
+        "s0": {"hello": ("wrong", "s0"), "data": ("ERR", "s0"), "bye": ("BYE", "s0")},
+    })
+    earlier = [] if earlier_output is None else [("data",), ("bye", "data")]
+    tests = [*earlier, ("hello",), ("bye",), ("data", "hello")]
+    sul.hosts = [None] * len(tests)
+    dispatched = []
+
+    def execute(word, host=None, expected=None, steps=None, **_kw):
+        dispatched.append(word)
+        return [earlier_output] if word == ("data",) else expected
+
+    monkeypatch.setattr(sul, "execute", execute)
+    with ThreadPoolExecutor(max_workers=len(tests)) as sul.pool:
+        mismatch = ("data",) if earlier_output == "wrong" else ("hello",)
+        assert sul.first_cex(tests, hypothesis) == (mismatch, mismatch)
+    assert sorted(dispatched) == sorted(earlier)

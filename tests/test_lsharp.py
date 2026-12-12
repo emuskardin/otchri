@@ -1,12 +1,28 @@
 """L# runs on otchri's SUL (its adaptive queries included) and learns what KV learns."""
 
 import json
+import random
 
 import pytest
+from aalpy.learning_algs.deterministic.ADS import Ads, AdsNode
+from conftest import CONN, load_counter, wait_job
 from conftest import load_conn as _conn
-from conftest import wait_job
 
-from otchri.learning.jobs import Jobs, ProjectSUL
+from otchri.learning.heuristics.bounds import BOUNDED, Bounds
+from otchri.learning.jobs import Job, Jobs, ProjectSUL, Stop
+
+
+def _ads(root: AdsNode) -> Ads:
+    ads = Ads.__new__(Ads)
+    ads.initial_node = root
+    ads.reset_to_root()
+    return ads
+
+
+def _sul(project, *, bounds=None, max_outputs=10):
+    job = Job(project, {})
+    return ProjectSUL(project, project.view(), job.stop_event, max_outputs, random.Random(0), job.counts,
+                      project.terminal_outputs(), bounds=bounds)
 
 
 @pytest.mark.parametrize("terminal", [False, True])
@@ -21,8 +37,76 @@ def test_lsharp_learns_the_same_model_as_kv(project, tmp_path, terminal, monkeyp
         job = Jobs(project).start(algorithm=algorithm, walks_per_state=20, seed=3)
         st = wait_job(job)
         assert st["status"] == "done", st
+        assert job._sul is None
         models[algorithm] = job.model
     assert adaptive, "L# made no adaptive query"  # its default separation rule (ADS) uses them
     assert len(models["kv"]["states"]) == len(models["lsharp"]["states"])
     assert sorted(json.dumps(t, sort_keys=True) for t in models["kv"]["transitions"]) == sorted(
         json.dumps(t, sort_keys=True) for t in models["lsharp"]["transitions"])
+
+
+def test_adaptive_cache_miss_restarts_from_the_root_then_reuses_the_recorded_path(project, tmp_path):
+    _conn(project, tmp_path, terminal=False)
+    project.run_word(["hello", "data"])
+    sul = _sul(project)
+    root = AdsNode("data", {"DATA": AdsNode("bye")})
+    expected = (["hello", "data", "bye"], ["HELLO", "DATA", "BYE"])
+
+    assert sul.adaptive_query(["hello"], _ads(root)) == expected
+    assert sul.adaptive_query(["hello"], _ads(root)) == expected
+    assert sul.counts["queries"] == sul.counts["reused"] == 1
+    assert project.store.traces(project.adapter_id)[-1].actions == tuple(expected[0])
+
+
+@pytest.mark.parametrize(("inherit", "changed"), [(False, True), (True, True), (True, False)])
+def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(project, tmp_path, inherit, changed):
+    _conn(project, tmp_path, terminal=False)
+    old = project.adapter_id
+    parent = project.run_word(["hello", "data"])["run_id"]
+    root = AdsNode("data")
+    assert _sul(project).adaptive_query(["hello"], _ads(root))[1] == ["HELLO", "DATA"]
+
+    source = CONN.format(reopens=False) + "\n# new version\n"
+    if changed:
+        source = source.replace('"DATA" if self.greeted', '"DATA2" if self.greeted')
+    revised = tmp_path / "revised.py"
+    revised.write_text(source)
+    result = project.load_adapter(revised, same_as=old if inherit else None)
+    if inherit:
+        assert result["same_as"]["ok"] is (not changed)
+    assert (parent in {r.trace.run_id for r in project.view().runs}) is (inherit and not changed)
+
+    sul = _sul(project)
+    assert sul.adaptive_query(["hello"], _ads(root))[1] == ["HELLO", "DATA2" if changed else "DATA"]
+    assert sul.counts["queries"] == int(not inherit)
+    assert sul.counts["reused"] == int(inherit)
+
+
+def test_adaptive_cache_tracks_bounded_outputs(project, tmp_path):
+    load_counter(project, tmp_path)
+    project.run_word(["inc", "dec"])
+    bounds = Bounds([{"up": ["inc"], "max": 1}])
+    root = AdsNode("inc", {BOUNDED: AdsNode("dec")})
+    sul = _sul(project, bounds=bounds)
+
+    assert sul.adaptive_query(["inc"], _ads(root)) == (["inc", "inc", "dec"], ["ok", BOUNDED, "ok"])
+    assert sul.counts["queries"] == 0 and sul.counts["reused"] == 1
+
+    limited = _sul(project, bounds=bounds, max_outputs=1)
+    with pytest.raises(Stop) as stop:
+        limited.adaptive_query(["inc"], _ads(root))
+    assert stop.value.kind == "output_variety" and stop.value.detail["bounded_output"] == BOUNDED
+    assert limited.counts["queries"] == 0
+
+
+def test_adaptive_cache_keeps_verification_past_a_terminal_output_live(project, tmp_path):
+    _conn(project, tmp_path, reopens=True)
+    project.run_word(["bye", "data"])
+    sul = _sul(project)
+    root = AdsNode("data", {"NO_CONN": AdsNode("hello")})
+
+    with pytest.raises(Stop) as stop:
+        sul.adaptive_query(["bye"], _ads(root))
+    assert stop.value.kind == "terminal_violation"
+    assert stop.value.detail["inputs"] == ["bye", "data", "hello"]
+    assert sul.counts["queries"] == 1

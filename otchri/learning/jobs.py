@@ -21,9 +21,10 @@ import threading
 import time
 import uuid
 from collections import Counter, deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -249,14 +250,20 @@ class ProjectSUL(SUL):
         return (self._cut - 1) % TERMINAL_CHECK_EVERY == 0
 
     def adaptive_query(self, word, ads) -> tuple[list, list[str]]:
-        """Run a prefix and let L# choose further inputs from previous answers.
+        """Answer a prefix and let L# choose further inputs from previous answers.
 
         :param word: Abstract prefix to execute before adapting.
         :param ads: AALpy's adaptive distinguishing sequence.
-        :return: The entire executed input word and its output symbols.
+        :return: The entire input word and its output symbols.
         """
         self._check_can_start()
-        word, outputs, mask = list(word), [], []
+        word = list(word)
+        cached = self._cached_adaptive_query(word, ads)
+        if cached is not None:
+            return cached
+        ads.reset_to_root()
+
+        mask = []
         tracker = self.bounds.tracker() if self.bounds else None
         dead = None  # terminal output seen: inputs not taken answer it
         with Run(self.project, self.purpose, job_id=self.job_id) as run:
@@ -271,26 +278,67 @@ class ProjectSUL(SUL):
                 blocked = tracker is not None and tracker.blocked(letter)
                 mask.append(blocked)
                 if blocked:
-                    outputs.append(not_taken(dead))
-                    return outputs[-1]
+                    return not_taken(dead)
                 symbol = self._map(run, run.step(*self.abstraction.parse(letter, self.rng)))
-                outputs.append(symbol)
                 if dead is None and symbol in self.terminal:
                     dead = symbol
                 return symbol
 
             run.reset(required_steps=bool(word))
-            for letter in word:
-                step(letter)
-            last = None  # as in AALpy: the sequence starts from the state after `word`
-            while (letter := ads.next_input(last)) is not None:
-                if letter == ():  # DFA/Moore only
-                    last = outputs[-1] if outputs else None
-                    continue
-                word.append(letter)
-                last = step(letter)
-            self._record(tuple(word), outputs, run.finish(), mask if tracker is not None else None)
-        return word, outputs
+            answer = self._follow_ads(word, ads, step)
+            assert answer is not None  # a live step returns an output or raises
+            inputs, outputs = answer
+            self._record(tuple(inputs), outputs, run.finish(), mask if tracker is not None else None)
+        return inputs, outputs
+
+    def _cached_adaptive_query(self, word: list[str], ads) -> tuple[list, list[str]] | None:
+        """Follow the ADS using the same job-scoped evidence as ordinary membership queries."""
+        tracker = self.bounds.tracker() if self.bounds else None
+        node, dead = self.tree.root, None
+
+        def step(letter: str) -> str | None:
+            nonlocal node, dead
+            self._check_can_start()
+            if tracker is not None and tracker.blocked(letter):
+                return not_taken(dead)
+            if dead is not None:
+                return None  # keep any verification past a terminal output live
+            child = node.children.get(letter)
+            if child is None:
+                return None
+            node = child
+            if node.output in self.terminal:
+                dead = node.output
+            return node.output
+
+        with self._lock:
+            answer = self._follow_ads(word, ads, step)
+            if answer is not None:
+                self.counts["reused"] += 1
+                if tracker is not None and BOUNDED in answer[1]:
+                    self._track_outputs((BOUNDED,))
+        return answer
+
+    @staticmethod
+    def _follow_ads(word: list[str], ads, step: Callable[[str], str | None]) -> tuple[list, list[str]] | None:
+        """Follow an ADS from the state after the prefix, stopping if a step has no answer."""
+        outputs = []
+        for letter in word:
+            symbol = step(letter)
+            if symbol is None:
+                return None
+            outputs.append(symbol)
+        inputs, last = list(word), None
+        while (letter := ads.next_input(last)) is not None:
+            if letter == ():  # DFA/Moore only
+                last = outputs[-1] if outputs else None
+                continue
+            last = step(letter)
+            if last is None:
+                return None
+            inputs.append(letter)
+            outputs.append(last)
+        return inputs, outputs
 
     def _check_can_start(self) -> None:
         """Raise Stop when the job has been cancelled or its time limit has elapsed.
@@ -406,25 +454,27 @@ class ProjectSUL(SUL):
         :param hypothesis: AALpy hypothesis to check.
         :return: The failing abstract word and its shortest disagreeing prefix, or None.
         """
-        batch: list[tuple | Scenario] = []
-        for word in tests:
-            batch.append(word if isinstance(word, Scenario) else tuple(word))
-            if len(batch) == len(self.hosts):
-                found = self._check_batch(batch, hypothesis)
-                if found:
-                    return found
-                batch = []
-        return self._check_batch(batch, hypothesis) if batch else None
+        words = (word if isinstance(word, Scenario) else tuple(word) for word in tests)
+        for batch in batched(words, len(self.hosts)):
+            found, _ = self.check_batch(batch, hypothesis)
+            if found:
+                return found
+        return None
 
-    def _check_batch(self, batch: list[tuple | Scenario], hypothesis) -> tuple[tuple, tuple] | None:
+    def check_batch(self, batch: Sequence[tuple | Scenario], hypothesis) -> tuple[tuple[tuple, tuple] | None, int]:
         """Compare a worker-sized batch against the hypothesis in test order.
 
         :param batch: Test words that may include explicit parameter classes.
         :param hypothesis: AALpy hypothesis to check.
-        :return: The first failing test and its disagreeing abstract prefix, or None.
+        :return: The first failing test and prefix, if any, and the number of tests cut from the batch.
         """
         self._check_can_start()
-        tests = [self._prepare_test(word, hypothesis) for word in batch]
+        tests = []
+        for word in batch:
+            test = self._prepare_test(word, hypothesis)
+            tests.append(test)
+            if test.cached is not None and test.cached != test.expected:
+                break  # only earlier tests can produce the first counterexample
         results: list[list[str] | Exception | None] = [test.cached for test in tests]
         pending = [(i, test) for i, test in enumerate(tests) if test.cached is None]
         if self.pool is not None and len(pending) > 1:
@@ -453,8 +503,8 @@ class ProjectSUL(SUL):
                                         audit_terminal=test.audit_terminal)
             for i, (actual, predicted) in enumerate(zip(observed, test.expected, strict=False)):
                 if actual != predicted:
-                    return test.word, test.word[:i + 1]
-        return None
+                    return (test.word, test.word[:i + 1]), len(batch) - len(tests)
+        return None, 0
 
     def _prepare_test(self, original: tuple | Scenario, hypothesis) -> _EquivalenceTest:
         """Resolve constraints and predict the outputs of the corresponding abstract word.
@@ -988,6 +1038,7 @@ class Job:
                 if self._sul is not None:
                     self._stop_workers(self._sul)
             finally:
+                self._sul = None
                 with self.project._target:
                     self.status = status
                     self.project.release_target(self.id)
