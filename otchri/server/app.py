@@ -39,8 +39,10 @@ A mapper is one Python file defining `abstract(raw) -> str`, where `raw` is exac
 The string is the abstract output symbol the learner sees.
 
 Rules:
-- Start coarse and refine only on evidence: Otchri reports a conflict, with the concrete traces, when two
-  behaviors you merged need to be told apart. A coarse first mapper gives a small, readable model.
+- Start coarse: a coarse first mapper gives a small, readable model. Merging outputs never causes a conflict by
+  itself (identical inputs give identical outputs on a deterministic target). A conflict means input classes that
+  behave differently, or something that varies by itself: a value the mapper keeps (drop it) or the target's own
+  nondeterminism, which can be a bug. Otchri replays the conflict and says which, with the concrete traces.
 - Deterministic and pure: same raw, same symbol. No I/O, no randomness, no state between calls.
 - Keep what reflects behavior: status codes, error codes, entity states, presence/absence of things.
 - Drop per-request noise: ids, tokens, timestamps, request ids, free-text messages whose wording varies.

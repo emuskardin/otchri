@@ -1,8 +1,9 @@
 """Evidence for abstraction refinement: what the agent is shown when the abstraction breaks.
 
 Three situations, each turned into a report built from stored concrete traces:
-  conflict        the same abstract input word gave two abstract outputs (abstraction too coarse, or a reset/adapter
-                  that leaks state between queries);
+  conflict        the same abstract input word gave two abstract outputs: input classes that behave differently, or,
+                  when the runs used the same concrete inputs, a modelling problem or the system's own
+                  nondeterminism (which ``determinism`` tells apart by replaying them);
   output_variety  too many distinct output symbols (abstraction too fine: an id, timestamp or counter leaked in);
   state_budget    the hypothesis outgrew the state budget: outputs too fine (symbols seen only once), a system that
                   counts without bound (a pump chain: repeating a segment keeps reaching new states), or a small budget.

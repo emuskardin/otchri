@@ -29,8 +29,16 @@ on systems you are authorized to test. When resuming, call `project_summary` for
 5. **Refine on evidence.** For `needs_refinement`, read the report and follow its `next` field. Restart
    after the smallest change that explains the evidence. Stored traces can be reused.
 
-   - `input` calls for `probe_params` and `split_input`. `output_or_reset` calls for inspecting the raw
-     difference and fixing the mapper or reset. For `outputs_too_fine`, remove the noisy field.
+   - `input` calls for `probe_params` and `split_input`. For `outputs_too_fine`, remove the noisy field.
+   - A conflict whose runs used the same concrete inputs is replayed from reset (`determinism_check`). Identical
+     inputs should give identical outputs, so it is either a modelling problem or the system's own
+     nondeterminism, and that can be a bug. `nondeterministic` with `lean: modelling`: values new in every run
+     (ids, timestamps) reached the symbols, or the adapter varies what it sends; fix the mapper or adapter.
+     `lean: system`: the target chose between recurring outcomes for the same inputs. Decide from the
+     specification whether that is allowed; if not, `record_finding` with the word and the outcomes' run ids,
+     then make learning deterministic again (control the cause in the adapter, or merge the outcomes in the
+     mapper and say so). `not_reproduced`: the replays agreed and the odd run is set aside; restart, and keep an
+     eye out for it recurring (a rare race, or state a reset left behind).
    - For `unbounded_state`, read the included `diagnosis` or run `diagnose_growth(job_id)` if the report only
      lists candidate segments. Leave out the counting inputs or bound the count. Use `bounds` when inputs
      determine the count, and track observed values in the adapter otherwise. See `adapter_contract` for

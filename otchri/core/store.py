@@ -58,6 +58,7 @@ MIGRATIONS = (
 
 COMPLETE, ERROR = "complete", "error"
 INTERFERED = "interfered"  # ran next to other workers and disagreed with sequential runs: not evidence
+NOT_REPRODUCED = "not_reproduced"  # disagreed with replays of its own concrete inputs, which all agreed: not evidence
 PARALLEL_PENDING = "parallel_pending"  # kept for inspection until the concurrent evidence is accepted
 
 

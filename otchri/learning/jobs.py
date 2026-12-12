@@ -37,7 +37,7 @@ from otchri.analysis.model import model_to_dict as model_to_dict
 from otchri.core.inputs import Combo, InputAbstraction, Scenario
 from otchri.core.obstree import Conflict
 from otchri.core.project import BudgetExceeded, Project, Run, View
-from otchri.learning import oracles, parallel
+from otchri.learning import determinism, oracles, parallel
 from otchri.learning.heuristics import growth
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds, not_taken, taken
 from otchri.learning.refine import conflict_report, terminal_report, unbounded_report, variety_report
@@ -1163,7 +1163,7 @@ class Job:
         """
         pending = self.project.store.pending_parallel_runs(self.id)
         if conflict.known_run not in pending and conflict.observed_run not in pending:
-            return conflict_report(self.project, conflict)
+            return self._classify_conflict(conflict)
         try:
             check_running = self._sul._check_can_start if self._sul is not None else None
             report = parallel.confirm(self.project, conflict, pending, check_running)
@@ -1179,7 +1179,21 @@ class Job:
         if report is not None:
             self._remember_independence({"ok": False, "workers": self.workers})
             return report
-        return conflict_report(self.project, conflict)
+        return self._classify_conflict(conflict)
+
+    def _classify_conflict(self, conflict: Conflict) -> dict[str, Any]:
+        """Report a conflict; when its runs used the same concrete inputs, replay them to tell modelling from the
+        system's own nondeterminism (see ``determinism``).
+
+        :param conflict: First conflicting prefix and its concrete run IDs.
+        :return: Conflict report, with the replay evidence when the cause is not the input abstraction.
+        """
+        report = conflict_report(self.project, conflict)
+        if report.get("cause") != "output_or_reset":
+            return report
+        check_running = self._sul._check_can_start if self._sul is not None else None
+        return determinism.check(self.project, conflict, report, check_running=check_running, job_id=self.id,
+                                 stops=(Stop,))
 
 
 class Batch:
