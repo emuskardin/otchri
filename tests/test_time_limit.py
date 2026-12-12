@@ -10,22 +10,39 @@ from conftest import load_conn as _conn
 from conftest import wait_job
 
 from otchri.core.project import BudgetExceeded
-from otchri.learning import jobs as jobs_module
 from otchri.learning.jobs import Job, Jobs, ProjectSUL, Stop
 from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO, RandomW
 
 
-def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path):
+def _expire_after_equivalence_tests(monkeypatch, passes, *, states=None):
+    check_batch = ProjectSUL.check_batch
+    completed = 0
+
+    def check(sul, batch, hypothesis):
+        nonlocal completed
+        if states is not None and len(hypothesis.states) != states:
+            return check_batch(sul, batch, hypothesis)
+        if completed >= passes:
+            sul.deadline = 0.0
+        found, skipped = check_batch(sul, batch, hypothesis)
+        completed = 0 if found else completed + len(batch) - skipped
+        return found, skipped
+
+    monkeypatch.setattr(ProjectSUL, "check_batch", check)
+
+
+def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path, monkeypatch):
     # Expire the final equivalence check and verify the likely-final model survives worker and tree cleanup.
     _conn(project, tmp_path, terminal=False)
     full = wait_job(Jobs(project).start(walks_per_state=20, seed=3))
     assert full["status"] == "done"
-    # the same job with a far bigger last check, cut short; traces of the first job are reused
-    job = Jobs(project).start(walks_per_state=100_000, seed=3, time_limit_s=3)
+    _expire_after_equivalence_tests(monkeypatch, 30, states=full["hypothesis_states"])
+    job = Jobs(project).start(walks_per_state=30, seed=3, time_limit_s=30)
     st = wait_job(job, timeout=60)
     assert st["status"] == "time_limit", st
     report = st["time_limit"]
     assert report["phase"] == "equivalence" and report["likely_final"], report
+    assert report["equivalence_tests"]["passed"] == 30
     assert report["equivalence_tests"]["passed"] > report["longest_earlier_search"]
     assert st["hypothesis_states"] == full["hypothesis_states"]
     assert job.latest_model["transitions"] == job.model["transitions"]
@@ -42,12 +59,13 @@ def test_time_running_out_while_refining_is_not_final(project, tmp_path, monkeyp
 
 
 def test_a_hypothesis_with_too_few_tests_is_not_called_final(project, tmp_path, monkeypatch):
-    # Raise the confidence threshold and verify a timed-out equivalence check reports insufficient coverage.
-    monkeypatch.setattr(jobs_module, "LIKELY_FINAL_MIN_TESTS", 10**9)
+    # Expire the check before it reaches the usual confidence threshold.
     _conn(project, tmp_path, terminal=False)
-    st = wait_job(Jobs(project).start(walks_per_state=100_000, seed=3, time_limit_s=1.5), timeout=60)
+    _expire_after_equivalence_tests(monkeypatch, 1)
+    st = wait_job(Jobs(project).start(walks_per_state=20, seed=3, time_limit_s=30), timeout=60)
     assert st["status"] == "time_limit"
     assert st["time_limit"]["phase"] == "equivalence" and not st["time_limit"]["likely_final"]
+    assert st["time_limit"]["equivalence_tests"]["passed"] == 1
     assert "use it with care" in st["time_limit"]["note"]
 
 

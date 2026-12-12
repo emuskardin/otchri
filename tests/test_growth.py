@@ -323,7 +323,7 @@ def test_learning_continues_after_checking_a_finite_counter(project, tmp_path):
     # Finish the capped model without repeating the increment check as its chain grows to the cap.
     cap = 9
     load_counter(project, tmp_path, limit=cap)
-    job = Jobs(project).start(max_states=30)
+    job = Jobs(project).start(max_states=30, walks_per_state=15)
     status = wait_job(job)
 
     assert status["status"] == "done", status

@@ -151,7 +151,11 @@ def test_counter_signature_is_a_back_to_back_repeat():
 def test_progress_reports_phase_and_warns_on_steady_growth(project, tmp_path):
     # Allow enough rounds for the growth warning while the state budget still ends the job.
     load_counter(project, tmp_path)
-    st = _wait(Jobs(project).start(max_states=14, walks_per_state=20, walk_len=12, stop_on_counter=False))
+    state_budget = 14
+    # Each successively deeper scenario exposes another count the hypothesis must distinguish.
+    project.add_scenarios([{"inputs": ["inc"] * depth + ["dec"] * (depth + 1)}
+                           for depth in range(1, state_budget + 2)])
+    st = _wait(Jobs(project).start(max_states=state_budget, oracle="scenarios", stop_on_counter=False))
     prog = st["progress"]
     assert st["refinement_report"]["kind"] == "state_budget"
     assert prog["phase"] == "needs_refinement" and prog["round"] >= 10

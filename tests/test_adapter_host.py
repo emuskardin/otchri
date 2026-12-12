@@ -68,12 +68,14 @@ def test_adapter_errors_are_reported_not_fatal(host):
     assert host.step("inc")["n"] == 1  # worker survived
 
 
-def test_timeout_kills_worker_and_requires_reset(host):
+def test_timeout_kills_worker_and_requires_reset(host, monkeypatch):
     # Time out a step and verify that only reset can restart the worker and make steps succeed again.
     host.start()
     host.reset()
-    with pytest.raises(AdapterTimeout):
-        host.step("hang")
+    with monkeypatch.context() as patch:
+        patch.setattr(host, "step_timeout", 0.1)
+        with pytest.raises(AdapterTimeout):
+            host.step("hang")
     with pytest.raises(AdapterError, match="must restart from reset"):
         host.step("inc")
     host.reset()  # restarts the worker

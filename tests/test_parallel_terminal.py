@@ -134,9 +134,10 @@ def test_independent_workers_learn_the_same_model(project, tmp_path):
     # Compare serial and parallel models, verify accepted worker traces, and check reuse of the isolation result.
     _vault(project, tmp_path)
     jobs = Jobs(project)
-    one = wait_job(jobs.start(walks_per_state=30))
-    three = wait_job(jobs.start(walks_per_state=30, workers=3, seed=2))
+    one = wait_job(jobs.start(walks_per_state=15))
+    three = wait_job(jobs.start(walks_per_state=15, workers=3, seed=2))
     assert one["status"] == three["status"] == "done"
+    assert one["hypothesis_states"] == three["hypothesis_states"] == 2
     assert three["parallel"]["workers"] == 3 and three["parallel"]["independence"]["ok"]
     assert _transitions(jobs.get(three["job_id"]).model["transitions"]) == _transitions(
         jobs.get(one["job_id"]).model["transitions"])
@@ -145,7 +146,9 @@ def test_independent_workers_learn_the_same_model(project, tmp_path):
     assert {run["worker"] for run in concurrent} == {0, 1, 2}
     assert {run["status"] for run in concurrent} == {"complete"}
     assert project.store.pending_parallel_runs(three["job_id"]) == []
-    again = wait_job(jobs.start(workers=2, seed=4))  # checked before for as many workers or more: not again
+    # Reuse the earlier isolation check without scheduling another random walk.
+    again = wait_job(jobs.start(walks_per_state=0, workers=2, seed=4))
+    assert again["status"] == "done"
     assert again["parallel"]["independence"]["checked"].startswith("earlier")
 
 
