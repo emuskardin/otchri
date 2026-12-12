@@ -23,6 +23,7 @@ from otchri.core.project import Project, View
 from otchri.learning.heuristics import growth
 
 VALUE_LIMIT = 120
+DIFF_LIMIT = 20
 
 
 def _short(v: Any) -> Any:
@@ -35,26 +36,40 @@ def _short(v: Any) -> Any:
     return v if len(text) <= VALUE_LIMIT else text[:VALUE_LIMIT] + "…"
 
 
-def json_diff(a: Any, b: Any, path: str = "") -> list[dict[str, Any]]:
+def json_diff(a: Any, b: Any, path: str = "", *, limit: int | None = None) -> list[dict[str, Any]]:
     """Compare two JSON values recursively and report changed paths.
 
     :param a: First JSON-compatible value.
     :param b: Second JSON-compatible value.
     :param path: Optional dotted path prefix for the comparison.
+    :param limit: Maximum number of changes to report, or None for all changes.
     :return: Changed paths with their before and after values.
     """
+    changes = []
+    if limit is None or limit > 0:
+        _compare_json(a, b, path, changes, limit)
+    return changes
+
+
+def _compare_json(a: Any, b: Any, path: str, changes: list[dict[str, Any]], limit: int | None) -> None:
+    """Append changed paths in order until the report has enough examples."""
     if isinstance(a, dict) and isinstance(b, dict):
-        out = []
-        for k in sorted(set(a) | set(b), key=str):
-            p = f"{path}.{k}" if path else str(k)
-            if k not in a or k not in b:
-                out.append({"path": p, "a": _short(a.get(k, "<absent>")), "b": _short(b.get(k, "<absent>"))})
+        for key in sorted(set(a) | set(b), key=str):
+            child = f"{path}.{key}" if path else str(key)
+            if key not in a or key not in b:
+                changes.append({"path": child, "a": _short(a.get(key, "<absent>")),
+                                "b": _short(b.get(key, "<absent>"))})
             else:
-                out += json_diff(a[k], b[k], p)
-        return out
-    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        return [d for i, (x, y) in enumerate(zip(a, b, strict=True)) for d in json_diff(x, y, f"{path}[{i}]")]
-    return [] if a == b else [{"path": path or "<root>", "a": _short(a), "b": _short(b)}]
+                _compare_json(a[key], b[key], child, changes, limit)
+            if limit is not None and len(changes) == limit:
+                break
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b, strict=True)):
+            _compare_json(x, y, f"{path}[{i}]", changes, limit)
+            if limit is not None and len(changes) == limit:
+                break
+    elif a != b:
+        changes.append({"path": path or "<root>", "a": _short(a), "b": _short(b)})
 
 
 def _clip(raw: Any, limit: int = 1500) -> Any:
@@ -107,14 +122,19 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
     :return: Refinement report describing the disagreement and its likely cause.
     """
     i = len(conflict.inputs) - 1
-    sides, runs = [], []
+    sides, runs, raws = [], [], []
     for run_id, sym in ((conflict.known_run, conflict.known), (conflict.observed_run, conflict.observed)):
         run = project.store.run(run_id) if run_id is not None else None
         runs.append(run)
         raw = run["steps"][i]["raw"] if run and len(run["steps"]) > i else None
+        raws.append(raw)
         sides.append({"run_id": run_id, "symbol": sym, "raw": _clip(raw)})
-    raw_a = sides[0]["raw"]
-    raw_b = sides[1]["raw"]
+    raw_a, raw_b = raws
+    # _clip returns the original object when it fits in the report.
+    clipped = raw_a is not sides[0]["raw"] or raw_b is not sides[1]["raw"]
+    raw_diff = None
+    if raw_a is not None and raw_b is not None:
+        raw_diff = json_diff(raw_a, raw_b, limit=DIFF_LIMIT if clipped else None)
     classes = []
     if all(runs):
         for j in range(i + 1):
@@ -127,7 +147,7 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
         "step": i,
         "a": sides[0],
         "b": sides[1],
-        "raw_diff": json_diff(raw_a, raw_b) if raw_a is not None and raw_b is not None else None,
+        "raw_diff": raw_diff,
     }
     if classes:
         report["cause"] = "input"
@@ -210,7 +230,7 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
                     raws[sym] = raw
             if len(raws) == 2:
                 examples.append({"input": a, "distinct_symbols": len(syms), "symbols": pair,
-                                 "raw_diff": json_diff(raws[pair[0]], raws[pair[1]])[:20]})
+                                 "raw_diff": json_diff(raws[pair[0]], raws[pair[1]], limit=DIFF_LIMIT)})
                 break
     counts = view.symbol_counts()
     detail = dict(detail)
@@ -298,13 +318,20 @@ def _runs(word: list[str], min_times: int = 3, max_len: int = 3) -> list[tuple[s
     :return: Repeated segments and their observed repetition counts.
     """
     out = []
+    length = len(word)
     for size in range(1, max_len + 1):
-        for i in range(len(word) - size * min_times + 1):
-            seg, k = word[i:i + size], 1
-            while word[i + k * size:i + (k + 1) * size] == seg:
-                k += 1
-            if k >= min_times:
-                out.append((" ".join(seg), k))
+        if length < size * min_times:
+            break
+        matches = []
+        matched = 0
+        required = size * (min_times - 1)
+        # Matching the word against its shifted copy gives one extra repeat per full segment.
+        for i in range(length - size, -1, -1):
+            following = i + size
+            matched = matched + 1 if following < length and word[i] == word[following] else 0
+            if matched >= required:
+                matches.append((" ".join(word[i:i + size]), 1 + matched // size))
+        out.extend(reversed(matches))
     return out
 
 

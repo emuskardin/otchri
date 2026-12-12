@@ -15,7 +15,6 @@ from aalpy.automata import MealyMachine
 from aalpy.base import Oracle
 from aalpy.oracles import RandomWMethodEqOracle
 from aalpy.SULs import AutomatonSUL
-from aalpy.utils.ModelChecking import TestCaseWrapperSUL
 
 from otchri.core.inputs import Scenario
 
@@ -45,8 +44,8 @@ class _FoundCounterexample(Exception):
     """Stop AALpy's generation when an executed test refutes the hypothesis."""
 
 
-class _BatchedTestCases(TestCaseWrapperSUL):
-    """Stream AALpy's model-generated test cases to the worker pool."""
+class _BatchedTestCases(AutomatonSUL):
+    """Stream AALpy's model-generated input words to the worker pool."""
 
     def __init__(self, hypothesis: MealyMachine, size: int, check: Callable[[list[tuple]], None]):
         """Record tests against an independent cursor over the hypothesis.
@@ -56,16 +55,28 @@ class _BatchedTestCases(TestCaseWrapperSUL):
         :param check: Callback that checks a batch and raises on a counterexample.
         :return: None.
         """
-        super().__init__(AutomatonSUL(MealyMachine(hypothesis.initial_state, hypothesis.states)))
+        super().__init__(MealyMachine(hypothesis.initial_state, hypothesis.states))
         self.size, self.check = size, check
+        self._word: list[str] = []
+        self._words: list[tuple] = []
+
+    def pre(self) -> None:
+        """Reset the recording cursor for the next word."""
+        self._word.clear()
+        super().pre()
+
+    def step(self, letter: str) -> str:
+        """Record the input while returning the model output to AALpy."""
+        self._word.append(letter)
+        return self.automaton.step(letter)
 
     def post(self) -> None:
         """Record the completed word and send the batch when it is full.
 
         :return: None.
         """
-        super().post()
-        if len(self.test_cases) == self.size:
+        self._words.append(tuple(self._word))
+        if len(self._words) == self.size:
             self.flush()
 
     def flush(self) -> None:
@@ -73,9 +84,8 @@ class _BatchedTestCases(TestCaseWrapperSUL):
 
         :return: None.
         """
-        if self.test_cases:
-            words = [word for word, _ in self.test_cases]
-            self.test_cases.clear()
+        if self._words:
+            words, self._words = self._words, []
             self.check(words)
 
 
