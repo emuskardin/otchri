@@ -45,6 +45,7 @@ def vault(project, tmp_path):
 
 
 def test_concrete_classes_are_stored(vault):
+    # Execute an explicit parameter class and verify both stored traces and validation preserve concrete choices.
     res = vault.run_word(["open(code=wrong)", "take"])
     assert [s["raw"]["ok"] for s in res["steps"]] == [False, False]
     assert res["steps"][0]["params"] == {"code": "wrong"}
@@ -55,6 +56,7 @@ def test_concrete_classes_are_stored(vault):
 
 
 def test_conflict_names_the_input_then_split_learns_exactly(vault):
+    # Diagnose a coarse-input conflict, split by observed behaviors, and verify learning reuses the refined traces.
     jobs = Jobs(vault)
     status = _wait(jobs.start(walks_per_state=20, walk_len=6))
     assert status["status"] == "needs_refinement"
@@ -79,6 +81,7 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault):
 
 
 def test_full_split_reports_merge_candidates(vault):
+    # Give each class its own input and verify the two equivalent variants are suggested for merging.
     vault.set_partition(vault.input_abstraction().split("open", None), reason="test")
     status = _wait(Jobs(vault).start(walks_per_state=20, walk_len=6))
     assert status["status"] == "done"
@@ -86,6 +89,7 @@ def test_full_split_reports_merge_candidates(vault):
 
 
 def test_tools_over_mcp(vault):
+    # Exercise MCP parameter probing, splitting, execution, and merging and verify the returned input symbols.
     from test_server import _call
 
     probe, split, runs, merged = _call(vault, [
@@ -102,6 +106,7 @@ def test_tools_over_mcp(vault):
 
 
 def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
+    # Check that scenarios follow a split and the partition survives a compatible adapter revision.
     vault.add_scenarios([{"inputs": ["open", "take"], "rationale": "open then take"},
                          {"inputs": ["open(code=wrong)", "take"]}])
     vault.set_partition(vault.input_abstraction().split("open", None), reason="test")
@@ -114,6 +119,7 @@ def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
 
 
 def test_scenario_preserves_an_entire_parameter_group_after_merging(vault):
+    # Merge input groups and verify the scenario still permits exactly the original group's concrete classes.
     groups = {"valid": {"code": ["right", "right_spaced"]}, "invalid": {"code": ["wrong"]}}
     vault.set_partition(vault.input_abstraction().split("open", groups), reason="split")
     vault.add_scenarios([{"inputs": ["open[valid]", "take"]}])
@@ -125,7 +131,7 @@ def test_scenario_preserves_an_entire_parameter_group_after_merging(vault):
 
 
 def test_unbounded_counter_is_diagnosed(project, tmp_path):
-    """The state-budget report names the repeated increment when automatic diagnosis is disabled."""
+    # The state-budget report names the repeated increment when automatic diagnosis is disabled.
     load_counter(project, tmp_path)
     st = _wait(Jobs(project).start(max_states=5, walks_per_state=20, walk_len=12, stop_on_counter=False))
     report = st["refinement_report"]
@@ -134,6 +140,7 @@ def test_unbounded_counter_is_diagnosed(project, tmp_path):
 
 
 def test_counter_signature_is_a_back_to_back_repeat():
+    # Find adjacent single- and multi-input repeats and verify that separated repetitions are ignored.
     from otchri.learning.refine import _runs
 
     assert ("inc", 4) in _runs(["inc", "inc", "inc", "inc"])
@@ -142,7 +149,7 @@ def test_counter_signature_is_a_back_to_back_repeat():
 
 
 def test_progress_reports_phase_and_warns_on_steady_growth(project, tmp_path):
-    """Allow enough rounds for the growth warning while the state budget still ends the job."""
+    # Allow enough rounds for the growth warning while the state budget still ends the job.
     load_counter(project, tmp_path)
     st = _wait(Jobs(project).start(max_states=14, walks_per_state=20, walk_len=12, stop_on_counter=False))
     prog = st["progress"]
@@ -153,7 +160,7 @@ def test_progress_reports_phase_and_warns_on_steady_growth(project, tmp_path):
 
 
 def test_progress_while_running(vault):
-    """Publishing a hypothesis moves progress from startup to its planned equivalence check."""
+    # Publishing a hypothesis moves progress from startup to its planned equivalence check.
     job = Job(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
                       "walks_per_state": 5, "walk_len": 4, "max_states": 5, "max_outputs": 5, "seed": 1,
                       "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id})
@@ -165,7 +172,7 @@ def test_progress_while_running(vault):
 
 
 def test_job_status_streams_progress_over_mcp(project, tmp_path, monkeypatch):
-    """Observe the growth warning before allowing learning to reach the state budget."""
+    # Observe the growth warning before allowing learning to reach the state budget.
     import anyio
     from mcp import Client
 
@@ -211,6 +218,7 @@ def test_job_status_streams_progress_over_mcp(project, tmp_path, monkeypatch):
 
 
 def test_large_alphabet_suggests_learning_per_feature(vault):
+    # Compare job status for small and large alphabets and verify only the larger one suggests feature scoping.
     from otchri.learning.jobs import FEATURE_SIZE
 
     params = {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "walks_per_state": 5, "walk_len": 4,

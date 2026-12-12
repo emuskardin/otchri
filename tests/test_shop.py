@@ -10,11 +10,13 @@ def _statuses(res):
 
 
 def test_no_adapter(project):
+    # Run a word on an empty project and verify that it raises NoAdapter.
     with pytest.raises(NoAdapter):
         project.run_word(["login"])
 
 
 def test_validate(shop_project):
+    # Validate shop actions from fresh state and verify that login succeeds while checkout requires authentication.
     report = shop_project.validate_adapter()
     assert report["all_ok"], report
     assert report["inputs"]["login"]["raw"]["status"] == 200
@@ -22,6 +24,7 @@ def test_validate(shop_project):
 
 
 def test_happy_path_and_noise(shop_project):
+    # Repeat a successful checkout and verify stable response statuses alongside different raw login tokens.
     word = ["login", "add_item", "checkout", "pay", "confirm"]
     a, b = shop_project.run_word(word), shop_project.run_word(word)
     assert _statuses(a) == _statuses(b) == [200, 201, 201, 200, 200]
@@ -31,16 +34,19 @@ def test_happy_path_and_noise(shop_project):
 
 
 def test_unknown_input(shop_project):
+    # Submit an input absent from the shop adapter and verify that the error names it.
     with pytest.raises(ValueError, match="unknown input .fly."):
         shop_project.run_word(["login", "fly"])
 
 
 def test_bug_b1_session_survives_logout(shop_project):
+    # Check the planted shop bug where the session still authorizes a request after logout.
     res = shop_project.run_word(["login", "logout", "orders"])
     assert _statuses(res) == [200, 200, 200]  # a correct server answers 401 to the last step
 
 
 def test_bug_b2_stale_payment_flag(shop_project):
+    # Check the planted shop bug where a stale payment flag allows an unpaid order to be confirmed.
     honest = shop_project.run_word(["login", "add_item", "checkout", "confirm"])
     assert _statuses(honest)[-1] == 402
     exploit = shop_project.run_word(["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout",
@@ -50,6 +56,7 @@ def test_bug_b2_stale_payment_flag(shop_project):
 
 
 def test_traces_persist_and_adapter_restarts(tmp_path, shop_url):
+    # Reopen the project and verify that the saved adapter can run again and append to the existing traces.
     from conftest import SHOP_ADAPTER
 
     p = Project(tmp_path / "p")
@@ -64,6 +71,7 @@ def test_traces_persist_and_adapter_restarts(tmp_path, shop_url):
 
 
 def test_budget(shop_project):
+    # Exhaust the query budget, verify the next run is blocked, then clear the limit and run again.
     shop_project.set_budget(max_queries=2)
     shop_project.run_word(["login"])
     shop_project.run_word(["login"])
@@ -75,6 +83,7 @@ def test_budget(shop_project):
 
 
 def test_adapter_failure_is_recorded(project, shop_url, tmp_path):
+    # Fail the middle action and verify the stored run keeps its successful prefix and the exact step error.
     bad = tmp_path / "bad_adapter.py"
     bad.write_text(
         "from otchri.adapter import Adapter, action\n"

@@ -23,6 +23,7 @@ def _then(ab, partition):
 
 
 def test_abstraction_symbols_and_concrete_words():
+    # Split an action into concrete classes and verify the resulting symbols, accepted spellings, and invalid groups.
     ab = InputAbstraction({"open": "open it", "take": ""}, {"open": {"code": ["right", "wrong"]}})
     assert set(ab.symbols()) == {"open", "take"}
     split = InputAbstraction(ab.docs, ab.params, ab.split("open", None))
@@ -38,6 +39,7 @@ def test_abstraction_symbols_and_concrete_words():
 
 
 def test_spelling_errors():
+    # Check the errors for unknown inputs, actions, and parameters, and for splitting a parameterless action.
     ab = _ab()
     with pytest.raises(ValueError, match="unknown input 'fly'"):
         ab.resolve("fly")
@@ -50,6 +52,7 @@ def test_spelling_errors():
 
 
 def test_concrete_spelling_round_trips():
+    # Format every parameter combination and resolve it back to the same action and classes.
     ab = _ab()
     assert ab.resolve("look()") == ("look", [{}])
     for combo in ab.all_combos("put"):
@@ -58,12 +61,14 @@ def test_concrete_spelling_round_trips():
 
 
 def test_symbols_describe_the_classes_of_a_group():
+    # Check that split input descriptions list exactly the parameter classes in each group.
     symbols = _then(_ab(), _ab().split("put", OK_BAD)).symbols()
     assert symbols == {"put[ok]": "put an item [qty: one, many]", "put[bad]": "put an item [qty: zero, negative]",
                        "look": ""}
 
 
 def test_parse_draws_only_within_the_group():
+    # Sample a named group and the bare action to verify their different sets of eligible classes.
     ab = _then(_ab(), _ab().split("put", OK_BAD))
     rng = random.Random(0)
     drawn = {ab.parse("put[bad]", rng)[1]["qty"] for _ in range(50)}
@@ -73,6 +78,7 @@ def test_parse_draws_only_within_the_group():
 
 
 def test_split_one_group_further_and_merge_part():
+    # Split the bad group, merge its classes back together, then restore the coarse action.
     ab = _ab()
     ab2 = _then(ab, ab.split("put", OK_BAD))
     finer = _then(ab, ab2.split("put[bad]", None))  # only the bad group is split
@@ -83,12 +89,14 @@ def test_split_one_group_further_and_merge_part():
 
 
 def test_splitting_a_partitioned_action_again_regroups_every_class():
+    # Split the bare action again and verify that each class gets its own symbol.
     ab2 = _then(_ab(), _ab().split("put", OK_BAD))
     again = _then(ab2, ab2.split("put", None))
     assert set(again.symbols()) == {"put[one]", "put[many]", "put[zero]", "put[negative]", "look"}
 
 
 def test_one_class_can_be_split_out_of_its_group():
+    # Split out zero and verify that negative still belongs to the original group.
     ab2 = _then(_ab(), _ab().split("put", OK_BAD))
     out = _then(ab2, ab2.split("put(qty=zero)", None))
     assert set(out.symbols()) == {"put[ok]", "put[bad]", "put[zero]", "look"}
@@ -97,11 +105,13 @@ def test_one_class_can_be_split_out_of_its_group():
 
 
 def test_part_of_a_coarse_input_cannot_be_split_alone():
+    # Try splitting one concrete class before partitioning its action and check the suggested correction.
     with pytest.raises(ValueError, match="split the coarse input 'put' itself"):
         _ab().split("put(qty=zero)", None)
 
 
 def test_merging_a_group_with_a_class_of_another_group():
+    # Merge the good group with zero and check that negative stays in the bad group.
     ab2 = _then(_ab(), _ab().split("put", OK_BAD))
     out = _then(ab2, ab2.merge(["put[ok]", "put(qty=zero)"]))
     assert set(out.symbols()) == {"put[ok-zero]", "put[bad]", "look"}
@@ -109,6 +119,7 @@ def test_merging_a_group_with_a_class_of_another_group():
 
 
 def test_merge_errors():
+    # Reject merges across actions and merges that reuse the name of an existing group.
     ab2 = _then(_ab(), _ab().split("put", None))
     with pytest.raises(ValueError, match="one action at a time"):
         ab2.merge(["put[one]", "look"])
@@ -117,11 +128,13 @@ def test_merge_errors():
 
 
 def test_empty_groups_are_rejected():
+    # Pass a group with no class combinations and check that the split names it in the error.
     with pytest.raises(ValueError, match="'none' of 'put' has no class combinations"):
         _ab().split("put", {"all": {}, "none": {"qty": []}})
 
 
 def test_group_specs():
+    # Accept explicit class combinations and reject invalid group names, parameters, values, and combinations.
     ab = _ab()
     as_list = ab.split("put", {"pos": [{"qty": "one"}, {"qty": "many"}], "rest": {"qty": ["zero", "negative"]}})
     assert set(_then(ab, as_list).symbols()) == {"put[pos]", "put[rest]", "look"}
@@ -136,7 +149,7 @@ def test_group_specs():
 
 
 def test_a_partition_this_adapter_cannot_use_is_dropped():
-    """A partition carries over to a new adapter version by action name; if the classes changed, it is dropped."""
+    # Apply an old partition to changed classes and verify the coarse action still represents an old stored step.
     partition = _ab().split("put", OK_BAD)
     fewer = InputAbstraction(DOCS, {"put": {"qty": ["one", "zero"]}}, partition)
     assert fewer.dropped == ["put"] and "put" in fewer.symbols()

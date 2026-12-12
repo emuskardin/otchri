@@ -75,7 +75,7 @@ def draining_counter(limit=None):
 
 
 def test_hidden_counter_is_found_confirmed_and_named():
-    """A longer drain suffix distinguishes depths whose increment outputs are identical."""
+    # A longer drain suffix distinguishes depths whose increment outputs are identical.
     model = snapshot(draining_counter(limit=6), (0, False), ["inc", "drain", "tick"])
     candidate = growth.pumps(model)[0]
     assert candidate["segment"] == ["inc"]
@@ -96,7 +96,7 @@ def test_hidden_counter_is_found_confirmed_and_named():
 
 
 def test_counter_without_a_visible_field_is_still_confirmed():
-    """Use separating outputs to classify growth even when raw observations hide the count."""
+    # Use separating outputs to classify growth even when raw observations hide the count.
     model = snapshot(draining_counter(limit=6), (0, False), ["inc", "drain", "tick"])
     run = word_runner(draining_counter(), (0, False), lambda state: {"ok": True})
 
@@ -107,7 +107,7 @@ def test_counter_without_a_visible_field_is_still_confirmed():
 
 
 def test_push_pop_is_reported_as_nesting():
-    """Repeated decrements undo a chain of increments at every sampled depth."""
+    # Repeated decrements undo a chain of increments at every sampled depth.
     model = snapshot(push_pop_counter(limit=6), 0, ["inc", "dec"])
     candidate = growth.pumps(model)[0]
     assert candidate["segment"] == ["inc"]
@@ -122,7 +122,7 @@ def test_push_pop_is_reported_as_nesting():
 
 
 def test_query_budget_can_leave_growth_diagnosis_inconclusive():
-    """Growth beyond the hypothesis alone cannot compensate for an unfinished probe."""
+    # Growth beyond the hypothesis alone cannot compensate for an unfinished probe.
     model = snapshot(push_pop_counter(limit=5), 0, ["inc", "dec"])
     run = word_runner(push_pop_counter(), 0, lambda count: {"n": count})
     requested_words = []
@@ -152,7 +152,7 @@ def stack(limit=None):
 
 
 def test_stack_is_reported_as_nesting():
-    """Recognize push/pop nesting when pop also exposes the top symbol."""
+    # Recognize push/pop nesting when pop also exposes the top symbol.
     model = snapshot(stack(limit=4), (), ["push_a", "push_b", "pop"])
     report = growth.diagnose(model, word_runner(stack(), (), lambda contents: {"depth": len(contents)}))
     assert report["cause"] == "nesting"
@@ -178,7 +178,7 @@ def sequence_counter(limit=None):
 
 
 def test_long_interleaved_segment_is_found():
-    """Detect growth after a whole sequence and avoid suggesting a bound per individual input."""
+    # Detect growth after a whole sequence and avoid suggesting a bound per individual input.
     model = snapshot(sequence_counter(limit=5), (0, 0), list("abcdef"))
     candidate = growth.pumps(model)[0]
     assert candidate["segment"] == list("abcde")
@@ -192,7 +192,7 @@ def test_long_interleaved_segment_is_found():
 
 
 def test_large_finite_system_has_no_counter_candidate():
-    """Three modulo-seven counters make 343 states but each input follows a cycle."""
+    # Three modulo-seven counters make 343 states but each input follows a cycle.
     axes = "xyz"
 
     def step(state, letter):
@@ -212,7 +212,7 @@ def test_large_finite_system_has_no_counter_candidate():
 
 @pytest.mark.parametrize("show_count", [True, False], ids=["visible-count", "hidden-count"])
 def test_modular_counter_is_reported_periodic(show_count):
-    """Find a wraparound cycle from raw depth or from recurring separating outputs."""
+    # Find a wraparound cycle from raw depth or from recurring separating outputs.
     period = 9
 
     def step(count, letter):
@@ -229,7 +229,7 @@ def test_modular_counter_is_reported_periodic(show_count):
 
 
 def test_difference_of_two_fields_is_reported():
-    """Identify a steadily widening gap when both numeric fields fluctuate individually."""
+    # Identify a steadily widening gap when both numeric fields fluctuate individually.
     observations = [
         {"node": 5, "peer": 5},
         {"node": 3, "peer": 2},
@@ -243,7 +243,7 @@ def test_difference_of_two_fields_is_reported():
 
 
 def test_budget_report_names_the_pump_for_manual_diagnosis(project, tmp_path):
-    """Opt out of automatic probing to exercise state-budget evidence and manual confirmation."""
+    # Opt out of automatic probing to exercise state-budget evidence and manual confirmation.
     load_counter(project, tmp_path)
     job = Jobs(project).start(max_states=8, walks_per_state=20, walk_len=12, stop_on_counter=False)
     status = wait_job(job)
@@ -261,7 +261,7 @@ def test_budget_report_names_the_pump_for_manual_diagnosis(project, tmp_path):
 
 
 def test_learning_stops_early_on_a_growing_counter(project, tmp_path):
-    """Stop well before the state cap, account for cached and live probes, and persist the report."""
+    # Stop well before the state cap, account for cached and live probes, and persist the report.
     load_counter(project, tmp_path)
     state_budget = 30
     job = Jobs(project).start(max_states=state_budget)
@@ -299,7 +299,7 @@ def test_learning_stops_early_on_a_growing_counter(project, tmp_path):
 
 
 def test_learning_continues_after_checking_a_finite_counter(project, tmp_path):
-    """Finish the capped model without repeating the increment check as its chain grows to the cap."""
+    # Finish the capped model without repeating the increment check as its chain grows to the cap.
     cap = 9
     load_counter(project, tmp_path, limit=cap)
     job = Jobs(project).start(max_states=30)
@@ -316,7 +316,7 @@ def test_learning_continues_after_checking_a_finite_counter(project, tmp_path):
 
 
 def test_timeout_in_growth_check_does_not_count_as_equivalence_testing(project, tmp_path, monkeypatch):
-    """Expire the deadline after 30 completed probes, before equivalence testing on that hypothesis."""
+    # Expire the deadline after 30 completed probes, before equivalence testing on that hypothesis.
     load_counter(project, tmp_path)
     observe = ProjectSUL.observe
     answers = 0
@@ -341,7 +341,7 @@ def test_timeout_in_growth_check_does_not_count_as_equivalence_testing(project, 
 
 
 def test_a_visible_toggle_does_not_hide_a_counter():
-    """Refute a raw parity cycle using an output suffix that distinguishes its repetitions."""
+    # Refute a raw parity cycle using an output suffix that distinguishes its repetitions.
     model = snapshot(push_pop_counter(limit=6), 0, ["inc", "dec"])
     run = word_runner(push_pop_counter(), 0, lambda count: {"parity": count % 2})
 

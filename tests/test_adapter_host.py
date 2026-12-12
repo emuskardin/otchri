@@ -42,6 +42,7 @@ def host(tmp_path):
 
 
 def test_lifecycle_and_state(host):
+    # Start the worker, verify action metadata and configured responses, and confirm reset clears the counter.
     info = host.start()
     assert info["adapter"] == "Counter"
     assert set(info["inputs"]) == {"inc", "boom", "hang", "not_json"}
@@ -54,6 +55,7 @@ def test_lifecycle_and_state(host):
 
 
 def test_adapter_errors_are_reported_not_fatal(host):
+    # Trigger execution, serialization, and unknown-input errors, then verify the same worker still responds.
     host.start()
     host.reset()
     with pytest.raises(AdapterError, match="adapter bug") as exc:
@@ -67,6 +69,7 @@ def test_adapter_errors_are_reported_not_fatal(host):
 
 
 def test_timeout_kills_worker_and_requires_reset(host):
+    # Time out a step and verify that only reset can restart the worker and make steps succeed again.
     host.start()
     host.reset()
     with pytest.raises(AdapterTimeout):
@@ -78,6 +81,7 @@ def test_timeout_kills_worker_and_requires_reset(host):
 
 
 def test_bad_adapter_file(tmp_path):
+    # Start an adapter with no actions and check that the worker reports the missing declarations.
     path = tmp_path / "bad.py"
     path.write_text("from otchri.adapter import Adapter\nclass A(Adapter):\n    pass\n")
     h = AdapterHost(path, {}, tmp_path / "log.txt")
@@ -87,6 +91,7 @@ def test_bad_adapter_file(tmp_path):
 
 
 def test_action_declarations_are_checked():
+    # Reject an empty parameter class map and class names with invalid identifier syntax.
     from otchri.adapter import action
 
     with pytest.raises(ValueError, match="non-empty dict"):
@@ -96,6 +101,7 @@ def test_action_declarations_are_checked():
 
 
 def test_collect_actions_names_and_duplicates():
+    # Check how action names and documentation are collected and reject duplicate public names.
     from otchri.adapter import Adapter, action, collect_actions
 
     class Two(Adapter):
@@ -124,6 +130,7 @@ def test_collect_actions_names_and_duplicates():
 
 
 def test_concrete_values_call_fresh_value_factories():
+    # Resolve literal and generated values and check that missing or unknown classes raise errors.
     from itertools import count
 
     from otchri.adapter import concrete_values
@@ -157,6 +164,7 @@ DIES = textwrap.dedent("""
 
 
 def test_a_worker_that_exits_mid_step(tmp_path):
+    # Kill the worker during a step and verify that it rejects further steps until reset restarts it.
     path = tmp_path / "dies.py"
     path.write_text(DIES)
     h = AdapterHost(path, {}, tmp_path / "log.txt", step_timeout=5.0)
@@ -183,6 +191,7 @@ def test_a_worker_that_exits_mid_step(tmp_path):
      "    @action()\n    def a(self):\n        return 'ready'\n", "setup fails"),
 ])
 def test_bad_adapter_files(tmp_path, source, match):
+    # Reject adapter import, class-count, and setup errors and verify there is no usable worker afterward.
     path = tmp_path / "bad.py"
     path.write_text(source)
     h = AdapterHost(path, {}, tmp_path / "log.txt")
@@ -195,6 +204,7 @@ def test_bad_adapter_files(tmp_path, source, match):
 
 
 def test_adapter_module_is_registered_during_import(tmp_path):
+    # Load an adapter containing a dataclass with postponed annotations and verify its action runs.
     path = tmp_path / "demo.py"
     path.write_text(textwrap.dedent("""
         from __future__ import annotations
@@ -228,6 +238,7 @@ def test_adapter_module_is_registered_during_import(tmp_path):
     ("def abstract(raw):\n    return 'x'\nTERMINAL = 'END'\n", "TERMINAL must be a set"),
 ])
 def test_bad_mapper_files(tmp_path, source, match):
+    # Reject mapper files that lack the abstract function or declare terminal outputs as a string.
     path = tmp_path / "m.py"
     path.write_text(source)
     h = MapperHost(path, tmp_path / "log.txt")
@@ -237,6 +248,7 @@ def test_bad_mapper_files(tmp_path, source, match):
 
 
 def test_mapper_host_checks_symbols_and_restarts_by_itself(tmp_path):
+    # Verify terminal metadata and output types, then kill the mapper and check that the next call restarts it.
     path = tmp_path / "m.py"
     path.write_text("import os\ndef abstract(raw):\n    if raw == 'die':\n        os._exit(1)\n"
                     "    return raw if isinstance(raw, str) else len(raw)\nTERMINAL = ['END']\n")
@@ -253,6 +265,7 @@ def test_mapper_host_checks_symbols_and_restarts_by_itself(tmp_path):
 
 
 def test_mapper_preserves_terminal_symbols_from_an_iterator(tmp_path):
+    # Load terminal symbols from an iterator and verify that the mapper exposes all of them.
     path = tmp_path / "m.py"
     path.write_text("TERMINAL = iter(['END', 'CLOSED'])\ndef abstract(raw): return raw\n")
     h = MapperHost(path, tmp_path / "log.txt")
@@ -264,6 +277,7 @@ def test_mapper_preserves_terminal_symbols_from_an_iterator(tmp_path):
 
 
 def test_worker_protocol_errors():
+    # Send malformed and out-of-order requests and verify errors, ping, shutdown, and silence for blank lines.
     import json
     import subprocess
     import sys

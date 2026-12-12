@@ -16,6 +16,7 @@ from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO, RandomW
 
 
 def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path):
+    # Expire the final equivalence check and verify the likely-final model survives worker and tree cleanup.
     _conn(project, tmp_path, terminal=False)
     full = wait_job(Jobs(project).start(walks_per_state=20, seed=3))
     assert full["status"] == "done"
@@ -32,6 +33,7 @@ def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path):
 
 
 def test_time_running_out_while_refining_is_not_final(project, tmp_path, monkeypatch):
+    # Give learning a negligible time limit and verify the interrupted job has no final model.
     _conn(project, tmp_path, terminal=False)
     job = Jobs(project).start(walks_per_state=20, time_limit_s=0.001)
     st = wait_job(job)
@@ -40,6 +42,7 @@ def test_time_running_out_while_refining_is_not_final(project, tmp_path, monkeyp
 
 
 def test_a_hypothesis_with_too_few_tests_is_not_called_final(project, tmp_path, monkeypatch):
+    # Raise the confidence threshold and verify a timed-out equivalence check reports insufficient coverage.
     monkeypatch.setattr(jobs_module, "LIKELY_FINAL_MIN_TESTS", 10**9)
     _conn(project, tmp_path, terminal=False)
     st = wait_job(Jobs(project).start(walks_per_state=100_000, seed=3, time_limit_s=1.5), timeout=60)
@@ -49,6 +52,7 @@ def test_a_hypothesis_with_too_few_tests_is_not_called_final(project, tmp_path, 
 
 
 def test_time_limit_must_be_positive(project, tmp_path):
+    # Pass a zero time limit and verify job startup rejects it.
     _conn(project, tmp_path, terminal=False)
     with pytest.raises(ValueError, match="time_limit_s"):
         Jobs(project).start(time_limit_s=0)
@@ -60,12 +64,14 @@ def test_time_limit_must_be_positive(project, tmp_path):
     ("combined", 15 + 2 * (1 + DEFAULT_WALKS_PER_SCENARIO)),
 ])
 def test_planned_tests_reflect_the_selected_oracle(project, oracle, planned):
+    # Check the planned test totals for scenario-only, Random-W, and combined jobs.
     job = Job(project, {"oracle": oracle, "walks_per_state": 5, "scenarios": [["a"], ["b"]]})
     assert job._planned_tests(states=3) == planned
 
 
 @pytest.mark.parametrize("cached", [False, True])
 def test_random_w_stops_at_the_first_differing_output(project, tmp_path, cached):
+    # Verify Random-W returns the same shortest mismatch from live and cached observations.
     _conn(project, tmp_path, terminal=False)
     word = ("bye", "bye", "bye")
     if cached:
@@ -128,6 +134,7 @@ def test_random_w_keeps_skipped_walks_available_for_the_next_hypothesis(project,
 def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement(
     project, tmp_path, monkeypatch, error, last_error, refinement,
 ):
+    # Inject later worker errors and verify ordered counterexamples and priority for refinement conflicts.
     _conn(project, tmp_path, terminal=False)
     sul = ProjectSUL(project, project.view(), threading.Event(), 10, random.Random(0), {"reused": 0})
     sul.hosts = [None] * 3
@@ -159,6 +166,7 @@ def test_equivalence_batch_preserves_earlier_counterexamples_and_live_refinement
 def test_equivalence_batch_dispatches_only_tests_before_a_cached_mismatch(
     project, tmp_path, monkeypatch, earlier_output,
 ):
+    # Seed a cached mismatch and verify dispatch stops there while any earlier live mismatch still wins.
     _conn(project, tmp_path, terminal=False)
     project.run_word(["hello"])
     sul = ProjectSUL(project, project.view(), threading.Event(), 10, random.Random(0), {"reused": 0})

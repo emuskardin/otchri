@@ -22,7 +22,7 @@ def abstract(raw):
 
 
 def test_mask_and_merge():
-    """A decrement makes room for one increment, and merging restores skipped outputs in place."""
+    # A decrement makes room for one increment, and merging restores skipped outputs in place.
     bounds = Bounds(PUSH_POP)
     word = ["inc", "inc", "inc", "inc", "dec", "inc", "inc"]
 
@@ -36,13 +36,13 @@ def test_mask_and_merge():
 
 
 def test_merge_keeps_an_absorbing_output_at_a_blocked_step():
-    """A skipped input after a terminal response repeats the terminal output."""
+    # A skipped input after a terminal response repeats the terminal output.
     mask = [False, False, True, False]
     assert Bounds.merge(mask, ["ok", "closed", "closed"], terminal={"closed"}) == ["ok", "closed", "closed", "closed"]
 
 
 def test_bound_without_down_inputs_keeps_counting():
-    """Only listed down inputs can make room under a bound."""
+    # Only listed down inputs can make room under a bound.
     assert Bounds(SINGLE_INCREMENT).mask(["dec", "inc", "dec", "inc"]) == [False, False, False, True]
 
 
@@ -56,7 +56,7 @@ def test_bound_without_down_inputs_keeps_counting():
     pytest.param({"up": ["inc", "inc"], "max": 2}, "duplicate inputs", id="duplicate-input"),
 ])
 def test_bad_bounds_are_rejected(spec, message):
-    """Report the specific configuration error before constructing a tracker."""
+    # Report the specific configuration error before constructing a tracker.
     with pytest.raises(ValueError, match=message):
         Bounds([spec], ["inc", "dec"])
 
@@ -73,7 +73,7 @@ def counter(project, tmp_path):
     pytest.param("lsharp", 1, id="lsharp"),
 ])
 def test_bounded_learning_reuses_safe_prefix_and_limits_all_live_runs(counter, algorithm, workers, monkeypatch):
-    """Check the learned bound and every concrete job run, including worker isolation probes."""
+    # Check the learned bound and every concrete job run, including worker isolation probes.
     seed = counter.run_word(["inc"] * 4)
     assert seed["steps"][-1]["raw"]["n"] == 4
 
@@ -114,7 +114,7 @@ def test_bounded_learning_reuses_safe_prefix_and_limits_all_live_runs(counter, a
 
 
 def test_bounds_are_validated_before_the_job_starts(counter):
-    """An input outside the alphabet fails synchronously without registering a job."""
+    # An input outside the alphabet fails synchronously without registering a job.
     jobs = Jobs(counter)
     with pytest.raises(ValueError, match="outside the alphabet"):
         jobs.start(bounds=[{"up": ["push"], "max": 2}])
@@ -122,7 +122,7 @@ def test_bounds_are_validated_before_the_job_starts(counter):
 
 
 def test_evidence_beyond_the_bound_does_not_count_toward_the_output_budget(project, tmp_path):
-    """An older run exposes ten counts, while the bounded model needs only 0–2 and the skip output."""
+    # An older run exposes ten counts, while the bounded model needs only 0–2 and the skip output.
     count_mapper = "def abstract(raw):\n    return str(raw['n'])\n"
     load_counter(project, tmp_path, expose_count=True, mapper=count_mapper)
     old_run = project.run_word(["inc"] * 10)
@@ -145,7 +145,7 @@ def counter_traces(project, tmp_path):
 
 
 def test_reusable_prefix_keeps_traces_up_to_the_bound(project, counter_traces):
-    """Full replay finds the changed increment; prefix replay retains exactly the valid evidence."""
+    # Full replay finds the changed increment; prefix replay retains exactly the valid evidence.
     deep_run_id, shallow_run_id = counter_traces
     previous_id = project.adapter_id
     original = {trace.run_id: trace for trace in project.store.traces(previous_id, mapper=project.mapper_id)}
@@ -173,7 +173,7 @@ def test_reusable_prefix_keeps_traces_up_to_the_bound(project, counter_traces):
 
 
 def test_cached_blocked_input_counts_as_an_extra_output(counter):
-    """A synthetic bounded output exceeds the output budget even when its real prefix is cached."""
+    # A synthetic bounded output exceeds the output budget even when its real prefix is cached.
     counter.run_word(["inc"])
 
     status = wait_job(Jobs(counter).start(alphabet=["inc"], bounds=SINGLE_INCREMENT, max_outputs=1))
@@ -187,7 +187,7 @@ def test_cached_blocked_input_counts_as_an_extra_output(counter):
 
 
 def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(project, tmp_path):
-    """A skipped input after an absorbing output does not consume another output slot."""
+    # A skipped input after an absorbing output does not consume another output slot.
     load_counter(project, tmp_path, mapper=MAPPER + "\nTERMINAL = {'ok'}\n")
     project.run_word(["inc"])
 
@@ -200,7 +200,7 @@ def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(pro
 
 
 def test_a_cut_is_passed_down_to_later_versions(project, counter_traces):
-    """A later revision inherits the same truncated run even without a prefix hook of its own."""
+    # A later revision inherits the same truncated run even without a prefix hook of its own.
     deep_run_id, _ = counter_traces
     bounded = project.load_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=project.adapter_id)
     assert bounded["same_as"]["cut_by_reusable_prefix"] == 1

@@ -16,6 +16,7 @@ def _learn(project):
 
 
 def test_a_refactor_inherits_the_traces_and_learning_reuses_them(project, tmp_path):
+    # Refactor the adapter without changing outputs and verify inherited traces reduce live learning queries.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     first = _learn(project)
@@ -33,6 +34,7 @@ def test_a_refactor_inherits_the_traces_and_learning_reuses_them(project, tmp_pa
 
 
 def test_a_behaviour_change_inherits_nothing(project, tmp_path):
+    # Change a mapped output and verify inheritance reports the differing step and keeps only the replay.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     project.run_word(["hello", "data"])
@@ -45,6 +47,7 @@ def test_a_behaviour_change_inherits_nothing(project, tmp_path):
 
 
 def test_inputs_may_be_added_but_not_removed(project, tmp_path):
+    # Add and remove adapter actions in separate revisions and verify that only the addition allows inheritance.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     project.run_word(["hello", "bye"])
@@ -58,6 +61,7 @@ def test_inputs_may_be_added_but_not_removed(project, tmp_path):
 
 
 def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):
+    # Verify inheritance uses raw equality before a mapper exists and both runs become visible once one is set.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))
     old = project.load_adapter(tmp_path / "conn.py")["adapter_id"]
     project.run_word(["hello", "data"])
@@ -69,6 +73,7 @@ def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):
 
 
 def test_inherited_evidence_is_frozen_and_scoped_to_its_mapper(project, tmp_path):
+    # Inherit under a coarse mapper and verify later parent runs and incompatible mapper views remain separate.
     _conn(project, tmp_path, terminal=False)
     coarse = tmp_path / "coarse.py"
     coarse.write_text("def abstract(raw): return 'OK'\n")
@@ -91,6 +96,7 @@ def test_inherited_evidence_is_frozen_and_scoped_to_its_mapper(project, tmp_path
 
 
 def test_failed_recheck_revokes_prior_inherited_evidence(project, tmp_path):
+    # Change the target behind the same revision and verify that a failed replay removes inherited evidence.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     old_run = project.run_word(["hello", "data"])["run_id"]

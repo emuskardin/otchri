@@ -27,6 +27,7 @@ def _sul(project, *, bounds=None, max_outputs=10):
 
 @pytest.mark.parametrize("terminal", [False, True])
 def test_lsharp_learns_the_same_model_as_kv(project, tmp_path, terminal, monkeypatch):
+    # Verify L# exercises adaptive queries and learns the same transitions as KV with either terminal setting.
     adaptive = []
     original = ProjectSUL.adaptive_query
     monkeypatch.setattr(ProjectSUL, "adaptive_query",
@@ -46,6 +47,7 @@ def test_lsharp_learns_the_same_model_as_kv(project, tmp_path, terminal, monkeyp
 
 
 def test_adaptive_cache_miss_restarts_from_the_root_then_reuses_the_recorded_path(project, tmp_path):
+    # Force a partial cache miss, verify replay from the root, and check the next adaptive query reuses it.
     _conn(project, tmp_path, terminal=False)
     project.run_word(["hello", "data"])
     sul = _sul(project)
@@ -60,6 +62,7 @@ def test_adaptive_cache_miss_restarts_from_the_root_then_reuses_the_recorded_pat
 
 @pytest.mark.parametrize(("inherit", "changed"), [(False, True), (True, True), (True, False)])
 def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(project, tmp_path, inherit, changed):
+    # Check adaptive answers after loading a revision with accepted, rejected, or absent inheritance.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     parent = project.run_word(["hello", "data"])["run_id"]
@@ -83,6 +86,7 @@ def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(proje
 
 
 def test_adaptive_cache_tracks_bounded_outputs(project, tmp_path):
+    # Follow a cached adaptive branch through a blocked input and verify its synthetic output counts toward the limit.
     load_counter(project, tmp_path)
     project.run_word(["inc", "dec"])
     bounds = Bounds([{"up": ["inc"], "max": 1}])
@@ -100,6 +104,7 @@ def test_adaptive_cache_tracks_bounded_outputs(project, tmp_path):
 
 
 def test_adaptive_cache_keeps_verification_past_a_terminal_output_live(project, tmp_path):
+    # Follow a cached prefix to a terminal output and verify a live continuation reports the contradiction.
     _conn(project, tmp_path, reopens=True)
     project.run_word(["bye", "data"])
     sul = _sul(project)

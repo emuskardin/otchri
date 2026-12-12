@@ -29,6 +29,7 @@ FLAKY = textwrap.dedent("""
 
 
 def test_budget_on_steps_and_wall_time(project, tmp_path):
+    # Reject unknown limits and verify that step and wall-time budgets prevent runs once exhausted.
     load_conn(project, tmp_path)
     with pytest.raises(ValueError, match="unknown budget keys"):
         project.set_budget(max_states=3)
@@ -45,6 +46,7 @@ def test_budget_on_steps_and_wall_time(project, tmp_path):
 
 
 def test_scenarios_are_deduplicated_and_validated(project, tmp_path):
+    # Reject an empty scenario and verify that repeats keep the original rationale without duplicating the word.
     load_conn(project, tmp_path)
     assert project.scenarios() == []
     with pytest.raises(ValueError, match="at least one input"):
@@ -55,6 +57,7 @@ def test_scenarios_are_deduplicated_and_validated(project, tmp_path):
 
 
 def test_the_view_picks_up_new_runs_and_drops_discarded_ones(project, tmp_path):
+    # Refresh a cached view after a new run and verify that discarding evidence keeps its stored record.
     load_conn(project, tmp_path, terminal=False)
     a = project.run_word(["hello", "data"])["run_id"]
     assert [r.outputs for r in project.view().runs] == [("HELLO", "DATA")]
@@ -68,6 +71,7 @@ def test_the_view_picks_up_new_runs_and_drops_discarded_ones(project, tmp_path):
 
 
 def test_the_view_needs_a_mapper(project, tmp_path):
+    # Open an adapter without a mapper and verify that installing one makes an empty evidence view available.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))
     project.load_adapter(tmp_path / "conn.py")
     with pytest.raises(NoMapper):
@@ -76,11 +80,13 @@ def test_the_view_needs_a_mapper(project, tmp_path):
 
 
 def test_a_mapper_without_an_adapter_reports_no_traces(project, tmp_path):
+    # Install a mapper before loading an adapter and verify that it reports zero traces.
     summary = project.set_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))
     assert summary == {"mapper_id": project.mapper_id, "traces": 0}
 
 
 def test_a_failed_reset_is_recorded(project, tmp_path):
+    # Force a reset failure and verify that the run record contains the error and zero steps.
     broken = tmp_path / "broken"
     project.load_adapter(_write(tmp_path, "flaky.py", FLAKY), {"broken": str(broken)})
     broken.touch()
@@ -90,6 +96,7 @@ def test_a_failed_reset_is_recorded(project, tmp_path):
 
 
 def test_reopened_adapter_retries_setup_before_executing(tmp_path):
+    # Reopen a project with failing adapter setup and verify that a later command recovers once setup succeeds.
     marker = tmp_path / "blocked"
     adapter = tmp_path / "adapter.py"
     adapter.write_text(FLAKY.replace("def reset(self):", "def setup(self):")
@@ -113,6 +120,7 @@ def test_reopened_adapter_retries_setup_before_executing(tmp_path):
 
 
 def test_project_directory_has_one_owner_across_processes(tmp_path):
+    # Check exclusive ownership across processes and verify that closing an old owner leaves the new lock intact.
     root = tmp_path / "project"
     project = Project(root)
     try:
@@ -147,6 +155,7 @@ os._exit(0)
 
 
 def test_project_lock_is_released_when_storage_cannot_open(tmp_path, monkeypatch):
+    # Fail store initialization and verify a second project can open the same directory.
     def broken_store(*args):
         raise OSError("storage unavailable")
 
@@ -159,6 +168,7 @@ def test_project_lock_is_released_when_storage_cannot_open(tmp_path, monkeypatch
 
 
 def test_admitting_parallel_evidence_refreshes_an_already_cached_view(project, tmp_path):
+    # Admit an older pending run into a warm view and verify that retrying admission preserves its later discard.
     load_conn(project, tmp_path)
     with Run(project, "equivalence", job_id="job_test", worker=0) as run:
         run.reset()
@@ -176,6 +186,7 @@ def test_admitting_parallel_evidence_refreshes_an_already_cached_view(project, t
 
 
 def test_a_run_is_recorded_once(project, tmp_path):
+    # Finish a run twice and verify that the original ID, status, and usage count are preserved.
     load_conn(project, tmp_path)
     run = Run(project, "explore")
     run.reset()
@@ -186,6 +197,7 @@ def test_a_run_is_recorded_once(project, tmp_path):
 
 
 def test_same_as_errors(project, tmp_path):
+    # Check that an unknown parent is rejected and using the current adapter as its own parent is a no-op.
     load_conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     project.run_word(["hello", "data"])
@@ -196,6 +208,7 @@ def test_same_as_errors(project, tmp_path):
 
 
 def test_a_new_version_that_fails_inherits_nothing(project, tmp_path):
+    # Fail a replay step on the new adapter and verify the report identifies the step and leaves no inheritance.
     load_conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     project.run_word(["hello", "data"])

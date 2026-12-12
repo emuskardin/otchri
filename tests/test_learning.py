@@ -36,12 +36,14 @@ def _mapper(tmp_path, name, source):
 
 
 def test_json_diff():
+    # Compare nested JSON objects and verify that only changed or added paths are reported.
     a = {"status": 200, "body": {"id": "x1", "items": [1, 2], "same": True}}
     b = {"status": 200, "body": {"id": "x2", "items": [1, 3], "extra": 1, "same": True}}
     assert {d["path"] for d in json_diff(a, b)} == {"body.id", "body.items[1]", "body.extra"}
 
 
 def test_volatility_finds_noise(shop_project):
+    # Repeat the same shop actions and verify that changing metadata is flagged while the cart count stays stable.
     report = volatility(shop_project, ["login", "add_item"], repeats=3)
     login, add = (s["volatile"] for s in report["steps"])
     assert {"body.token", "body.request_id", "body.server_time"} <= set(login)
@@ -49,6 +51,7 @@ def test_volatility_finds_noise(shop_project):
 
 
 def test_mapper_reabstracts_stored_traces(shop_project, tmp_path):
+    # Remap the same two traces and verify that filtering volatile fields removes conflicts without replaying them.
     shop_project.run_word(["login", "add_item", "checkout"])
     shop_project.run_word(["login", "add_item", "checkout"])
     naive = shop_project.set_mapper(_mapper(tmp_path, "naive", NAIVE))
@@ -61,12 +64,14 @@ def test_mapper_reabstracts_stored_traces(shop_project, tmp_path):
 
 
 def test_bad_mapper_reports_error(shop_project, tmp_path):
+    # Install a mapper that reads a missing field and check that re-abstraction reports the KeyError.
     shop_project.run_word(["login"])
     res = shop_project.set_mapper(_mapper(tmp_path, "bad", "def abstract(raw):\n    return raw['nope']\n"))
     assert "KeyError" in res["error"]
 
 
 def test_refinement_loop(shop_project, tmp_path):
+    # Refine two noisy mappers, then verify the final model reuses traces, exposes both demo bugs, and is logged.
     jobs = Jobs(shop_project)
 
     shop_project.set_mapper(_mapper(tmp_path, "naive", NAIVE))
@@ -107,6 +112,7 @@ def test_refinement_loop(shop_project, tmp_path):
 
 
 def test_state_budget(shop_project, tmp_path):
+    # Learn the shop with a small state cap and verify that the report attributes the stop to the budget.
     shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
     st = _wait(Jobs(shop_project).start(max_states=3))
     assert st["status"] == "needs_refinement"
@@ -115,6 +121,7 @@ def test_state_budget(shop_project, tmp_path):
 
 
 def test_one_job_at_a_time_and_stop(shop_project, tmp_path):
+    # Start a long job, reject a concurrent job, and verify that cancellation ends the first job.
     shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
     jobs = Jobs(shop_project)
     job = jobs.start(walks_per_state=500, walk_len=20)

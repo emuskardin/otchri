@@ -23,6 +23,7 @@ def _call(project, calls):
 
 
 def test_tools_end_to_end(shop_project):
+    # Call the adapter contract, run a shop word, and verify its response statuses and charged query over MCP.
     contract, runs, budget = _call(shop_project, [
         ("adapter_contract", {}),
         ("run_word", {"inputs": ["login", "logout", "orders"]}),
@@ -35,13 +36,14 @@ def test_tools_end_to_end(shop_project):
 
 
 def test_tool_errors_are_reported(project):
+    # Call run_word without an adapter and verify MCP returns an error naming NoAdapter.
     (res,) = _call(project, [("run_word", {"inputs": ["login"]})])
     assert res.is_error
     assert "NoAdapter" in res.content[0].text
 
 
 def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
-    """A restored hypothesis can be inspected with any mapper, but live probes require the original one."""
+    # A restored hypothesis can be inspected with any mapper, but live probes require the original one.
     load_counter(project, tmp_path)
     job = Jobs(project).start(max_states=8, stop_on_counter=False)
     status = wait_job(job)
@@ -69,11 +71,13 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
 
 @pytest.mark.parametrize("tool", ["list_runs", "budget_status"])
 def test_listing_tools_work_without_adapter(project, tool):
+    # Verify run listing and budget status succeed before any adapter is loaded.
     (res,) = _call(project, [(tool, {})])
     assert not res.is_error
 
 
 def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
+    # Check preview sizes and full retrieval, and verify an invalid limit is rejected before charging a run.
     load_conn(project, tmp_path)
     validation, run, invalid = _call(project, [
         ("validate_adapter", {"raw_limit": 3}),
@@ -95,6 +99,7 @@ def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
 
 @pytest.mark.parametrize("walks", [0, 2])
 def test_combined_job_uses_the_callers_walk_budget(project, tmp_path, walks):
+    # Set the scenario-walk budget over MCP and verify the combined oracle runs the configured number of tests.
     load_conn(project, tmp_path)
     _, started, status = _call(project, [
         ("propose_scenarios", {"scenarios": [{"inputs": ["hello"]}]}),
@@ -111,6 +116,7 @@ def test_combined_job_uses_the_callers_walk_budget(project, tmp_path, walks):
 
 
 def test_learning_tools_over_mcp(shop_project):
+    # Learn a shop model through MCP, inspect it with analysis tools, and verify job restoration in a new session.
     from conftest import SHOP_MAPPER, SHOP_SCENARIOS
 
     calls = [
@@ -149,7 +155,7 @@ def test_learning_tools_over_mcp(shop_project):
 
 
 def test_playbook_prompt_uses_the_tool_text(project):
-    """The learning prompt adds the requested target to the same guide the tool serves."""
+    # The learning prompt adds the requested target to the same guide the tool serves.
     target = "Compare two implementations"
 
     async def go():
@@ -167,8 +173,7 @@ def test_playbook_prompt_uses_the_tool_text(project):
 
 
 def test_a_running_job_owns_the_target(project, tmp_path):
-    """While a job learns, tools that would change or drive the target are refused at once instead of waiting
-    for the job to end."""
+    # Verify MCP refuses target-changing calls immediately during learning and accepts a stop request.
     load_conn(project, tmp_path)
     mapper, adapter = str(tmp_path / "mapper.py"), str(tmp_path / "conn.py")
     start, mapped, loaded, ran, stopped, status = _call(project, [
@@ -187,6 +192,7 @@ def test_a_running_job_owns_the_target(project, tmp_path):
 
 
 def test_state_labels_follow_the_finished_snapshot_and_survive_reopening(project, tmp_path, monkeypatch):
+    # Reject labels during learning and verify restored views and exports show the labels for the final snapshot.
     load_conn(project, tmp_path)
     ready, refine = threading.Event(), threading.Event()
     original = mealy("s0", [("s0", "bye", "moved", "s1"), ("s0", "hello", "stay", "s0"),
@@ -239,7 +245,7 @@ def test_state_labels_follow_the_finished_snapshot_and_survive_reopening(project
 
 
 def test_model_and_bookkeeping_tools(project, tmp_path):
-    """Exercise model and evidence tools and compare both saved models in a fresh session."""
+    # Exercise model and evidence tools and compare both saved models in a fresh session.
     load_conn(project, tmp_path)
     (tmp_path / "conn2.py").write_text((tmp_path / "conn.py").read_text().replace('"DATA"', '"DATA2"'))
     learn = [("start_learning", {"walks_per_state": 10}), ("job_status", {"wait_s": 60, "verbose": True})]

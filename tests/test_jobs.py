@@ -26,6 +26,7 @@ from otchri.learning.refine import volatility
     ({"max_outputs": 0}, "max_outputs must be at least 1"),
 ])
 def test_bad_parameters_are_refused_before_the_job_starts(project, tmp_path, kwargs, match):
+    # Pass invalid learning options and verify each error is raised before a job is registered.
     load_conn(project, tmp_path)
     jobs = Jobs(project)
     with pytest.raises(ValueError, match=match):
@@ -34,6 +35,7 @@ def test_bad_parameters_are_refused_before_the_job_starts(project, tmp_path, kwa
 
 
 def test_job_lookup(project, tmp_path):
+    # Check empty and unknown job lookups, then verify the latest job can also be fetched by ID.
     jobs = Jobs(project)
     with pytest.raises(ValueError, match="no learning job yet"):
         jobs.get()
@@ -46,6 +48,7 @@ def test_job_lookup(project, tmp_path):
 
 
 def test_target_is_reserved_across_job_registries(project, tmp_path, monkeypatch):
+    # Race two registries for the target and verify only one job starts and exploration resumes after it ends.
     load_conn(project, tmp_path)
     stop = threading.Event()
     start = threading.Barrier(2)
@@ -73,6 +76,7 @@ def test_target_is_reserved_across_job_registries(project, tmp_path, monkeypatch
 
 
 def test_batch_keeps_target_ownership_through_child_jobs(project, tmp_path, monkeypatch):
+    # Pause a child job and verify the batch keeps its target reservation until both children finish.
     load_conn(project, tmp_path)
     entered, finish = threading.Event(), threading.Event()
 
@@ -96,6 +100,7 @@ def test_batch_keeps_target_ownership_through_child_jobs(project, tmp_path, monk
 
 
 def test_learning_honors_step_budget_at_dispatch(project, tmp_path):
+    # Set a zero step budget and verify learning stops before dispatching any step.
     load_conn(project, tmp_path)
     project.set_budget(max_steps=0)
     status = wait_job(Jobs(project).start())
@@ -104,6 +109,7 @@ def test_learning_honors_step_budget_at_dispatch(project, tmp_path):
 
 
 def test_parallel_independence_honors_query_budget(project, tmp_path):
+    # Exhaust the query budget during the worker isolation check and verify it never overspends.
     load_conn(project, tmp_path)
     project.set_budget(max_queries=2)
     job = Jobs(project).start(alphabet=["hello"], walk_len=2, workers=2)
@@ -113,6 +119,7 @@ def test_parallel_independence_honors_query_budget(project, tmp_path):
 
 
 def test_scenario_replays_a_concrete_class_and_feature_view_ignores_other_inputs(project, tmp_path):
+    # Verify a scenario replays the chosen class and a narrower feature excludes that scenario.
     (tmp_path / "vault.py").write_text(VAULT)
     (tmp_path / "mapper.py").write_text(MAPPER)
     project.load_adapter(tmp_path / "vault.py")
@@ -130,6 +137,7 @@ def test_scenario_replays_a_concrete_class_and_feature_view_ignores_other_inputs
 
 
 def test_a_failure_while_reporting_still_ends_the_job(project, tmp_path, monkeypatch):
+    # Fail generation of a refinement report and verify the job ends and its error survives restoration.
     load_conn(project, tmp_path, reopens=True)
     project.run_word(["bye", "data", "hello"])  # a stored terminal violation: the job stops at once
 
@@ -148,6 +156,7 @@ def test_a_failure_while_reporting_still_ends_the_job(project, tmp_path, monkeyp
 
 
 def test_budget_interrupted_confirmation_preserves_the_conflict_across_restart(tmp_path, monkeypatch):
+    # Interrupt conflict confirmation and verify reopening keeps the report and excludes pending parallel evidence.
     adapter = tmp_path / "workers.py"
     adapter.write_text(textwrap.dedent("""
         from otchri.adapter import Adapter, action
@@ -209,6 +218,7 @@ def test_budget_interrupted_confirmation_preserves_the_conflict_across_restart(t
 
 
 def test_a_mapper_failure_keeps_the_run_for_a_fixed_mapper(project, tmp_path):
+    # Fail mapping after a successful target response and verify a corrected mapper can reuse the raw run.
     load_conn(project, tmp_path, terminal=False)
     (tmp_path / "strict.py").write_text(CONN_MAPPER.replace("raw['msg']", "{'HELLO': 'HELLO'}[raw['msg']]"))
     project.set_mapper(tmp_path / "strict.py")  # fails on everything but HELLO
@@ -221,7 +231,7 @@ def test_a_mapper_failure_keeps_the_run_for_a_fixed_mapper(project, tmp_path):
 
 
 def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
-    """A coarse input stands for classes that behave differently; that is not noise between identical runs."""
+    # Repeat a coarse input with one fixed class and verify class differences are excluded from volatility.
     (tmp_path / "vault.py").write_text(VAULT)
     (tmp_path / "mapper.py").write_text(MAPPER)
     project.load_adapter(tmp_path / "vault.py")
@@ -234,6 +244,7 @@ def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
 
 
 def test_volatility_reports_a_failing_run(project, tmp_path):
+    # Force an action to fail during volatility probing and verify the report includes the error and all run IDs.
     (tmp_path / "vault.py").write_text(VAULT.replace("return {\"ok\": self.open_}", "raise KeyError('x')"))
     project.load_adapter(tmp_path / "vault.py")
     report = volatility(project, ["take"])
@@ -241,6 +252,7 @@ def test_volatility_reports_a_failing_run(project, tmp_path):
 
 
 def test_model_to_dict_names_states_in_breadth_first_order():
+    # Serialize a model and verify breadth-first state IDs, access words, and transition endpoints.
     from aalpy.automata import MealyMachine, MealyState
 
     s0, s1, s2 = MealyState("a"), MealyState("b"), MealyState("c")

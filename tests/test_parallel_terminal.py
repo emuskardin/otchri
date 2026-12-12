@@ -18,6 +18,7 @@ def _transitions(transitions):
 
 
 def test_lookup_fills_past_a_terminal_output():
+    # Infer a suffix from a known terminal output and verify a contradictory observation is reported.
     from otchri.core.obstree import ObservationTree
 
     tree = ObservationTree()
@@ -30,6 +31,7 @@ def test_lookup_fills_past_a_terminal_output():
 
 
 def test_terminal_outputs_skip_dead_steps_and_learn_the_same_model(tmp_path):
+    # Learn with and without terminal declarations and verify the same state count with fewer live steps.
     from otchri.core.project import Project
 
     models, counts = {}, {}
@@ -48,6 +50,7 @@ def test_terminal_outputs_skip_dead_steps_and_learn_the_same_model(tmp_path):
 
 
 def test_a_wrong_terminal_declaration_is_caught_while_learning(project, tmp_path, monkeypatch):
+    # Audit every terminal shortcut and verify that a live contradiction produces a refinement report.
     monkeypatch.setattr(jobs_module, "TERMINAL_CHECK_EVERY", 1)  # every query that reaches NO_CONN runs on
     _conn(project, tmp_path, reopens=True)
     st = wait_job(Jobs(project).start(walks_per_state=20))
@@ -58,6 +61,7 @@ def test_a_wrong_terminal_declaration_is_caught_while_learning(project, tmp_path
 
 
 def test_a_stored_violation_stops_before_learning(project, tmp_path):
+    # Seed a trace that contradicts a terminal declaration and check that startup reports its witness.
     summary = _conn(project, tmp_path, reopens=True)
     assert summary["terminal"]["violations"] == 0
     project.run_word(["bye", "data", "hello"])
@@ -68,6 +72,7 @@ def test_a_stored_violation_stops_before_learning(project, tmp_path):
 
 
 def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, tmp_path, monkeypatch):
+    # Verify that an equivalence test audits a cached terminal shortcut and reports a reopening connection.
     monkeypatch.setattr(jobs_module, "TERMINAL_CHECK_EVERY", 1)
     _conn(project, tmp_path, reopens=True)
     project.run_word(["bye", "data"])
@@ -126,6 +131,7 @@ def _vault(project, tmp_path, shared=False):
 
 
 def test_independent_workers_learn_the_same_model(project, tmp_path):
+    # Compare serial and parallel models, verify accepted worker traces, and check reuse of the isolation result.
     _vault(project, tmp_path)
     jobs = Jobs(project)
     one = wait_job(jobs.start(walks_per_state=30))
@@ -144,6 +150,7 @@ def test_independent_workers_learn_the_same_model(project, tmp_path):
 
 
 def test_independence_replays_the_same_parameter_classes(project, tmp_path):
+    # Compare solo and concurrent runs of a parameterized action using the same concrete class choices.
     adapter = tmp_path / "adapter.py"
     adapter.write_text(VAULT + """
     @action(params={"value": {"left": "left", "right": "right"}})
@@ -163,6 +170,7 @@ def test_independence_replays_the_same_parameter_classes(project, tmp_path):
 
 
 def test_shared_state_fails_the_independence_check_and_learns_on_one_worker(project, tmp_path):
+    # Share worker state and verify isolation fails, affected traces are excluded, and serial learning succeeds.
     _vault(project, tmp_path, shared=True)
     st = wait_job(Jobs(project).start(walks_per_state=30, workers=4))
     assert st["status"] == "done"
@@ -176,6 +184,7 @@ def test_shared_state_fails_the_independence_check_and_learns_on_one_worker(proj
 
 
 def test_interference_during_learning_stops_the_job(project, tmp_path, monkeypatch):
+    # Bypass the initial isolation check and verify that a later conflict stops learning and invalidates the result.
     _vault(project, tmp_path, shared=True)
     monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})  # a check that missed it
     st = wait_job(Jobs(project).start(walks_per_state=40, workers=4))
@@ -188,6 +197,7 @@ def test_interference_during_learning_stops_the_job(project, tmp_path, monkeypat
 
 
 def test_workers_out_of_range(project, tmp_path):
+    # Request zero workers and verify that job parameter validation rejects it.
     _vault(project, tmp_path)
     with pytest.raises(ValueError, match="workers"):
         Jobs(project).start(workers=0)
