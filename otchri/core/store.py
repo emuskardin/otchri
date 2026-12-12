@@ -116,23 +116,24 @@ class TraceStore:
 
         :return: None.
         """
-        self._db.close()
+        with self._lock:
+            self._db.close()
 
     # -- meta --------------------------------------------------------------------------------------------------
-    def _one(self, sql: str, args: tuple = ()) -> tuple | None:
+    def _one(self, sql: str, args: tuple | dict[str, Any] = ()) -> tuple | None:
         """Execute a query and fetch its first row while holding the database lock.
 
-        :param sql: SQL query with positional placeholders.
+        :param sql: SQL query with positional or named placeholders.
         :param args: Values for the placeholders.
         :return: The first row, or ``None``.
         """
         with self._lock:
             return self._db.execute(sql, args).fetchone()
 
-    def _all(self, sql: str, args: tuple = ()) -> list[tuple]:
+    def _all(self, sql: str, args: tuple | dict[str, Any] = ()) -> list[tuple]:
         """Execute a query and fetch all its rows while holding the database lock.
 
-        :param sql: SQL query with positional placeholders.
+        :param sql: SQL query with positional or named placeholders.
         :param args: Values for the placeholders.
         :return: All result rows.
         """
@@ -223,7 +224,9 @@ class TraceStore:
         prefixes = prefixes or {}
         with self._lock:
             if run_ids is None:
-                run_ids = [t.run_id for t in self.traces(parent, mapper=mapper)]
+                evidence = self._evidence_query(incremental=True)
+                rows = self._all(evidence, {"aid": parent, "mapper": mapper, "after": 0, "status": COMPLETE})
+                run_ids = [run_id for run_id, _ in rows]
             parent_cut = self._cuts(parent)  # a run the parent reuses only up to a cut stays cut for this version
 
             self._db.execute("BEGIN")
@@ -453,8 +456,19 @@ class TraceStore:
                  "created": r[5], **({"job_id": r[6]} if r[6] is not None else {}),
                  **({"worker": r[7]} if r[7] is not None else {})} for r in rows]
 
-    _evidence = ("(r.adapter_id=? OR r.id IN (SELECT run_id FROM inherited_runs WHERE adapter_id=? "
-                 "AND (mapper_id IS NULL OR mapper_id=?)))")
+    @staticmethod
+    def _evidence_query(*, incremental: bool = False, include_failed: bool = False) -> str:
+        filters = " AND r.id>:after" if incremental else ""
+        if not include_failed:
+            filters += " AND r.status=:status"
+        # Search each index independently. A cycle can list an adapter's own run as inherited too.
+        return (
+            f"SELECT r.id, r.status FROM runs r WHERE r.adapter_id=:aid{filters} "
+            "UNION ALL "
+            "SELECT r.id, r.status FROM inherited_runs i JOIN runs r ON r.id=i.run_id "
+            "WHERE i.adapter_id=:aid AND (i.mapper_id IS NULL OR i.mapper_id=:mapper) "
+            f"AND r.adapter_id<>:aid{filters}"
+        )
 
     def trace_count(self, aid: str, mapper: str | None) -> int:
         """Count complete traces eligible as evidence.
@@ -463,8 +477,9 @@ class TraceStore:
         :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
         :return: Count of eligible traces.
         """
-        return self._one(f"SELECT COUNT(*) FROM runs r WHERE {self._evidence} AND r.status=?",
-                         (aid, aid, mapper, COMPLETE))[0]
+        evidence = self._evidence_query()
+        return self._one(f"SELECT COUNT(*) FROM ({evidence})",
+                         {"aid": aid, "mapper": mapper, "status": COMPLETE})[0]
 
     def traces(self, aid: str, *, include_failed: bool = False, after: int = 0,
                mapper: str | None = None) -> list[Trace]:
@@ -476,13 +491,11 @@ class TraceStore:
         :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
         :return: Run traces in ascending ID order.
         """
-        where = self._evidence + " AND r.id>?" + ("" if include_failed else " AND r.status=?")
-        args = (aid, aid, mapper, after)
-        if not include_failed:
-            args += (COMPLETE,)
+        evidence = self._evidence_query(incremental=True, include_failed=include_failed)
+        args = {"aid": aid, "mapper": mapper, "after": after, "status": COMPLETE}
         with self._lock:
-            rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM runs r "
-                             f"LEFT JOIN steps s ON s.run_id = r.id WHERE {where} ORDER BY r.id, s.idx", args)
+            rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM ({evidence}) r "
+                             "LEFT JOIN steps s ON s.run_id = r.id ORDER BY r.id, s.idx", args)
             cut = self._cuts(aid, after)
         out = []
         for run_id, rows_of_run in itertools.groupby(rows, key=lambda r: r[0]):

@@ -78,8 +78,17 @@ def test_traces_follow_the_lineage_and_start_after_a_run(tmp_path):
     assert traces[1].params == ({"p": "x"}, {}) and traces[1].raws == (1, 2)
     assert [t.run_id for t in s.traces(new, after=r1)] == [r2]
     assert s.traces(new, include_failed=True)[-1].actions == ()
-    s.set_inherits(old, new)  # a cycle must not loop forever
+    mapper = s.add_mapper("mapper", "/mapper.py")
+    s.set_inherits(old, new, mapper=mapper)  # the snapshot includes r1, which old also owns
     assert s.lineage(new) == [new, old]
+    assert [t.run_id for t in s.traces(old, mapper=mapper)] == [r1, r2]
+    assert [t.run_id for t in s.traces(old)] == [r1]
+    assert s.trace_count(old, mapper) == 2
+    assert s.trace_count(old, None) == 1
+    s.set_status([r2], ERROR)
+    inherited = s.traces(old, mapper=mapper, after=r1, include_failed=True)
+    assert [(t.run_id, t.status) for t in inherited] == [(r2, ERROR)]
+    assert s.trace_count(old, mapper) == 1
     s.close()
 
 
