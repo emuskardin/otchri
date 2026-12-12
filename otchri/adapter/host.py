@@ -114,6 +114,18 @@ class AdapterHost:
             req["params"] = params
         return self._call(req, self.step_timeout)
 
+    def reusable(self, traces: list[list[Any]], batch: int = 200) -> list[int]:
+        """Ask the adapter how many leading steps of each earlier trace it would answer the same.
+
+        :param traces: Raw observations per trace.
+        :param batch: Traces per request.
+        :return: Reusable prefix length per trace.
+        """
+        out: list[int] = []
+        for i in range(0, len(traces), batch):
+            out += self._call({"op": "reusable", "traces": traces[i:i + batch]}, self.reset_timeout)
+        return out
+
     # -- internals ---------------------------------------------------------------------------------------------
     @staticmethod
     def _pump(stream: IO[str], lines: queue.Queue) -> None:

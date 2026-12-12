@@ -80,6 +80,18 @@ class Adapter:
         :return: None.
         """
 
+    def reusable_prefix(self, raws: list[Any]) -> int:
+        """Optional, for load_adapter(same_as=...): how many leading steps of an earlier version's trace this
+        version would answer the same. Override it when this version changes behaviour only past some point, e.g.
+        a bound added after diagnose_growth: return the number of steps up to the observation where the bound is
+        reached. Otchri replays a sample of the cut traces to check, then reuses every trace up to its cut, instead
+        of discarding them all at the first difference. Not overridden: a trace is reused whole or not at all.
+
+        :param raws: Raw observations of one earlier trace, in step order.
+        :return: Number of leading steps still valid, from 0 (none) to len(raws) (all).
+        """
+        return len(raws)
+
 
 def action(name: str | None = None, *, doc: str = "",
            params: dict[str, dict[str, Any]] | None = None) -> Callable[[Callable], Callable]:

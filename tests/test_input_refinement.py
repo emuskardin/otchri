@@ -4,6 +4,7 @@ conflict, probed, split (re-abstracting stored traces), and learned exactly."""
 import textwrap
 
 import pytest
+from conftest import MAPPER, load_counter
 from conftest import wait_job as _wait
 
 from otchri.learning.jobs import Jobs
@@ -32,9 +33,6 @@ VAULT = textwrap.dedent("""
             self.open_ = False
             return {"ok": True}
 """)
-
-MAPPER = "def abstract(raw):\n    return 'ok' if raw['ok'] else 'no'\n"
-
 
 @pytest.fixture
 def vault(project, tmp_path):
@@ -125,31 +123,8 @@ def test_scenario_preserves_an_entire_parameter_group_after_merging(vault):
     assert 1 not in scenario.choices
 
 
-COUNTER = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
-
-    class Counter(Adapter):
-        def reset(self):
-            self.n = 0
-
-        @action()
-        def inc(self):
-            self.n += 1
-            return {"ok": True}
-
-        @action()
-        def dec(self):
-            ok = self.n > 0
-            self.n -= ok
-            return {"ok": ok}
-""")
-
-
 def test_unbounded_counter_is_diagnosed(project, tmp_path):
-    (tmp_path / "counter.py").write_text(COUNTER)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "counter.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    load_counter(project, tmp_path)
     st = _wait(Jobs(project).start(max_states=5, walks_per_state=20, walk_len=12))
     report = st["refinement_report"]
     assert report["kind"] == "state_budget" and report["cause"] == "unbounded_state"
@@ -165,11 +140,9 @@ def test_counter_signature_is_a_back_to_back_repeat():
 
 
 def test_progress_reports_phase_and_warns_on_steady_growth(project, tmp_path):
-    (tmp_path / "counter.py").write_text(COUNTER)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "counter.py")
-    project.set_mapper(tmp_path / "mapper.py")
-    st = _wait(Jobs(project).start(max_states=14, walks_per_state=20, walk_len=12))
+    load_counter(project, tmp_path)
+    st = _wait(Jobs(project).start(max_states=14, walks_per_state=20, walk_len=12,
+                                   stop_on_counter=False))
     prog = st["progress"]
     assert prog["phase"] == "needs_refinement" and prog["round"] >= 10
     assert prog["states_per_round"] == sorted(prog["states_per_round"])  # one more state per round
@@ -200,14 +173,12 @@ def test_job_status_streams_progress_over_mcp(project, tmp_path):
     async def on_progress(progress, total, message):
         seen.append(message)
 
-    (tmp_path / "counter.py").write_text(COUNTER)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "counter.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    load_counter(project, tmp_path)
 
     async def go():
         async with Client(build_server(project)) as client:
-            await client.call_tool("start_learning", {"max_states": 14, "walks_per_state": 40, "walk_len": 30})
+            await client.call_tool("start_learning", {"max_states": 14, "walks_per_state": 40, "walk_len": 30,
+                                                     "stop_on_counter": False})
             # the wait ends early when the growth warning appears; waiting again runs to the end
             warned = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)
             res = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)

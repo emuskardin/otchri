@@ -5,7 +5,7 @@ Three situations, each turned into a report built from stored concrete traces:
                   that leaks state between queries);
   output_variety  too many distinct output symbols (abstraction too fine: an id, timestamp or counter leaked in);
   state_budget    the hypothesis outgrew the state budget: outputs too fine (symbols seen only once), a system that
-                  counts without bound (a segment repeated back to back in the deepest access words), or a small budget.
+                  counts without bound (a pump chain: repeating a segment keeps reaching new states), or a small budget.
 
 A conflict whose two runs chose different parameter classes for the same abstract input points at the input
 side: that input stands for classes that behave differently and should be split (``split_input``).
@@ -20,6 +20,7 @@ from typing import Any
 from otchri.core.inputs import combo_name, concrete_name
 from otchri.core.obstree import Conflict
 from otchri.core.project import Project, View
+from otchri.learning.heuristics import growth
 
 VALUE_LIMIT = 120
 
@@ -176,6 +177,19 @@ def terminal_report(project: Project, detail: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def unbounded_report(detail: dict[str, Any]) -> dict[str, Any]:
+    """Report a job stopped because the system was confirmed to count (or nest) without bound while learning.
+
+    :param detail: Hypothesis size at the stop and the growth diagnosis (growth.diagnose).
+    :return: Refinement report: the cause (counter or nesting), why there is no finite model, the two fixes, and
+        the diagnosis behind it.
+    """
+    diagnosis = {k: v for k, v in detail["diagnosis"].items() if k not in ("cause", "explanation", "next")}
+    return {"kind": "unbounded_state", "cause": detail["diagnosis"]["cause"], "states": detail["states"],
+            "explanation": f"Learning stopped at {detail['states']} states: " + detail["diagnosis"]["explanation"],
+            "next": detail["diagnosis"]["next"], "diagnosis": diagnosis}
+
+
 def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, Any]:
     """Explain why the available evidence exceeds a state or output limit.
 
@@ -212,9 +226,10 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
     }
     if model:
         report["deepest_states"] = _deepest(model)
-    # leaked ids, tokens or timestamps show up as symbols seen only once; a counter as a segment repeated back to
-    # back in the deepest access words; with neither, the system may simply have more states than the budget
-    repeated = report.get("deepest_states", {}).get("repeated", {})
+        report["pumps"] = growth.pumps(model)
+    # leaked ids, tokens or timestamps show up as symbols seen only once; a counter as a pump chain: a segment whose
+    # repetition keeps reaching new states (diagnose_growth confirms it on the system and names what counts)
+    chains = [c for c in report.get("pumps", []) if c["tail"] >= growth.SUSPECT]
     if kind == "output_variety" or singletons >= max(2, len(counts) // 5):
         report["cause"] = "outputs_too_fine"
         report["explanation"] = (
@@ -224,25 +239,29 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
             "(0 / 1 / many) or drop them.")
         report["next"] = ("Use probe_volatility on a short word to see which fields change between identical runs, "
                           "then fix the mapper (set_mapper) and start_learning again.")
-    elif repeated:
+    elif chains:
+        top = chains[0]
         report["cause"] = "unbounded_state"
         report["explanation"] = (
-            f"The outputs look stable ({len(counts)} symbols, {singletons} seen only once), yet the deepest states "
-            f"are reached by repeating {sorted(repeated)} back to back: the system, as the adapter drives it, "
-            "counts something without bound and the outputs depend on that count. Learning assumes a finite-state "
-            "(regular) system; counting or balanced add/remove behaviour is not. Typical causes: an input that "
-            "writes the same content again and again (so 'equal or not' depends on how many times it ran), a "
-            "counter the outputs compare against, or reset() leaking state. A larger state budget will not "
-            "converge.")
+            f"The outputs look stable ({len(counts)} symbols, {singletons} seen only once), yet repeating "
+            f"{top['segment']} from {top['access'] or 'the initial state'} reaches {top['length']} distinct states "
+            f"in a row (segment outputs {top['segment_outputs']}): the system, as the adapter drives it, probably "
+            "counts something without bound"
+            + (f", and {top['undone_by']} takes it back one step at a time (balanced push/pop: context-free "
+               "behaviour, a stack or a depth)" if top.get("undone_by") else "")
+            + ". Learning assumes a finite-state (regular) system; a counter or a stack is not one, so a larger "
+            "state budget or a coarser mapper will not converge.")
         report["next"] = (
-            "Change how the adapter concretizes the repeated input (fresh content each time, a bounded set of "
-            "values declared as @action params) or leave it out of the alphabet; load_adapter, then "
-            "start_learning again.")
+            "Run diagnose_growth(job_id) to confirm the counter on the system and see which raw field counts. A "
+            "confirmed counter or stack has two fixes: drop the inputs that drive it, or bound it in the adapter "
+            "(track the count or depth; past 2 or 3, answer the input as not taken without sending it); then "
+            "load_adapter and start_learning.")
     else:
         report["cause"] = "budget"
-        report["explanation"] = (f"The outputs look stable and no input repeats along the deepest access words: "
-                                 f"the system probably has more than {detail.get('max_states')} states.")
-        report["next"] = "start_learning again with a larger max_states."
+        report["explanation"] = (f"The outputs look stable and no input segment drives a long chain of distinct "
+                                 f"states: the system probably has more than {detail.get('max_states')} states.")
+        report["next"] = ("start_learning again with a larger max_states, or diagnose_growth(job_id, segment=...) "
+                          "with inputs you suspect of counting.")
     return report
 
 

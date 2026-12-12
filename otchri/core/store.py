@@ -53,6 +53,7 @@ MIGRATIONS = (
     ("runs", "attempted_steps", "INTEGER"),  # older runs are charged by their recorded observations
     ("runs", "job_id", "TEXT"),
     ("runs", "worker", "INTEGER"),
+    ("inherited_runs", "steps", "INTEGER"),  # reused up to this many steps (the adapter's reusable_prefix); NULL: all
 )
 
 COMPLETE, ERROR = "complete", "error"
@@ -207,7 +208,8 @@ class TraceStore:
                  "created": r[4], "inherits": r[5], "own_traces": r[6]} for r in rows]
 
     def set_inherits(self, aid: str, parent: str, run_ids: list[int] | None = None,
-                     *, mapper: str | None = None, raw_verified: frozenset[int] | set[int] = frozenset()) -> None:
+                     *, mapper: str | None = None, raw_verified: frozenset[int] | set[int] = frozenset(),
+                     prefixes: dict[int, int] | None = None) -> None:
         """Record a fixed set of eligible historical runs for an adapter.
 
         :param aid: Adapter receiving the evidence.
@@ -215,21 +217,39 @@ class TraceStore:
         :param run_ids: Eligible run IDs, or ``None`` to snapshot the parent's eligible traces.
         :param mapper: Required mapper ID, or ``None`` for evidence verified against raw observations.
         :param raw_verified: Runs with individually verified raw observations, reusable under any mapper.
+        :param prefixes: Runs reused only up to a number of steps, by run ID.
         :return: None.
         """
+        prefixes = prefixes or {}
         with self._lock:
             if run_ids is None:
                 run_ids = [t.run_id for t in self.traces(parent, mapper=mapper)]
+            parent_cut = self._cuts(parent)  # a run the parent reuses only up to a cut stays cut for this version
+
             self._db.execute("BEGIN")
             try:
                 self._db.execute("UPDATE adapters SET inherits=? WHERE id=?", (parent, aid))
                 self._db.execute("DELETE FROM inherited_runs WHERE adapter_id=?", (aid,))
-                self._db.executemany("INSERT INTO inherited_runs VALUES (?, ?, ?)",
-                                     ((aid, run_id, None if run_id in raw_verified else mapper) for run_id in run_ids))
+                self._db.executemany("INSERT INTO inherited_runs (adapter_id, run_id, mapper_id, steps) "
+                                     "VALUES (?, ?, ?, ?)",
+                                     ((aid, run_id, None if run_id in raw_verified else mapper,
+                                       min((c for c in (prefixes.get(run_id), parent_cut.get(run_id))
+                                            if c is not None), default=None))
+                                      for run_id in run_ids))
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
+
+    def _cuts(self, aid: str, after: int = 0) -> dict[int, int]:
+        """Runs an adapter reuses only up to a number of steps.
+
+        :param aid: Adapter version.
+        :param after: Exclusive lower bound on run IDs.
+        :return: Steps kept, by run ID.
+        """
+        return dict(self._all("SELECT run_id, steps FROM inherited_runs WHERE adapter_id=? AND run_id>? "
+                              "AND steps IS NOT NULL", (aid, after)))
 
     def revoke_inheritance(self, aid: str, parent: str, mapper: str | None) -> None:
         """Withdraw a failed comparison and its eligible evidence from the named parent.
@@ -462,10 +482,13 @@ class TraceStore:
             args += (COMPLETE,)
         rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM runs r "
                          f"LEFT JOIN steps s ON s.run_id = r.id WHERE {where} ORDER BY r.id, s.idx", args)
+        cut = self._cuts(aid, after)
         out = []
         for run_id, rows_of_run in itertools.groupby(rows, key=lambda r: r[0]):
             rows_of_run = list(rows_of_run)
             steps = [r for r in rows_of_run if r[2] is not None]  # none when the run failed at reset
+            if run_id in cut:
+                steps = steps[:cut[run_id]]  # inherited up to where this version starts to answer differently
             out.append(Trace(run_id, tuple(r[2] for r in steps), tuple(json.loads(r[3]) for r in steps),
                              rows_of_run[0][1], tuple({} if r[4] == "{}" else json.loads(r[4]) for r in steps)))
         return out

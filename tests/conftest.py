@@ -65,6 +65,37 @@ def load_conn(project, tmp_path, *, reopens=False, terminal=True):
     return project.set_mapper(tmp_path / "mapper.py")
 
 
+MAPPER = "def abstract(raw):\n    return 'ok' if raw['ok'] else 'no'\n"
+
+COUNTER = textwrap.dedent("""
+    from otchri.adapter import Adapter, action
+
+    class Counter(Adapter):
+        def reset(self):
+            self.n = 0
+
+        @action()
+        def inc(self):
+            self.n += 1
+            return {"ok": True}
+
+        @action()
+        def dec(self):
+            ok = self.n > 0
+            self.n -= ok
+            return {"ok": ok}
+""")
+
+
+def load_counter(project, tmp_path, adapter=COUNTER):
+    """Load a counter adapter (inc, dec; COUNTER unless given) and the ok/no MAPPER; returns the project."""
+    (tmp_path / "counter.py").write_text(adapter)
+    (tmp_path / "mapper.py").write_text(MAPPER)
+    project.load_adapter(tmp_path / "counter.py")
+    project.set_mapper(tmp_path / "mapper.py")
+    return project
+
+
 def mealy(initial, rows):
     """A serialized Mealy machine (as model_to_dict makes) from rows (src, input, output, dst)."""
     states = sorted({r[0] for r in rows} | {r[3] for r in rows})

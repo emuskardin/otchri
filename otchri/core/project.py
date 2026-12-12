@@ -428,6 +428,24 @@ class Project:
             if previous.keys() != current.keys() or any(set(cs) - set(current[p]) for p, cs in previous.items()):
                 return {"ok": False, "reason": f"{action!r} no longer accepts all its previous parameter classes",
                         "inherited_traces": 0}
+        prefixes: dict[int, int] = {}
+        dropped = 0
+        cutting = self._host is not None and self._host.info.get("reusable_prefix")
+        if cutting:
+            # the new version answers like the old one only up to some point: reuse each trace up to there
+            kept = []
+            for t, k in zip(traces, self._host.reusable([t.raws for t in traces]), strict=True):
+                if k == 0:
+                    dropped += 1
+                    continue
+                if k < len(t.raws):
+                    prefixes[t.run_id] = k
+                    t = replace(t, actions=t.actions[:k], raws=t.raws[:k], params=t.params[:k])
+                kept.append(t)
+            traces = kept
+            if not traces:
+                return {"ok": False, "reason": "reusable_prefix keeps no step of any earlier trace",
+                        "inherited_traces": 0}
         by_length = sorted(traces, key=lambda t: (-len(t.actions), t.run_id))
         picks = by_length[:sample // 2]
         rest = by_length[sample // 2:]
@@ -467,12 +485,15 @@ class Project:
                                       "behaviour-preserving and the new version starts with its own traces."}
             eligible = traces if mid is not None else picks
             run_ids = [t.run_id for t in eligible]
-            self.store.set_inherits(aid, old, run_ids, mapper=mid, raw_verified=raw_verified)
+            self.store.set_inherits(aid, old, run_ids, mapper=mid, raw_verified=raw_verified, prefixes=prefixes)
             self._traces.clear()
             self.store.log_event("adapter_inherits", {"adapter_id": aid, "inherits": old, "checked": len(picks),
                                                      "mapper_id": mid, "inherited_traces": len(run_ids)})
         log.info("adapter %s inherits %d traces from %s (%d replayed)", aid, len(run_ids), old, len(picks))
-        return {"ok": True, "inherited_traces": len(run_ids), "checked": len(picks), "compared": compare}
+        out = {"ok": True, "inherited_traces": len(run_ids), "checked": len(picks), "compared": compare}
+        if cutting:
+            out |= {"cut_by_reusable_prefix": len(prefixes), "dropped_by_reusable_prefix": dropped}
+        return out
 
     # -- mapper ------------------------------------------------------------------------------------------------
     @property

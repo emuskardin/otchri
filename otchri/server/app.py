@@ -22,6 +22,7 @@ from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import model as analysis
 from otchri.analysis import properties
 from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project, ProjectBusy
+from otchri.learning.heuristics import growth
 from otchri.learning.jobs import Job, Jobs
 from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO
 from otchri.learning.refine import probe_params as probe_param_classes
@@ -248,6 +249,11 @@ def build_server(project: Project) -> MCPServer:
             "  push/pop), makes behaviour counter-like or context-free, and the model never converges. Inputs that\n"
             "  write content should write fresh content each time (or one of a bounded set of classes): writing the\n"
             "  same content repeatedly makes 'equal or not' depend on a count.\n"
+            "- When diagnose_growth confirms a counter or nesting the adapter must bound (a count of observed\n"
+            "  values: a term, a lag, a depth), track it on self and, past a small bound (2 or 3), return a raw\n"
+            "  observation saying the input was not taken, without sending it to the target. Load the new version\n"
+            "  with same_as and override reusable_prefix(raws) -> int: the number of leading steps of an old trace\n"
+            "  before the bound is reached. Otchri then reuses every old trace up to there.\n"
         )
         return (contract.__doc__ or "") + rules
 
@@ -260,7 +266,9 @@ def build_server(project: Project) -> MCPServer:
                              "its traces (`sample`, default 20) on the new version with the same concrete inputs, "
                              "and if the sample agrees, the new version inherits the old traces under that mapper. "
                              "Traces verified against raw observations are reusable under any mapper. A mismatch "
-                             "is reported with its replay.")
+                             "is reported with its replay. A version that answers differently only past some point "
+                             "(a bound) overrides reusable_prefix(raws): each old trace is cut there, the sample is "
+                             "replayed cut, and the traces are inherited up to their cut.")
     @guard_target
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20) -> dict[str, Any]:
@@ -507,13 +515,22 @@ def build_server(project: Project) -> MCPServer:
                              "that hypothesis is likely final. `adapters` ([{path, config, same_as}, ...]) learns the "
                              "same feature on each adapter in turn (implementations, configurations) as one batch: "
                              "each is loaded, then learned with these parameters; the batch ends early if a job "
-                             "needs refinement. job_status then waits for the whole batch.")
+                             "needs refinement. job_status then waits for the whole batch. `bounds` ([{up, down, "
+                             "max}, ...]) learns a counting or nesting system (diagnose_growth: counter or nesting) as "
+                             "a finite one: each taken `up` input adds one to a depth, each `down` input takes one "
+                             "back; once the depth is `max`, `up` inputs are not taken (output '(bounded)', the "
+                             "system never sees them). Stored traces stay valid, bounded or not. A count of "
+                             "observed values (a term, a lag) is bounded in the adapter instead. While learning, a "
+                             "segment whose repetition keeps reaching new states is checked on the system; a "
+                             "confirmed counter or stack stops the job with an `unbounded_state` report (cause, "
+                             "counting fields, the two fixes); stop_on_counter=false turns this off.")
     @guard
     def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                        walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
                        seed: int = 1, workers: int = 1, time_limit_s: float | None = None,
                        adapters: list[dict[str, Any]] | None = None,
-                       walks_per_scenario: int = DEFAULT_WALKS_PER_SCENARIO) -> dict[str, Any]:
+                       walks_per_scenario: int = DEFAULT_WALKS_PER_SCENARIO,
+                       bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True) -> dict[str, Any]:
         """Start a background learning job or an adapter batch.
 
         :param algorithm: AALpy learning algorithm.
@@ -528,11 +545,14 @@ def build_server(project: Project) -> MCPServer:
         :param time_limit_s: Optional job time limit.
         :param adapters: Optional adapters to learn in sequence.
         :param walks_per_scenario: Additional walks from each scenario in combined mode.
+        :param bounds: Inputs not taken past a depth, to learn a counting or nesting system as a finite one.
+        :param stop_on_counter: Stop when the system is confirmed to count or nest without bound while learning.
         :return: A brief status with the job or batch ID.
         """
         kw = {"algorithm": algorithm, "oracle": oracle, "alphabet": alphabet, "walks_per_state": walks_per_state,
               "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs, "seed": seed,
-              "workers": workers, "time_limit_s": time_limit_s, "walks_per_scenario": walks_per_scenario}
+              "workers": workers, "time_limit_s": time_limit_s, "walks_per_scenario": walks_per_scenario,
+              "bounds": bounds, "stop_on_counter": stop_on_counter}
         if adapters is not None:
             return jobs.start_batch(adapters, **kw).brief()
         job = jobs.start(**kw)
@@ -624,6 +644,33 @@ def build_server(project: Project) -> MCPServer:
         if format == "text":
             return analysis.to_text(model, jobs.get(job_id).labels)
         raise ValueError("format must be text, json or dot")
+
+    @server.tool(description="Why a model keeps growing. Finds the input segment whose repetition keeps reaching "
+                             "new states in the job's latest hypothesis (a counter candidate; or pass `segment`, and "
+                             "`prefix` to pump from), then checks on the system whether prefix + segment^k stays "
+                             "distinguishable beyond the hypothesis, and which numeric raw fields, or differences of "
+                             "two, change steadily with k (what is counted), and whether another segment takes the "
+                             "count back (push/pop: a stack or depth, context-free). A confirmed counter or stack has "
+                             "no finite model: drop its inputs, or bound it in the adapter. confirm=false: the "
+                             "hypothesis only.")
+    @guard_target
+    def diagnose_growth(job_id: str | None = None, segment: list[str] | None = None,
+                        prefix: list[str] | None = None, confirm: bool = True,
+                        max_queries: int = 300) -> dict[str, Any]:
+        """Find, confirm and explain a counter behind a growing hypothesis.
+
+        :param job_id: Learning job ID.
+        :param segment: Segment to pump instead of the automatic candidates.
+        :param prefix: Word to pump from instead of the candidate's access word.
+        :param confirm: Run words on the system; without, report the hypothesis's pump chains only.
+        :param max_queries: Most words to check on the system.
+        :return: Pump chains, or the confirmation with counting fields, cause and next step.
+        """
+        model = _model(job_id)
+        if not confirm:
+            return {"pumps": growth.pumps(model, top=5, segments=[segment] if segment else None)}
+        runner = growth.project_runner(project, jobs.get(job_id).bounds)
+        return growth.diagnose(model, runner, segment, prefix, max_queries)
 
     @server.tool(description="Shortest input word (from the initial state, or `start`) whose last output contains "
                              "`output` (or matches it as a regex with regex=true), according to the learned model.")

@@ -5,6 +5,7 @@ stdout. The adapter's own prints go to stderr, so they cannot corrupt the protoc
 
 Adapter workers: {"op": "load", "path": ..., "config": {...}, "worker": i} | {"op": "reset"}
                  | {"op": "step", "input": name, "params": {param: class name}}
+                 | {"op": "reusable", "traces": [[raw, ...], ...]}  -> reusable prefix length per trace
 Mapper workers:  {"op": "load_mapper", "path": ...} | {"op": "map", "raws": [...]}  -> one symbol (str) per raw
 Both:            {"op": "ping"} | {"op": "shutdown"}
 Responses: {"ok": true, "result": ...} | {"ok": false, "kind": "adapter_error"|"protocol_error", "error": ...,
@@ -116,7 +117,8 @@ def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
     _State.adapter = adapter
     _State.actions = actions
     return {"adapter": classes[0].__name__, "inputs": {k: v["doc"] for k, v in actions.items()},
-            "params": {k: {p: list(cs) for p, cs in v["params"].items()} for k, v in actions.items() if v["params"]}}
+            "params": {k: {p: list(cs) for p, cs in v["params"].items()} for k, v in actions.items() if v["params"]},
+            "reusable_prefix": classes[0].reusable_prefix is not Adapter.reusable_prefix}
 
 
 def _handle(req: dict[str, Any]) -> Any:
@@ -141,6 +143,8 @@ def _handle(req: dict[str, Any]) -> Any:
     if op == "reset":
         _State.adapter.reset()
         return None
+    if op == "reusable":
+        return [max(0, min(int(_State.adapter.reusable_prefix(list(raws))), len(raws))) for raws in req["traces"]]
     if op == "step":
         name = req["input"]
         if name not in _State.actions:

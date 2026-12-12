@@ -6,8 +6,10 @@ the abstraction breaks. Work only on systems you are authorized to test.
 
 Learning assumes the system, as your abstraction shows it, is finite-state: its behaviour is a regular language.
 Anything that depends on an unbounded count or nesting (how many items or lines, add/remove that must balance,
-depth, ever-new ids) is not, and the model never stops growing. Keep that out of the abstraction: bounded classes
-in the mapper, fresh or bounded values in the adapter, or leave the input out.
+depth, ever-new ids) is not, and the model never stops growing. Ids and values that only show in the outputs go
+to bounded classes in the mapper. A system that itself counts or nests cannot be fixed in the mapper (it still
+counts behind the symbols): leave the inputs out, or bound them (`start_learning(bounds=...)` for a count of
+inputs, the adapter for a count of observed values). `diagnose_growth` tells which case you have.
 
 Otchri learns Mealy machines, and that stays the right choice even when the outputs are only accept/reject or
 success/failure, where a DFA or Moore machine might look more natural: keep such outputs as Mealy output symbols
@@ -85,8 +87,15 @@ notes and open questions recorded so far. Do not redo what it already covers.
    - `output_or_reset`: same inputs and classes, different outputs. The raw diff shows what the mapper drops
      (refine it with `set_mapper`), or reset leaks state (fix the adapter).
    - `outputs_too_fine`: too many symbols; drop the volatile field the report shows.
-   - `unbounded_state`: outputs are stable but the model grows along a segment repeated back to back. Do not raise the
-     state budget: change how the adapter concretizes that input, or leave it out.
+   - `unbounded_state`: outputs are stable but repeating the segment in `pumps` keeps reaching new states. Do not
+     raise the state budget. Run `diagnose_growth(job_id)`: it checks the segment on the system and names what it
+     counts. `counter` or `nesting` (another segment takes the count back: a stack or depth) has no finite model;
+     there are two fixes. Leave the inputs out, or bound them: for a count of inputs, `start_learning(bounds=[{"up":
+     [...], "down": [...], "max": 3}])` (past the depth, `up` inputs are not taken and output `(bounded)`; stored
+     traces stay valid); for a count of observed values (a term, a lag), the adapter tracks it and answers the input
+     as not taken past a small bound. Then load the adapter with `same_as` and give it `reusable_prefix` (see
+     adapter_contract), so the stored traces are reused up to the bound. The model then holds within the bound;
+     say so when you report it. `periodic` or `bounded`: finite after all; let it run or raise `max_states`.
    - `budget`: the system has more states than `max_states`; start again with a larger one.
    - `terminal_violation`: an output declared in TERMINAL was followed by another one. Take it out of TERMINAL or
      make the mapper tell the absorbing case apart.
