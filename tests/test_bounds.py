@@ -1,167 +1,214 @@
-"""Bounds in the core (inputs not taken past a depth) and partial trace reuse (Adapter.reusable_prefix)."""
+"""Input bounds, output accounting, and trace reuse across adapter versions."""
 
 from __future__ import annotations
 
-import textwrap
-
 import pytest
-from conftest import load_counter
-from conftest import wait_job as _wait
+from conftest import COUNTER_ADAPTER, FIXTURES, MAPPER, load_counter, wait_job
 
 from otchri.analysis import model as analysis
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds
-from otchri.learning.jobs import Jobs
+from otchri.learning.jobs import Jobs, ProjectSUL
 
 PUSH_POP = [{"up": ["inc"], "down": ["dec"], "max": 3}]
+SINGLE_INCREMENT = [{"up": ["inc"], "max": 1}]
+REUSABLE_COUNTER_ADAPTER = FIXTURES / "reusable_counter_adapter.py"
+CAPPED_COUNTER_CONFIG = {"limit": 2, "expose_count": True}
+TAKEN_MAPPER = """\
+def abstract(raw):
+    if raw.get("taken") is False:
+        return "-"
+    return "ok" if raw["ok"] else "no"
+"""
 
 
 def test_mask_and_merge():
-    b = Bounds(PUSH_POP)
+    """A decrement makes room for one increment, and merging restores skipped outputs in place."""
+    bounds = Bounds(PUSH_POP)
     word = ["inc", "inc", "inc", "inc", "dec", "inc", "inc"]
-    assert b.mask(word) == [False, False, False, True, False, False, True]
-    real, mask = b.split(word)
-    assert real == ("inc", "inc", "inc", "dec", "inc") and mask == b.mask(word)
-    assert b.merge(mask, ["a", "b", "c", "d", "e"]) == ["a", "b", "c", BOUNDED, "d", "e", BOUNDED]
-    assert b.merge(mask, ["a", "b"]) == ["a", "b"]  # a prefix of the real outputs gives a prefix
-    # after a terminal output, an input that is not taken answers it (nothing follows a terminal output)
-    assert b.merge(mask, ["a", "b", "X", "X", "X"], terminal={"X"}) == ["a", "b", "X", "X", "X", "X", "X"]
-    assert Bounds([{"up": ["inc"], "max": 1}]).mask(["dec", "inc", "dec", "inc"]) == [False, False, False, True]
+
+    real_word, mask = bounds.split(word)
+
+    assert real_word == ("inc", "inc", "inc", "dec", "inc")
+    assert mask == [False, False, False, True, False, False, True]
+    assert bounds.mask(word) == mask
+    assert bounds.merge(mask, ["a", "b", "c", "d", "e"]) == ["a", "b", "c", BOUNDED, "d", "e", BOUNDED]
+    assert bounds.merge(mask, ["a", "b"]) == ["a", "b"]
 
 
-@pytest.mark.parametrize("spec, message", [
-    ({"max": 2}, "'up'"), ({"up": ["inc"], "max": 0}, "positive"), ({"up": ["inc"], "down": ["inc"], "max": 1},
-                                                                    "both"),
-    ({"up": ["nope"], "max": 1}, "outside the alphabet"), ({"up": ["inc"], "max": 1, "min": 0}, "keys"),
+def test_merge_keeps_an_absorbing_output_at_a_blocked_step():
+    """A skipped input after a terminal response repeats the terminal output."""
+    mask = [False, False, True, False]
+    assert Bounds.merge(mask, ["ok", "closed", "closed"], terminal={"closed"}) == ["ok", "closed", "closed", "closed"]
+
+
+def test_bound_without_down_inputs_keeps_counting():
+    """Only listed down inputs can make room under a bound."""
+    assert Bounds(SINGLE_INCREMENT).mask(["dec", "inc", "dec", "inc"]) == [False, False, False, True]
+
+
+@pytest.mark.parametrize(("spec", "message"), [
+    pytest.param({"max": 2}, "'up'", id="missing-up"),
+    pytest.param({"up": ["inc"], "max": 0}, "positive", id="zero-limit"),
+    pytest.param({"up": ["inc"], "down": ["inc"], "max": 1}, "both", id="overlapping-inputs"),
+    pytest.param({"up": ["nope"], "max": 1}, "outside the alphabet", id="unknown-input"),
+    pytest.param({"up": ["inc"], "max": 1, "min": 0}, "keys", id="unknown-key"),
+    pytest.param({"up": "inc", "max": 2}, "list of input names", id="string-instead-of-list"),
+    pytest.param({"up": ["inc", "inc"], "max": 2}, "duplicate inputs", id="duplicate-input"),
 ])
 def test_bad_bounds_are_rejected(spec, message):
+    """Report the specific configuration error before constructing a tracker."""
     with pytest.raises(ValueError, match=message):
         Bounds([spec], ["inc", "dec"])
 
 
 @pytest.fixture
 def counter(project, tmp_path):
-    return load_counter(project, tmp_path)
+    """Expose the real counter depth in traces while keeping the learner's ok/no alphabet."""
+    return load_counter(project, tmp_path, expose_count=True)
 
 
-def test_bounded_counter_converges_and_reuses_unbounded_traces(counter):
-    jobs = Jobs(counter)
-    first = _wait(jobs.start(max_states=5, walks_per_state=20, walk_len=12))
-    assert first["refinement_report"]["cause"] == "unbounded_state"
-    st = _wait(jobs.start(max_states=10, walks_per_state=20, walk_len=12, bounds=PUSH_POP))
-    assert st["status"] == "done", st
-    assert st["hypothesis_states"] == 4  # depth 0..3
-    assert st["reused_from_store"] > 0  # the unbounded job's runs answer bounded queries
-    job = jobs.get(st["job_id"])
+@pytest.mark.parametrize(("algorithm", "workers"), [
+    pytest.param("kv", 1, id="kv"),
+    pytest.param("kv", 2, id="kv-parallel"),
+    pytest.param("lsharp", 1, id="lsharp"),
+])
+def test_bounded_learning_reuses_safe_prefix_and_limits_all_live_runs(counter, algorithm, workers, monkeypatch):
+    """Check the learned bound and every concrete job run, including worker isolation probes."""
+    seed = counter.run_word(["inc"] * 4)
+    assert seed["steps"][-1]["raw"]["n"] == 4
+
+    adaptive_outputs = []
+    adaptive_query = ProjectSUL.adaptive_query
+
+    def record_adaptive_outputs(sul, word, ads):
+        inputs, outputs = adaptive_query(sul, word, ads)
+        adaptive_outputs.append(outputs)
+        return inputs, outputs
+
+    monkeypatch.setattr(ProjectSUL, "adaptive_query", record_adaptive_outputs)
+    job = Jobs(counter).start(algorithm=algorithm, workers=workers, bounds=PUSH_POP,
+                              max_states=10, walks_per_state=20, walk_len=12)
+    status = wait_job(job)
+
+    assert status["status"] == "done", status
+    assert status["hypothesis_states"] == 4
+    started = next(event for event in job.events if event["type"] == "started")
+    first_hypothesis = next(event for event in job.events if event["type"] == "hypothesis")
+    assert started["seeded_traces"] == 1
+    assert first_hypothesis["reused"] > 0
+    assert job.workers == workers
     assert job.brief()["bounds"] == ["['inc'] taken at most 3 deep (['dec'] take one back)"]
-    model = job.latest_model
-    assert analysis.run(model, ["inc"] * 4)["steps"][-1]["output"] == BOUNDED
-    assert analysis.run(model, ["inc"] * 4 + ["dec", "inc"])["steps"][-1]["output"] == "ok"
-    # the system never saw a 4th net inc from the bounded job
-    for t in counter.store.traces(counter.adapter_id, mapper=counter.mapper_id):
-        if counter.store.run(t.run_id).get("job_id") == st["job_id"]:
-            depth = 0
-            for a in t.actions:
-                depth = depth + 1 if a == "inc" else max(0, depth - 1)
-                assert depth <= 3
+    assert analysis.run(job.latest_model, ["inc"] * 4)["steps"][-1]["output"] == BOUNDED
+    assert analysis.run(job.latest_model, ["inc"] * 4 + ["dec", "inc"])["steps"][-1]["output"] == "ok"
+    if algorithm == "lsharp":
+        assert any(BOUNDED in outputs for outputs in adaptive_outputs)
+
+    runs = counter.store.list_runs(limit=int(counter.store.counts()["queries"]))
+    job_runs = [run for run in runs if run.get("job_id") == job.id]
+    assert job_runs
+    if workers > 1:
+        assert {run["worker"] for run in job_runs if run["purpose"] == "independence" and "worker" in run} == {0, 1}
+    for run in job_runs:
+        steps = counter.store.run(run["run_id"])["steps"]
+        assert all(step["raw"]["n"] <= 3 for step in steps), run
 
 
 def test_bounds_are_validated_before_the_job_starts(counter):
+    """An input outside the alphabet fails synchronously without registering a job."""
+    jobs = Jobs(counter)
     with pytest.raises(ValueError, match="outside the alphabet"):
-        Jobs(counter).start(bounds=[{"up": ["push"], "max": 2}])
+        jobs.start(bounds=[{"up": ["push"], "max": 2}])
+    assert not jobs.jobs
 
 
-VISIBLE_COUNTER = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+def test_evidence_beyond_the_bound_does_not_count_toward_the_output_budget(project, tmp_path):
+    """An older run exposes ten counts, while the bounded model needs only 0–2 and the skip output."""
+    count_mapper = "def abstract(raw):\n    return str(raw['n'])\n"
+    load_counter(project, tmp_path, expose_count=True, mapper=count_mapper)
+    old_run = project.run_word(["inc"] * 10)
+    bounds = [{"up": ["inc"], "down": ["dec"], "max": 2}]
 
-    class Counter(Adapter):
-        def reset(self):
-            self.n = 0
+    status = wait_job(Jobs(project).start(max_outputs=4, bounds=bounds))
 
-        @action()
-        def inc(self):
-            self.n += 1
-            return {"ok": True, "n": self.n}
-
-        @action()
-        def dec(self):
-            ok = self.n > 0
-            self.n -= ok
-            return {"ok": ok, "n": self.n}
-""")
-
-BOUNDED_COUNTER = VISIBLE_COUNTER.replace('''    def inc(self):
-        self.n += 1
-''', '''    def inc(self):
-        if self.n >= 2:
-            return {"ok": True, "n": self.n, "taken": False}
-        self.n += 1
-''')
-assert BOUNDED_COUNTER != VISIBLE_COUNTER
-
-REUSABLE = BOUNDED_COUNTER + textwrap.indent(textwrap.dedent('''
-    def reusable_prefix(self, raws):
-        for i, raw in enumerate(raws):
-            if raw["n"] >= 2:
-                return i + 1  # from here on, an inc is not taken
-        return len(raws)
-'''), "    ")
-
-TAKEN_MAPPER = "def abstract(raw):\n    return '-' if raw.get('taken') is False else ('ok' if raw['ok'] else 'no')\n"
+    assert status["status"] == "done", status
+    assert status["hypothesis_states"] == 3
+    assert project.store.run(old_run["run_id"])["steps"] == old_run["steps"]
 
 
-def _visible_v1(project, tmp_path):
-    """Load VISIBLE_COUNTER with TAKEN_MAPPER; returns its adapter id."""
-    (tmp_path / "v1.py").write_text(VISIBLE_COUNTER)
-    (tmp_path / "mapper.py").write_text(TAKEN_MAPPER)
-    v1 = project.load_adapter(tmp_path / "v1.py")["adapter_id"]
-    project.set_mapper(tmp_path / "mapper.py")
-    return v1
+@pytest.fixture
+def counter_traces(project, tmp_path):
+    """Seed one trace that crosses the future cap and one that stays below it."""
+    load_counter(project, tmp_path, expose_count=True, mapper=TAKEN_MAPPER)
+    deep_run = project.run_word(["inc"] * 4)
+    shallow_run = project.run_word(["inc", "dec"])
+    return deep_run["run_id"], shallow_run["run_id"]
 
 
-def test_reusable_prefix_keeps_traces_up_to_the_bound(project, tmp_path):
-    v1 = _visible_v1(project, tmp_path)
-    jobs = Jobs(project)
-    _wait(jobs.start(max_states=5, walks_per_state=20, walk_len=12))
-    old = project.store.traces(v1, mapper=project.mapper_id)
-    assert any(t.raws[-1]["n"] > 2 for t in old)
+def test_reusable_prefix_keeps_traces_up_to_the_bound(project, counter_traces):
+    """Full replay finds the changed increment; prefix replay retains exactly the valid evidence."""
+    deep_run_id, shallow_run_id = counter_traces
+    previous_id = project.adapter_id
+    original = {trace.run_id: trace for trace in project.store.traces(previous_id, mapper=project.mapper_id)}
 
-    (tmp_path / "v2.py").write_text(BOUNDED_COUNTER)  # bounded, but without reusable_prefix
-    plain = project.load_adapter(tmp_path / "v2.py", same_as=v1)["same_as"]
-    assert not plain["ok"] and plain["inherited_traces"] == 0
+    plain = project.load_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)["same_as"]
+    assert plain["ok"] is False
+    assert plain["old_run"] == deep_run_id
+    assert plain["step"] == 2
 
-    (tmp_path / "v3.py").write_text(REUSABLE)
-    loaded = project.load_adapter(tmp_path / "v3.py", same_as=v1)
+    loaded = project.load_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)
     reuse = loaded["same_as"]
-    assert reuse["ok"] and reuse["cut_by_reusable_prefix"] > 0, reuse
-    inherited = {t.run_id: t for t in project.store.traces(loaded["adapter_id"], mapper=project.mapper_id)}
-    old_ids = {t.run_id for t in old}
-    assert len(old_ids & set(inherited)) == reuse["inherited_traces"]  # the rest: the replayed sample, its own
-    for t in old:
-        if t.run_id in inherited:
-            cut = inherited[t.run_id]
-            assert len(cut.actions) <= len(t.actions) and cut.actions == t.actions[:len(cut.actions)]
-            assert all(raw["n"] < 2 for raw in cut.raws[:-1])  # nothing kept past the bound
 
-    st = _wait(jobs.start(max_states=10, walks_per_state=20, walk_len=12))
-    assert st["status"] == "done" and st["hypothesis_states"] == 3, st  # n = 0, 1, 2
-    assert st["reused_from_store"] > 0
+    assert reuse["ok"], reuse
+    assert reuse["inherited_traces"] == 2
+    assert reuse["cut_by_reusable_prefix"] == 1
+    traces = {trace.run_id: trace for trace in project.store.traces(loaded["adapter_id"], mapper=project.mapper_id)}
+    deep = traces[deep_run_id]
+    assert deep.actions == ("inc", "inc")
+    assert deep.raws == original[deep_run_id].raws[:2]
+    assert traces[shallow_run_id] == original[shallow_run_id]
 
-
-def test_bounds_hold_for_lsharp_adaptive_queries(counter):
-    st = _wait(Jobs(counter).start(algorithm="lsharp", max_states=10, walks_per_state=20, walk_len=12,
-                                   bounds=PUSH_POP))
-    assert st["status"] == "done" and st["hypothesis_states"] == 4, st
+    status = wait_job(Jobs(project).start(max_states=10, walks_per_state=20, walk_len=12))
+    assert status["status"] == "done", status
+    assert status["hypothesis_states"] == 3
 
 
-def test_a_cut_is_passed_down_to_later_versions(project, tmp_path):
-    v1 = _visible_v1(project, tmp_path)
-    _wait(Jobs(project).start(max_states=5, walks_per_state=20, walk_len=12))
-    (tmp_path / "v2.py").write_text(REUSABLE)
-    v2 = project.load_adapter(tmp_path / "v2.py", same_as=v1)["adapter_id"]
-    (tmp_path / "v3.py").write_text(BOUNDED_COUNTER + "\n# a refactor of v2, without reusable_prefix\n")
-    v3 = project.load_adapter(tmp_path / "v3.py", same_as=v2)
-    assert v3["same_as"]["ok"], v3
-    cut = {t.run_id: len(t.actions) for t in project.store.traces(v2, mapper=project.mapper_id)}
-    for t in project.store.traces(v3["adapter_id"], mapper=project.mapper_id):
-        if t.run_id in cut:
-            assert len(t.actions) <= cut[t.run_id]  # never the steps past the bound again
+def test_cached_blocked_input_counts_as_an_extra_output(counter):
+    """A synthetic bounded output exceeds the output budget even when its real prefix is cached."""
+    counter.run_word(["inc"])
+
+    status = wait_job(Jobs(counter).start(alphabet=["inc"], bounds=SINGLE_INCREMENT, max_outputs=1))
+
+    assert status["status"] == "needs_refinement", status
+    report = status["refinement_report"]
+    assert report["kind"] == "output_variety"
+    assert report["bounded_output"] == BOUNDED
+    assert report["distinct_outputs"] == 2
+    assert status["system_queries"] == 0
+
+
+def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(project, tmp_path):
+    """A skipped input after an absorbing output does not consume another output slot."""
+    load_counter(project, tmp_path, mapper=MAPPER + "\nTERMINAL = {'ok'}\n")
+    project.run_word(["inc"])
+
+    job = Jobs(project).start(alphabet=["inc"], bounds=SINGLE_INCREMENT, max_outputs=1)
+    status = wait_job(job)
+
+    assert status["status"] == "done", status
+    assert status["system_queries"] == 0
+    assert [step["output"] for step in analysis.run(job.latest_model, ["inc", "inc"])["steps"]] == ["ok", "ok"]
+
+
+def test_a_cut_is_passed_down_to_later_versions(project, counter_traces):
+    """A later revision inherits the same truncated run even without a prefix hook of its own."""
+    deep_run_id, _ = counter_traces
+    bounded = project.load_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=project.adapter_id)
+    assert bounded["same_as"]["cut_by_reusable_prefix"] == 1
+    bounded_id = bounded["adapter_id"]
+
+    later = project.load_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=bounded_id)
+
+    assert later["same_as"]["ok"], later
+    traces = {trace.run_id: trace for trace in project.store.traces(later["adapter_id"], mapper=project.mapper_id)}
+    assert traces[deep_run_id].actions == ("inc", "inc")
+    assert [raw["n"] for raw in traces[deep_run_id].raws] == [1, 2]

@@ -5,15 +5,16 @@ import threading
 
 import anyio
 import pytest
-from conftest import load_conn, mealy
+from conftest import load_conn, load_counter, mealy, wait_job
 from mcp import Client
 
 from otchri.analysis.model import model_from_dict
-from otchri.learning.jobs import Job
+from otchri.learning.jobs import Job, Jobs
 from otchri.server.app import build_server
 
 
 def _call(project, calls):
+    """Run ordered tool calls in a fresh MCP session attached to the project."""
     async def go():
         async with Client(build_server(project)) as client:
             return [await client.call_tool(name, args) for name, args in calls]
@@ -37,6 +38,33 @@ def test_tool_errors_are_reported(project):
     (res,) = _call(project, [("run_word", {"inputs": ["login"]})])
     assert res.is_error
     assert "NoAdapter" in res.content[0].text
+
+
+def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
+    """A restored hypothesis can be inspected with any mapper, but live probes require the original one."""
+    load_counter(project, tmp_path)
+    job = Jobs(project).start(max_states=8, stop_on_counter=False)
+    status = wait_job(job)
+    assert status["status"] == "needs_refinement", status
+    assert status["refinement_report"]["kind"] == "state_budget"
+    (confirmed,) = _call(project, [("diagnose_growth", {"job_id": job.id})])
+    assert not confirmed.is_error, confirmed.content
+    assert confirmed.structured_content["cause"] == "nesting"
+
+    mapper_path = tmp_path / "other_mapper.py"
+    mapper_path.write_text("def abstract(raw):\n    return 'same'\n")
+    project.set_mapper(mapper_path)
+    queries_before = project.store.counts()["queries"]
+    rejected, preview = _call(project, [
+        ("diagnose_growth", {"job_id": job.id}),
+        ("diagnose_growth", {"job_id": job.id, "confirm": False}),
+    ])
+
+    assert rejected.is_error
+    assert "requires the job's adapter, mapper, and input partition" in rejected.content[0].text
+    assert not preview.is_error, preview.content
+    assert preview.structured_content["pumps"][0]["segment"] == ["inc"]
+    assert project.store.counts()["queries"] == queries_before
 
 
 @pytest.mark.parametrize("tool", ["list_runs", "budget_status"])
@@ -120,13 +148,22 @@ def test_learning_tools_over_mcp(shop_project):
     assert {"set_mapper", "start_learning", "job_status"} <= tools
 
 
-def test_playbook_prompt(project):
+def test_playbook_prompt_uses_the_tool_text(project):
+    """The learning prompt adds the requested target to the same guide the tool serves."""
+    target = "Compare two implementations"
+
     async def go():
         async with Client(build_server(project)) as client:
-            return await client.get_prompt("otchri_learn", {"target": "http://x"})
+            guide = await client.call_tool("playbook", {})
+            prompt = await client.get_prompt("otchri_learn", {"target": target})
+            return guide, prompt
 
-    res = anyio.run(go)
-    assert "probe_volatility" in res.messages[0].content.text
+    guide, prompt = anyio.run(go)
+    assert not guide.is_error, guide.content
+    text = guide.content[0].text
+    assert "probe_volatility" in text
+    assert "compare_models" in text
+    assert prompt.messages[0].content.text.rstrip("\n") == f"{text}\n\nTarget: {target}"
 
 
 def test_a_running_job_owns_the_target(project, tmp_path):
@@ -202,6 +239,7 @@ def test_state_labels_follow_the_finished_snapshot_and_survive_reopening(project
 
 
 def test_model_and_bookkeeping_tools(project, tmp_path):
+    """Exercise model and evidence tools and compare both saved models in a fresh session."""
     load_conn(project, tmp_path)
     (tmp_path / "conn2.py").write_text((tmp_path / "conn.py").read_text().replace('"DATA"', '"DATA2"'))
     learn = [("start_learning", {"walks_per_state": 10}), ("job_status", {"wait_s": 60, "verbose": True})]
@@ -241,29 +279,22 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert "s1 [greeted]" in text.content[0].text
     assert bad_state.is_error and "no state 's99'" in bad_state.content[0].text
     assert second.structured_content["status"] == "done"
-    a, b = (j["job_id"] for j in jobs.structured_content["result"])
+    job_a = first.structured_content["job_id"]
+    job_b = second.structured_content["job_id"]
+    assert {job["job_id"] for job in jobs.structured_content["result"]} == {job_a, job_b}
     assert sum(v["current"] for v in adapters.structured_content["result"]) == 1
     assert observed.structured_content["conflicts"] == 0
     assert run.structured_content["run_id"] == 1
     assert no_run.is_error and "no run" in no_run.content[0].text
     assert loaded.structured_content["adapter_id"] != first.structured_content["params"]["adapter_id"]
 
-    # job ids live as long as the server: compare the two implementations within one session
-    async def compare():
-        from mcp import Client
-
-        from otchri.server.app import build_server
-
-        async with Client(build_server(project)) as client:
-            await client.call_tool("start_learning", {"walks_per_state": 10})
-            await client.call_tool("job_status", {"wait_s": 60})
-            await client.call_tool("load_adapter", {"path": str(tmp_path / "conn.py")})
-            await client.call_tool("start_learning", {"walks_per_state": 10})
-            await client.call_tool("job_status", {"wait_s": 60})
-            listed = (await client.call_tool("list_jobs", {})).structured_content["result"]
-            return (await client.call_tool("compare_models", {"job_a": listed[-2]["job_id"],
-                                                              "job_b": listed[-1]["job_id"]})).structured_content
-
-    diff = anyio.run(compare)
-    assert not diff["equivalent"]
-    assert {(d["output_a"], d["output_b"]) for d in diff["differences"]} == {("DATA2", "DATA")}
+    queries_before = project.store.counts()["queries"]
+    (comparison,) = _call(project, [("compare_models", {"job_a": job_a, "job_b": job_b})])
+    assert not comparison.is_error, comparison.content
+    diff = comparison.structured_content
+    assert diff["equivalent"] is False
+    assert diff["difference_kinds"] == 1
+    witness = diff["differences"][0]
+    assert witness["word"] == ["hello", "data"]
+    assert (witness["output_a"], witness["output_b"]) == ("DATA", "DATA2")
+    assert project.store.counts()["queries"] == queries_before

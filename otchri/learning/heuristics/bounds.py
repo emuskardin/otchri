@@ -37,7 +37,12 @@ class Bounds:
             unknown_keys = set(spec) - {"up", "down", "max"}
             if unknown_keys:
                 raise ValueError(f"a bound has keys up, down and max, not {sorted(unknown_keys)}")
-            up, down, top = list(spec.get("up") or []), list(spec.get("down") or []), spec.get("max")
+            up, down, top = spec.get("up", []), spec.get("down", []), spec.get("max")
+            for name, inputs in (("up", up), ("down", down)):
+                if not isinstance(inputs, list) or any(not isinstance(a, str) for a in inputs):
+                    raise ValueError(f"a bound's {name!r} must be a list of input names")
+                if len(inputs) != len(set(inputs)):
+                    raise ValueError(f"a bound's {name!r} contains duplicate inputs")
             if not up:
                 raise ValueError("a bound needs at least one 'up' input")
             if not isinstance(top, int) or isinstance(top, bool) or top < 1:
@@ -48,7 +53,7 @@ class Bounds:
                 unknown = sorted((set(up) | set(down)) - set(alphabet))
                 if unknown:
                     raise ValueError(f"the bound names inputs outside the alphabet: {unknown}")
-            self.specs.append({"up": up, "down": down, "max": top})
+            self.specs.append({"up": list(up), "down": list(down), "max": top})
         # per input, the bounds it moves (+1 up, -1 down); trackers read this instead of scanning the specs
         self.limits = [s["max"] for s in self.specs]
         self.effects: dict[str, list[tuple[int, int]]] = {}
@@ -82,6 +87,15 @@ class Bounds:
         """
         mask = self.mask(word)
         return tuple(taken(word, mask)), mask
+
+    def prefix_length(self, word: Sequence[str]) -> int:
+        """Length of a real trace's prefix before the first input this bound would skip.
+
+        :param word: Abstract inputs of the stored trace.
+        :return: Number of steps that can seed the bounded learner.
+        """
+        tracker = self.tracker()
+        return next((i for i, a in enumerate(word) if tracker.blocked(a)), len(word))
 
     @staticmethod
     def merge(mask: Sequence[bool], real_outputs: Sequence[str], terminal: Collection[str] = ()) -> list[str]:

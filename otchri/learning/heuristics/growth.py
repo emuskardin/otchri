@@ -15,9 +15,9 @@ Four steps:
   nesting   whether another segment w takes the count back step by step (u·v^k·w^k behaves like u): balanced,
             context-free behaviour (a stack or a depth) rather than a plain counter.
 
-A confirmed counter or stack cannot be learned as it is: drop the inputs that drive it, or bound it in the adapter
-(track the count or depth; past a small bound the input is not taken). A larger state budget or a coarser mapper
-does not help: the system keeps counting.
+The confirmation is a finite probe. It can find evidence of continued counting, but a system with a higher
+limit can give the same answers. For behavior that depends on a genuinely unbounded count, drop the inputs
+that drive it or bound the count.
 """
 
 from __future__ import annotations
@@ -188,6 +188,10 @@ def _pumps(g: _Graph, top: int, segments: list[list[str]] | None) -> list[tuple[
     :param segments: Segments to try instead of the automatic candidates.
     :return: (segment, start state index, chain) per chain, longest tail first.
     """
+    if segments:
+        unknown = sorted({a for seg in segments for a in seg} - set(g.inputs))
+        if unknown:
+            raise ValueError(f"inputs outside the hypothesis alphabet: {unknown}")
     cands = {tuple(s) for s in segments} if segments else _candidates(g)
     best: list[tuple[tuple[int, int, int, int], tuple[str, ...], int]] = []
     for seg in cands:
@@ -271,13 +275,13 @@ def _flatten(raw: Any, prefix: str = "", out: dict[str, float] | None = None, de
     return out
 
 
-def _period(raws: list[Any]) -> int | None:
-    """The period of raw observations that change and then come back (a modular counter, finite after all).
+def _period(observations: list[Any]) -> int | None:
+    """Find a recurring pattern in the observations across repetition counts.
 
-    :param raws: Raw observation after u·v^k, by k.
+    :param observations: Raw values or separating output witnesses, by repetition count.
     :return: Smallest period seen repeating in full at least once, or None.
     """
-    keys = [json.dumps(r, sort_keys=True, default=str) for r in raws]
+    keys = [json.dumps(r, sort_keys=True, default=str) for r in observations]
     if len(set(keys)) < 2:
         return None  # nothing visible changes: the raw observations cannot tell a period from a hidden counter
     for p in range(1, len(keys) // 2 + 1):
@@ -349,7 +353,12 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
     :param max_queries: Most words to run.
     :return: Diagnosis: the chain, the confirmation per repetition, counting fields, cause and next step.
     """
+    if max_queries < 1:
+        raise ValueError("max_queries must be positive")
     g = _Graph(model)
+    unknown = sorted(set(prefix or []) - set(g.inputs))
+    if unknown:
+        raise ValueError(f"inputs outside the hypothesis alphabet: {unknown}")
     found = _pumps(g, 3, [segment] if segment else None)
     if not found:
         return {"cause": "no_pump", "explanation": "No input segment drives a chain of distinct states in the "
@@ -390,7 +399,7 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
         return tried
 
     k_max = min(MAX_K, max(3 * length, 24))  # beyond the hypothesis, and long enough to see a short period twice
-    steps, raws, symbols, stopped, error = [], [], [], None, None
+    steps, raws, symbols, witnesses, stopped, error = [], [], [], [], None, None
     for k in range(k_max):
         base = u + seg * k
         separated = None
@@ -402,7 +411,10 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
             if not raws and base:
                 raws.append(a[1][len(base) - 1])
                 symbols.append(a[0][len(base) - 1])
-            if a[0][len(base):] != b[0][len(base) + len(seg):]:
+            before, after = a[0][len(base):], b[0][len(base) + len(seg):]
+            if before != after:
+                i = next(i for i, (x, y) in enumerate(zip(before, after, strict=True)) if x != y)
+                witnesses.append((d[:i + 1], before[:i + 1], after[:i + 1]))
                 raws.append(b[1][len(base) + len(seg) - 1])
                 symbols.append(b[0][len(base) + len(seg) - 1])
                 separated = d
@@ -415,14 +427,20 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
             break
     confirmed_to = stopped if stopped is not None else len(steps)
     distinct = confirmed_to + 1
-    beyond = distinct > length  # the system tells more repetitions apart than the hypothesis has
+    growing = stopped is None and error is None and distinct > length
     pop = best["undone_by"] or (growth[1] if growth else None)
-    balanced = _balanced(ask, u, seg, pop, seps, min(confirmed_to, 10)) if pop and beyond else None
     fields = counting_fields(raws, symbols) if len(raws) >= 3 else {"fields": [], "fields_found": 0,
                                                                     "symbols": "unknown"}
     seen = _period(raws)
-    # the raw observations may cycle while the state behind them does not: a visible toggle over a hidden counter
-    period = None if seen is not None and _period_refuted(ask, u, seg, seen, steps) else seen
+    # Raw fields can cycle over a hidden counter, or stay constant over an observable cycle.
+    raw_period_refuted = seen is not None and error is None and _period_refuted(ask, u, seg, seen, steps)
+    period = None if raw_period_refuted else seen
+    period_source = "raw observations"
+    if period is None and error is None:
+        candidate = _period(witnesses)
+        if candidate is not None and candidate != seen and not _period_refuted(ask, u, seg, candidate, steps):
+            period, period_source = candidate, "separating outputs"
+    balanced = _balanced(ask, u, seg, pop, seps, min(confirmed_to, 10)) if pop and growing and period is None else None
     report: dict[str, Any] = {
         "segment": seg, "access": u, "model_chain": length, "separating_suffixes": seps[:6],
         "suffix_growth": {"prefix": growth[0], "block": growth[1], "suffix": growth[2]} if growth else None,
@@ -431,73 +449,78 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
         "other_candidates": [_describe(g, *other) for other in found[1:]]}
     if error:
         report["stopped_by"] = error
-    if seen != period:
+    if raw_period_refuted:
         report["raw_period_refuted"] = seen
     inputs = sorted(set(seg))
     if period is not None:
         report["cause"] = "periodic"
         report["period"] = period
         report["explanation"] = (
-            f"The raw observations after repeating {seg} come back every {period} repetitions: the system cycles "
-            "through finitely many values along this segment rather than counting without bound.")
-        report["next"] = ("Finite, so learning can converge: let it run or raise max_states to cover the cycle; "
-                          "if the hypothesis keeps growing, try the other candidates (segment=).")
-    elif beyond and balanced and balanced["balanced"]:
+            f"The {period_source} after repeating {seg} come back every {period} repetitions, and the sampled "
+            "suffixes did not rule out a cycle.")
+        report["next"] = ("Let learning continue or raise max_states to cover the cycle; if the hypothesis keeps "
+                          "growing, try the other candidates (segment=).")
+    elif growing and balanced and balanced["balanced"]:
         report["cause"] = "nesting"
         report["explanation"] = (
-            f"Repeating {seg} from {u or 'the initial state'} gives a new state every time (the system tells "
-            f"{distinct} repetitions apart, the hypothesis {length}), and {pop} takes them back one by one: "
+            f"The system distinguished every consecutive pair up to {distinct - 1} repetitions of {seg} from "
+            f"{u or 'the initial state'} (the hypothesis has a chain of {length} states), and {pop} undoes them: "
             f"after {seg} k times and {pop} k times the system behaves as before, for every k tried "
-            f"(1..{balanced['tried']}). That is balanced, context-free behaviour (a stack or a depth): no finite "
-            "model has it, so more states or a coarser mapper will not converge.")
+            f"(1..{balanced['tried']}). This suggests nesting or a stack with no bound in the tested range.")
         report["next"] = (
             f"Either drop the nesting (leave {inputs} or {sorted(set(pop))} out of the alphabet), or bound "
-            f"the depth: start_learning(bounds=[{_bound(inputs, pop)}]) does it in Otchri when the inputs alone "
-            f"set the depth, or the adapter counts it ({seg} +1, {pop} -1) and past a small depth (2 or 3) answers "
-            f"{seg} as not taken without sending it to the system (then load_adapter and start_learning again).")
-    elif beyond:
+            f"the depth. {_bound_option(seg, pop)}The adapter can track the depth and skip inputs that "
+            "would exceed the chosen limit. Then load_adapter and start_learning again.")
+    elif growing:
         what = ", ".join(f["field"] for f in fields["fields"][:3]) or "a value the raw observations do not show"
         report["cause"] = "counter"
         report["explanation"] = (
-            f"Repeating {seg} from {u or 'the initial state'} gives a new state every time: the system tells "
-            f"{distinct} repetitions apart, more than the {length} the hypothesis has. It counts without "
-            f"bound ({what}; the output symbols are {fields['symbols']} to the count), so it has no finite model: "
-            "more states, or a coarser mapper, will not converge.")
+            f"The system distinguished every consecutive pair up to {distinct - 1} repetitions of {seg} from "
+            f"{u or 'the initial state'} (the hypothesis has a chain of {length} states). This suggests a counter "
+            f"with no bound in the tested range ({what}; the count is {fields['symbols']} in the output symbols).")
         report["next"] = (
             f"Either drop the behaviour that counts (leave {inputs} out of the alphabet, or change how the adapter "
-            f"concretizes them so repeating them changes nothing), or bound it: start_learning(bounds="
-            f"[{_bound(inputs, pop)}]) does it in Otchri when the count follows the inputs alone; a count of "
-            f"observed values ({what}) is bounded in the adapter, which tracks it and, past a small bound (2 or 3), "
-            "answers the input as not taken without sending it to the system (then load_adapter and start_learning "
-            "again).")
+            f"concretizes them so repeating them changes nothing), or bound it. {_bound_option(seg, pop)}"
+            f"A count of observed values ({what}) can be bounded in the adapter. Track the count, skip inputs "
+            "that would exceed the chosen limit, then load_adapter and start_learning again.")
+    elif error:
+        report["cause"] = "inconclusive"
+        report["explanation"] = f"The check of {seg} ended before the planned repetitions finished: {error}."
+        report["next"] = "Let learning continue, or run diagnose_growth with a larger query budget."
     elif stopped is not None and stopped < length - 1:
         report["cause"] = "model_ahead"
         report["explanation"] = (f"The system no longer separates {stopped} and {stopped + 1} repetitions of {seg}, "
                                  "although the hypothesis does: the hypothesis may be wrong there, or the separating "
                                  "suffix depends on more than the count.")
         report["next"] = "Check with run_word and model_query on the word below; try another segment or prefix."
-    else:
+    elif stopped is not None:
         report["cause"] = "bounded"
         report["explanation"] = (
-            f"The system separates {distinct} repetitions of {seg}, no more than the hypothesis has seen "
-            f"({length}): along this segment the count looks bounded (or the separating suffixes stop working "
-            "beyond it).")
+            f"The tested suffixes stopped distinguishing {seg} after {stopped} repetitions. The count may have "
+            "reached a limit, or the suffixes may need to change.")
         report["next"] = ("This segment does not explain the growth; try the other candidates (segment=), or a "
                           "prefix where the count starts elsewhere (prefix=).")
+    else:
+        report["cause"] = "inconclusive"
+        report["explanation"] = f"The check of {seg} did not reach beyond the hypothesis's chain of {length} states."
+        report["next"] = "Let learning continue or check another segment (segment=)."
     return report
 
 
-def _bound(up: list[str], down: list[str] | None) -> str:
-    """A bounds entry for start_learning, as text.
+def _bound_option(up: list[str], down: list[str] | None) -> str:
+    """Suggest an input bound when each segment is a single, distinct input.
 
-    :param up: Inputs that count up.
-    :param down: Segment that counts down, if any (left out when it shares an input with up).
-    :return: JSON text of the bound.
+    :param up: Pumped segment.
+    :param down: Segment that counts down, if any.
+    :return: Suggested call and when it applies, or an empty string.
     """
+    if len(up) != 1 or (down and (len(down) != 1 or up == down)):
+        return ""
     spec: dict[str, Any] = {"up": up}
-    if down and not set(down) & set(up):
-        spec["down"] = sorted(set(down))
-    return json.dumps(spec | {"max": 3})
+    if down:
+        spec["down"] = down
+    return (f"Use start_learning(bounds=[{json.dumps(spec | {'max': 3})}]) if these inputs change the count "
+            "by one whenever taken and no other input changes it. ")
 
 
 def _period_refuted(ask: Callable[[list[str]], tuple[list[str], list[Any]] | None], u: list[str],
@@ -525,7 +548,7 @@ def _period_refuted(ask: Callable[[list[str]], tuple[list[str], list[Any]] | Non
 
 def _balanced(ask: Callable[[list[str]], tuple[list[str], list[Any]] | None], u: list[str], seg: list[str],
               pop: list[str], seps: list[list[str]], k_max: int) -> dict[str, Any] | None:
-    """Whether pushing k times and popping k times returns to the start, while popping k-1 times does not.
+    """Whether pushing and popping k times restores the outputs on the probes.
 
     :param ask: Word runner within the query budget.
     :param u: Access word of the chain's start.

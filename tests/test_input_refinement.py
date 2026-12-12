@@ -2,12 +2,13 @@
 conflict, probed, split (re-abstracting stored traces), and learned exactly."""
 
 import textwrap
+import threading
 
 import pytest
 from conftest import MAPPER, load_counter
 from conftest import wait_job as _wait
 
-from otchri.learning.jobs import Jobs
+from otchri.learning.jobs import Job, Jobs
 from otchri.learning.refine import probe_params
 
 # A vault: open with the right code (two spellings of it behave alike) opens it; a wrong code does not.
@@ -124,8 +125,9 @@ def test_scenario_preserves_an_entire_parameter_group_after_merging(vault):
 
 
 def test_unbounded_counter_is_diagnosed(project, tmp_path):
+    """The state-budget report names the repeated increment when automatic diagnosis is disabled."""
     load_counter(project, tmp_path)
-    st = _wait(Jobs(project).start(max_states=5, walks_per_state=20, walk_len=12))
+    st = _wait(Jobs(project).start(max_states=5, walks_per_state=20, walk_len=12, stop_on_counter=False))
     report = st["refinement_report"]
     assert report["kind"] == "state_budget" and report["cause"] == "unbounded_state"
     assert "inc" in report["deepest_states"]["repeated"]
@@ -140,18 +142,18 @@ def test_counter_signature_is_a_back_to_back_repeat():
 
 
 def test_progress_reports_phase_and_warns_on_steady_growth(project, tmp_path):
+    """Allow enough rounds for the growth warning while the state budget still ends the job."""
     load_counter(project, tmp_path)
-    st = _wait(Jobs(project).start(max_states=14, walks_per_state=20, walk_len=12,
-                                   stop_on_counter=False))
+    st = _wait(Jobs(project).start(max_states=14, walks_per_state=20, walk_len=12, stop_on_counter=False))
     prog = st["progress"]
+    assert st["refinement_report"]["kind"] == "state_budget"
     assert prog["phase"] == "needs_refinement" and prog["round"] >= 10
     assert prog["states_per_round"] == sorted(prog["states_per_round"])  # one more state per round
     assert "finite-state" in prog["warning"] and "still growing" in prog["summary"]
 
 
 def test_progress_while_running(vault):
-    from otchri.learning.jobs import Job
-
+    """Publishing a hypothesis moves progress from startup to its planned equivalence check."""
     job = Job(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
                       "walks_per_state": 5, "walk_len": 4, "max_states": 5, "max_outputs": 5, "seed": 1,
                       "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id})
@@ -162,36 +164,54 @@ def test_progress_while_running(vault):
     assert "test 0 of ~15" in p["summary"]
 
 
-def test_job_status_streams_progress_over_mcp(project, tmp_path):
+def test_job_status_streams_progress_over_mcp(project, tmp_path, monkeypatch):
+    """Observe the growth warning before allowing learning to reach the state budget."""
     import anyio
     from mcp import Client
 
     from otchri.server.app import build_server
 
-    seen = []
+    messages = []
+    monitoring = threading.Event()
+    warning_received = threading.Event()
+    on_hypothesis = Job._on_hypothesis
 
-    async def on_progress(progress, total, message):
-        seen.append(message)
+    def wait_for_monitor(job, hypothesis, learner_round):
+        on_hypothesis(job, hypothesis, learner_round)
+        if job.round == 1:
+            assert monitoring.wait(timeout=10), "the status call never started streaming"
+        elif "warning" in job.progress():
+            assert warning_received.wait(timeout=10), "the status call did not return the growth warning"
 
+    async def on_progress(_progress, _total, message):
+        messages.append(message)
+        monitoring.set()
+
+    monkeypatch.setattr(Job, "_on_hypothesis", wait_for_monitor)
     load_counter(project, tmp_path)
 
     async def go():
         async with Client(build_server(project)) as client:
-            await client.call_tool("start_learning", {"max_states": 14, "walks_per_state": 40, "walk_len": 30,
-                                                     "stop_on_counter": False})
-            # the wait ends early when the growth warning appears; waiting again runs to the end
-            warned = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)
-            res = await client.call_tool("job_status", {"wait_s": 60}, progress_callback=on_progress)
-            return warned.structured_content, res.structured_content
+            start = await client.call_tool("start_learning", {"max_states": 14, "walk_len": 30,
+                                                             "stop_on_counter": False})
+            assert not start.is_error, start.content
+            args = {"job_id": start.structured_content["job_id"], "wait_s": 15}
+            try:
+                warned = await client.call_tool("job_status", args, progress_callback=on_progress)
+            finally:
+                warning_received.set()
+            finished = await client.call_tool("job_status", args, progress_callback=on_progress)
+            return warned.structured_content, finished.structured_content
 
     warned, status = anyio.run(go)
     assert warned["status"] == "running" and "warning" in warned
-    assert status["status"] == "needs_refinement" and "summary" in status
-    assert seen and all(isinstance(m, str) and "queries" in m for m in seen)
+    assert status["status"] == "needs_refinement"
+    assert status["refinement_report"]["kind"] == "state_budget"
+    assert messages and all(isinstance(message, str) and "queries" in message for message in messages)
 
 
 def test_large_alphabet_suggests_learning_per_feature(vault):
-    from otchri.learning.jobs import FEATURE_SIZE, Job
+    from otchri.learning.jobs import FEATURE_SIZE
 
     params = {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "walks_per_state": 5, "walk_len": 4,
               "max_states": 5, "max_outputs": 5, "seed": 1, "adapter_id": vault.adapter_id,

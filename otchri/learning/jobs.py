@@ -20,7 +20,7 @@ import random
 import threading
 import time
 import uuid
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -148,8 +148,6 @@ class ProjectSUL(SUL):
         self.stop, self.max_outputs, self.rng, self.counts = stop, max_outputs, rng, counts
         self.terminal = terminal
         self.outputs = set(self.tree.outputs())  # kept current here instead of re-walking the tree per query
-        if bounds:
-            self.outputs.add(BOUNDED)
         self.purpose = "membership"
         self.hosts: list[AdapterHost | None] = [None]  # None: the project's own adapter host
         self.pool: ThreadPoolExecutor | None = None
@@ -237,6 +235,9 @@ class ProjectSUL(SUL):
                 self.counts["reused"] += 1
         if cached is not None and mask is not None:
             cached = Bounds.merge(mask, cached, self.terminal)
+            if BOUNDED in cached:
+                with self._lock:
+                    self._track_outputs((BOUNDED,))
         return cached, False
 
     def _audit_terminal(self) -> bool:
@@ -366,6 +367,7 @@ class ProjectSUL(SUL):
         :param mask: Inputs that were not taken (bounds), if any: the run holds the taken inputs only.
         :return: None.
         """
+        observed_outputs = symbols
         if mask is not None:
             inputs, symbols = tuple(taken(inputs, mask)), taken(symbols, mask)
         with self._lock:
@@ -383,9 +385,16 @@ class ProjectSUL(SUL):
                                                           "terminal": terminal, "run_id": run_id})
                     if symbol in self.terminal:
                         terminal = symbol
-            self.outputs.update(symbols)
-            if len(self.outputs) > self.max_outputs:
-                raise Stop("output_variety", {"max_outputs": self.max_outputs})
+            self._track_outputs(observed_outputs)
+
+    def _track_outputs(self, symbols: Iterable[str]) -> None:
+        """Check the output budget with the cache lock held, including outputs for blocked inputs."""
+        self.outputs.update(symbols)
+        if len(self.outputs) > self.max_outputs:
+            detail = {"max_outputs": self.max_outputs}
+            if self.bounds and BOUNDED in self.outputs:
+                detail["bounded_output"] = BOUNDED
+            raise Stop("output_variety", detail)
 
     # -- equivalence tests ---------------------------------------------------------------------------------------
     def first_cex(self, tests: Iterable[tuple | Scenario], hypothesis) -> tuple[tuple, tuple] | None:
@@ -565,7 +574,7 @@ class Job:
         self.earlier = False  # restored from an earlier session's event log
         specs = params.get("bounds")
         self.bounds = Bounds(specs, params.get("alphabet")) if specs else None  # validated when the job started
-        self._tails: list[dict[tuple[str, ...], int]] = []  # per hypothesis: pump chain tails, by segment
+        self._tails: deque[dict[tuple[str, ...], int]] = deque(maxlen=GROWTH_ROUNDS)
         self._cleared: dict[tuple[str, ...], int] = {}  # segments the system did not confirm, at their tail then
 
     @classmethod
@@ -688,6 +697,8 @@ class Job:
                        f"~{self._eq_planned}")
         elif self.phase == "membership":
             summary = f"round {self.round + 1}: refining the hypothesis after a counterexample"
+        elif self.phase == "diagnose":
+            summary = f"round {self.round}: checking a growing input segment on the system"
         else:
             summary = "building the first hypothesis"
         summary += f"; {real} queries ({out['queries_per_s']}/s), {_duration(elapsed)}"
@@ -706,9 +717,9 @@ class Job:
                 "(regular). Behaviour that depends on an unbounded count or nesting (items, lines, balanced "
                 "add/remove, depth, a value one side falls behind by) has no finite model and keeps adding states. "
                 "diagnose_growth(job_id) finds the input segment that counts, confirms it on the system and names "
-                "the raw field. A counter has two fixes: leave its inputs out, or bound it in the adapter (past 2 "
-                "or 3 counts the input is not taken). If no counter is confirmed, the system may simply be large: "
-                "let it run or raise max_states.")
+                "any raw field that tracks the count. Leave the counting inputs out, or bound the count with "
+                "start_learning(bounds=[...]) when individual inputs determine it, or in the adapter otherwise. "
+                "If the check is inconclusive, the system may simply be large.")
             summary += f"; still growing (+{growing} states in {GROWTH_WINDOW} rounds)"
         out["summary"] = summary
         return out
@@ -793,6 +804,9 @@ class Job:
         out: dict[str, Any] = {"kind": "time_limit", "time_limit_s": self.params.get("time_limit_s"),
                                "phase": self.phase, "round": self.round,
                                "hypothesis_states": hyps[-1]["states"] if hyps else None}
+        if self.phase == "diagnose":
+            return out | {"likely_final": False, "note": "Time ran out while checking a growing input segment, "
+                          "before equivalence testing of this hypothesis began."}
         if self.phase != "equivalence" or not hyps:
             out["likely_final"] = False
             out["note"] = ("Time ran out while the learner was refining a hypothesis after a counterexample (or "
@@ -845,22 +859,27 @@ class Job:
             return
         for c in chains:
             seg = tuple(c["segment"])
-            tails = [t.get(seg, -1) for t in self._tails[-GROWTH_ROUNDS:]]
-            if tails[-1] < growth.SUSPECT or tails != sorted(tails) or tails[0] == tails[-1]:
-                continue  # not long, or not growing round after round
-            if seg in self._cleared and tails[-1] < self._cleared[seg] + growth.SUSPECT:
+            tail = c["tail"]
+            tails = [t[seg] for t in self._tails if seg in t]
+            if (tail < growth.SUSPECT or len(tails) < GROWTH_ROUNDS
+                    or any(b <= a for a, b in zip(tails, tails[1:], strict=False))):
+                continue  # require observed growth in every round of the window
+            if seg in self._cleared and tail < self._cleared[seg] + growth.SUSPECT:
                 continue  # checked already, and the system did not confirm it
             sul = self._sul
+            self.phase = "diagnose"
             purpose, sul.purpose = sul.purpose, "diagnose"
             try:  # through the job's own cache: the words checked are evidence for learning too
                 diagnosis = growth.diagnose(model, sul.observe, segment=list(seg), max_queries=GROWTH_QUERIES)
             finally:
                 sul.purpose = purpose
-            self._emit({"type": "growth_check", "round": self.round, "segment": list(seg), "tail": tails[-1],
-                        "cause": diagnosis["cause"], "queries": diagnosis.get("queries", 0)})
+            self._eq_base = self.counts["queries"] + self.counts["reused"]
+            self.phase = "equivalence"
+            self._emit({"type": "growth_check", "round": self.round, "segment": list(seg), "tail": tail,
+                        "cause": diagnosis["cause"], "diagnostic_queries": diagnosis.get("queries", 0)})
             if diagnosis["cause"] in ("counter", "nesting"):
                 raise Stop("unbounded_state", {"states": len(model["states"]), "diagnosis": diagnosis})
-            self._cleared[seg] = tails[-1]
+            self._cleared[seg] = tail
             return  # at most one check per hypothesis
 
     # -- parallel workers -------------------------------------------------------------------------------------------
@@ -887,7 +906,8 @@ class Job:
         else:
             self._emit({"type": "independence_check", "workers": n})
             self.independence = parallel.check(p, view, hosts, self.params["alphabet"], self.params["walk_len"],
-                                               self.params["seed"], sul._check_can_start, job_id=self.id)
+                                               self.params["seed"], sul._check_can_start, job_id=self.id,
+                                               bounds=self.bounds)
             self._remember_independence(self.independence)
         self._emit({"type": "independence", **self.independence})
         if not self.independence["ok"]:
@@ -926,8 +946,16 @@ class Job:
 
         :return: Comparable settings saved alongside the check result.
         """
-        return {"mapper": self.params["mapper_id"], "alphabet": sorted(self.params["alphabet"]),
-                "partition": self.abstraction.partition, "walk_len": self.params["walk_len"]}
+        scope = {"mapper": self.params["mapper_id"], "alphabet": sorted(self.params["alphabet"]),
+                 "partition": self.abstraction.partition, "walk_len": self.params["walk_len"]}
+        if self.bounds:
+            scope["bounds"] = self.bounds.specs
+        return scope
+
+    def _learning_view(self) -> View:
+        """Read stored evidence reachable under the job's alphabet and bounds."""
+        return self.project.view(self.params["alphabet"],
+                                 prefix_length=self.bounds.prefix_length if self.bounds else None)
 
     # -- the run ---------------------------------------------------------------------------------------------------
     def _run(self) -> None:
@@ -970,7 +998,7 @@ class Job:
         :return: None.
         """
         p, params = self.project, self.params
-        view = p.view(params["alphabet"])
+        view = self._learning_view()
         self.abstraction = view.abstraction
         if view.conflicts:
             raise Stop("conflict", conflict=view.conflicts[0])
@@ -1017,7 +1045,7 @@ class Job:
         elif stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):
-            self.report = variety_report(p.view(self.params["alphabet"]), stop.kind, stop.detail)
+            self.report = variety_report(self._learning_view(), stop.kind, stop.detail)
         elif stop.kind == "unbounded_state":
             self.report = unbounded_report(stop.detail)
         elif stop.kind == "time_limit":
@@ -1287,7 +1315,8 @@ class Jobs:
                                  **({"bounds": bounds} if bounds else {}),
                                  **({} if stop_on_counter else {"stop_on_counter": False}),
                                  "adapter_id": self.project.adapter_id,
-                                 "mapper_id": self.project.mapper_id}, scenarios)
+                                 "mapper_id": self.project.mapper_id,
+                                 "input_partition": self.project.store.get_meta("partition", {})}, scenarios)
         if owns_target:
             self.project.claim_target(job.id, job.stop_event.set)
         try:

@@ -8,7 +8,8 @@ import pytest
 import uvicorn
 
 ROOT = Path(__file__).resolve().parents[1]
-SHOP_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "shop"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SHOP_FIXTURES = FIXTURES / "shop"
 SHOP_ADAPTER = SHOP_FIXTURES / "adapter.py"
 SHOP_MAPPER = SHOP_FIXTURES / "mapper.py"
 # B2, the shop's deep bug: a payment outlives its cancelled order and confirms the next one
@@ -67,32 +68,15 @@ def load_conn(project, tmp_path, *, reopens=False, terminal=True):
 
 MAPPER = "def abstract(raw):\n    return 'ok' if raw['ok'] else 'no'\n"
 
-COUNTER = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
-
-    class Counter(Adapter):
-        def reset(self):
-            self.n = 0
-
-        @action()
-        def inc(self):
-            self.n += 1
-            return {"ok": True}
-
-        @action()
-        def dec(self):
-            ok = self.n > 0
-            self.n -= ok
-            return {"ok": ok}
-""")
+COUNTER_ADAPTER = FIXTURES / "counter_adapter.py"
 
 
-def load_counter(project, tmp_path, adapter=COUNTER):
-    """Load a counter adapter (inc, dec; COUNTER unless given) and the ok/no MAPPER; returns the project."""
-    (tmp_path / "counter.py").write_text(adapter)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "counter.py")
-    project.set_mapper(tmp_path / "mapper.py")
+def load_counter(project, tmp_path, *, limit=None, expose_count=False, mapper=MAPPER):
+    """Load the counter with an optional cap, optional raw count, and a mapper that defaults to ok/no."""
+    project.load_adapter(COUNTER_ADAPTER, {"limit": limit, "expose_count": expose_count})
+    mapper_path = tmp_path / "counter_mapper.py"
+    mapper_path.write_text(mapper)
+    project.set_mapper(mapper_path)
     return project
 
 
@@ -161,9 +145,7 @@ def shop_job(tmp_path_factory, shop_url):
 
 
 def wait_job(job, timeout: float = 300):
-    """Poll a learning job until it leaves 'running'; return its status."""
-    deadline = time.time() + timeout
-    while job.status == "running" and time.time() < deadline:
-        time.sleep(0.05)
-    assert job.status != "running", "job did not finish"
+    """Wait for a started job and its worker cleanup before inspecting the final status."""
+    job.thread.join(timeout)
+    assert not job.thread.is_alive(), f"job {job.id} did not finish within {timeout:g}s"
     return job.status_dict()

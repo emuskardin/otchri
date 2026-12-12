@@ -480,9 +480,10 @@ class TraceStore:
         args = (aid, aid, mapper, after)
         if not include_failed:
             args += (COMPLETE,)
-        rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM runs r "
-                         f"LEFT JOIN steps s ON s.run_id = r.id WHERE {where} ORDER BY r.id, s.idx", args)
-        cut = self._cuts(aid, after)
+        with self._lock:
+            rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM runs r "
+                             f"LEFT JOIN steps s ON s.run_id = r.id WHERE {where} ORDER BY r.id, s.idx", args)
+            cut = self._cuts(aid, after)
         out = []
         for run_id, rows_of_run in itertools.groupby(rows, key=lambda r: r[0]):
             rows_of_run = list(rows_of_run)

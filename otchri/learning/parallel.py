@@ -29,6 +29,7 @@ from otchri.core.inputs import Combo
 from otchri.core.obstree import Conflict
 from otchri.core.project import Project, Run, View
 from otchri.core.store import INTERFERED
+from otchri.learning.heuristics.bounds import Bounds
 
 MAX_WORKERS = 32
 MIN_WORDS = 8  # reference words in the independence check (at least 2 per worker)
@@ -136,7 +137,8 @@ def _words(view: View, alphabet: list[str], n: int, walk_len: int, rng: random.R
 
 
 def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list[str], walk_len: int,
-          seed: int, check_running: Callable[[], None] | None = None, *, job_id: str | None = None) -> dict[str, Any]:
+          seed: int, check_running: Callable[[], None] | None = None, *, job_id: str | None = None,
+          bounds: Bounds | None = None) -> dict[str, Any]:
     """Compare isolated execution with concurrent execution of the same concrete steps.
 
     :param project: Project that runs and records the experiments.
@@ -147,11 +149,14 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     :param seed: Seed for selecting words and parameter classes.
     :param check_running: Optional callback that raises when execution should stop.
     :param job_id: Job that scheduled the comparison, if any.
+    :param bounds: Limits on the inputs the job can send to the system.
     :return: Independence result with any observed discrepancies or errors.
     """
     n, rng, ab = len(hosts), random.Random(seed), view.abstraction
     started = time.perf_counter()
     words = _words(view, alphabet, n, walk_len, rng)
+    if bounds:
+        words = [bounds.split(word)[0] for word in words]
     steps = {word: [ab.parse(a, rng) for a in word] for word in dict.fromkeys(words)}
     reference = {w: _sequential(project, chosen, check_running, job_id=job_id)[1] for w, chosen in steps.items()}
     rounds = [[words[(r * n + i) % len(words)] for i in range(n)] for r in range(-(-len(words) // n))]

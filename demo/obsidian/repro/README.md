@@ -22,9 +22,6 @@ One finding from the demo run is left out on purpose: after moving `A.md` to `su
 `[up](A.md)` still reaches the root `A.md` under the server's resolution rules (Markdown links fall back to the file
 name, as in Obsidian); it only breaks in renderers that resolve Markdown links strictly by path. Not a bug.
 
-`issues/` has a ready issue for each of the first three cases (`*.md`), each with a self-contained Node script
-(`*.mjs`) that needs only `npm i @modelcontextprotocol/sdk` and the server package, for the maintainers to run.
-
 ## Getting them fixed
 
 Both projects are on GitHub, MIT-licensed and active:

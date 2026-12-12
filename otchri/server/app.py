@@ -29,24 +29,9 @@ from otchri.learning.refine import probe_params as probe_param_classes
 from otchri.learning.refine import volatility
 
 INSTRUCTIONS = """\
-Otchri learns a state machine (Mealy machine) of a stateful system by active automata learning (AALpy).
-You supply the abstraction: an adapter that turns abstract inputs into concrete requests, and later a mapper that
-turns concrete observations into abstract output symbols. Otchri runs the queries, stores every concrete trace,
-learns, and tells you where the abstraction breaks.
-
-Assumption: the system, as your abstraction shows it, is finite-state (its behaviour is a regular language).
-Behaviour that depends on an unbounded count or nesting (how many items or lines, balanced add/remove, depth,
-ever-new ids) is not, and learning keeps adding states. Abstract it to a few bounded classes (mapper), drive it with
-fresh or bounded values (adapter), or leave it out of the alphabet.
-
-Learn one feature at a time: cost grows quickly with the input alphabet (and less with the outputs), so pick a
-small alphabet per run (about 4-8 inputs) with start_learning(alphabet=[...]) rather than the whole system at once.
-
-Workflow: adapter (adapter_contract, load_adapter, validate_adapter) -> mapper (probe_volatility, mapper_contract,
-set_mapper) -> learn (start_learning, job_status; on needs_refinement read the report and refine the outputs with
-set_mapper or the inputs with split_input, then restart) -> analyze (get_hypothesis, shortest_path, model_query,
-check_property, compare_models, confirm with run_word). Read the `playbook` tool first (also served
-as the `otchri_learn` prompt). Every query resets the target first.
+Otchri uses AALpy to learn finite-state Mealy models under a supplied adapter and mapper. Queries start from reset.
+Use the `playbook` tool or the `otchri_learn` prompt for the workflow. Call `project_summary` when resuming.
+Replay model findings on the target before reporting them.
 """
 
 MAPPER_CONTRACT = """\
@@ -257,18 +242,10 @@ def build_server(project: Project) -> MCPServer:
         )
         return (contract.__doc__ or "") + rules
 
-    @server.tool(description="Load (or replace) the adapter from a Python file. Its source is snapshotted into the "
-                             "project and versioned by content hash with `config`; it runs in a separate worker "
-                             "process. Returns the adapter id and the input alphabet. A new version starts with no "
-                             "stored traces. If your change should not change behaviour (a refactor, a fix that "
-                             "does not touch what the system answers, new inputs or parameter classes next to the "
-                             "old ones), pass `same_as` with the earlier version's id: otchri replays a sample of "
-                             "its traces (`sample`, default 20) on the new version with the same concrete inputs, "
-                             "and if the sample agrees, the new version inherits the old traces under that mapper. "
-                             "Traces verified against raw observations are reusable under any mapper. A mismatch "
-                             "is reported with its replay. A version that answers differently only past some point "
-                             "(a bound) overrides reusable_prefix(raws): each old trace is cut there, the sample is "
-                             "replayed cut, and the traces are inherited up to their cut.")
+    @server.tool(description="Load and version a Python adapter with its config. Returns its ID and inputs. "
+                             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`. "
+                             "A matching replay sample allows trace reuse under the current mapper. Raw-verified "
+                             "traces work with any mapper. See `adapter_contract` for `reusable_prefix`.")
     @guard_target
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20) -> dict[str, Any]:
@@ -318,10 +295,9 @@ def build_server(project: Project) -> MCPServer:
                 entry["raw"] = _clip(entry["raw"], raw_limit)
         return report
 
-    @server.tool(description="Reset the target, apply the abstract inputs in order, and return each step's output "
-                             "symbol under the current mapper (raw=true, or no mapper yet: the raw observations; "
-                             "get_run can read them later). raw_limit sets the preview size per raw observation; "
-                             "null shows it in full. The concrete trace is stored for later (re-)abstraction.")
+    @server.tool(description="Run abstract or concrete inputs from reset and store the trace. Returns mapped "
+                             "outputs, or raw observations with `raw=true` or before a mapper is loaded. "
+                             "`raw_limit=null` shows full observations.")
     @guard_target
     def run_word(inputs: list[str], raw: bool = False, raw_limit: RawLimit = DEFAULT_RAW_LIMIT) -> dict[str, Any]:
         """Execute a word and store its concrete trace.
@@ -431,13 +407,9 @@ def build_server(project: Project) -> MCPServer:
         """
         return probe_param_classes(project, input, prefixes, suffixes)
 
-    @server.tool(description="Input refinement, step 2: split an abstract input into one input per group of "
-                             "parameter classes, e.g. split_input('add_item', {'valid': {'qty': ['one', 'many']}, "
-                             "'invalid': {'qty': ['zero', 'negative']}}) gives add_item[valid] and "
-                             "add_item[invalid]; split_input('add_item[invalid]', ...) refines one group further. A "
-                             "group is {param: [classes]} or a list of {param: class}. Without groups: one input per "
-                             "class. Stored traces and scenarios are re-abstracted without new queries; returns the "
-                             "new inputs and the view (conflicts left).")
+    @server.tool(description="Split an input into named class groups, e.g. `add_item[valid]`. Each group is "
+                             "`{param: [classes]}` or a list of `{param: class}` combinations. Omit `groups` "
+                             "to split by class combination. Re-abstracts stored traces and scenarios.")
     @guard_target
     def split_input(input: str, groups: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: A002
         """Refine an input into groups of concrete classes.
@@ -483,10 +455,8 @@ def build_server(project: Project) -> MCPServer:
         """
         return project.view().summary(terminal=project.terminal_outputs())
 
-    @server.tool(description="Propose test scenarios for the equivalence oracle: input words that look risky to you "
-                             "(e.g. 'pay, cancel, checkout again', 'logout then reuse the session'), each with a "
-                             "rationale. Learning jobs check them against every hypothesis and run random-W walks "
-                             "that start where each scenario ends.")
+    @server.tool(description="Add risky input sequences for learning as `[{inputs, rationale}, ...]`. "
+                             "Combined mode checks them and starts extra walks at their endpoints.")
     @guard
     def propose_scenarios(scenarios: list[dict[str, Any]]) -> dict[str, Any]:
         """Store words for the scenario oracle.
@@ -497,33 +467,17 @@ def build_server(project: Project) -> MCPServer:
         current = project.add_scenarios(scenarios)
         return {"scenarios": len(current), "all": current}
 
-    @server.tool(description="Start a background learning job: algorithm 'kv' (default) or 'lsharp'; oracle "
-                             "'random_w' (AALpy's random-W method), 'scenarios' (your proposed scenarios only) or "
-                             "'combined' (scenarios, walks seeded by them, then random_w); 'auto' = combined when "
-                             "you proposed scenarios, else random_w. `walks_per_scenario` controls how many extra "
-                             "walks start at the end of each scenario in combined mode. Zero skips those walks. "
-                             "`alphabet` selects the inputs of one feature: "
-                             "learn features one at a time (about 4-8 inputs each), since cost grows quickly with the "
-                             "input alphabet. Stops early with a refinement report when the abstraction breaks: a "
-                             "conflict, more than max_outputs symbols, or a hypothesis over max_states. `workers` > 1 "
-                             "runs equivalence tests on that many copies of the adapter at once (self.worker tells "
-                             "each copy its index; give each its own directory, account or server). Otchri first "
-                             "checks that the copies answer the same together as alone, and learns on one worker "
-                             "if they do not. `time_limit_s` ends the job after that many seconds with status "
-                             "'time_limit' and keeps the latest hypothesis; since the last equivalence check (the "
-                             "one that finds nothing) is usually the longest, the `time_limit` report says whether "
-                             "that hypothesis is likely final. `adapters` ([{path, config, same_as}, ...]) learns the "
-                             "same feature on each adapter in turn (implementations, configurations) as one batch: "
-                             "each is loaded, then learned with these parameters; the batch ends early if a job "
-                             "needs refinement. job_status then waits for the whole batch. `bounds` ([{up, down, "
-                             "max}, ...]) learns a counting or nesting system (diagnose_growth: counter or nesting) as "
-                             "a finite one: each taken `up` input adds one to a depth, each `down` input takes one "
-                             "back; once the depth is `max`, `up` inputs are not taken (output '(bounded)', the "
-                             "system never sees them). Stored traces stay valid, bounded or not. A count of "
-                             "observed values (a term, a lag) is bounded in the adapter instead. While learning, a "
-                             "segment whose repetition keeps reaching new states is checked on the system; a "
-                             "confirmed counter or stack stops the job with an `unbounded_state` report (cause, "
-                             "counting fields, the two fixes); stop_on_counter=false turns this off.")
+    @server.tool(description="Start a background job with feature inputs in `alphabet`. Use `kv` or `lsharp`. "
+                             "`oracle=auto` picks `combined` when scenarios exist and `random_w` otherwise. "
+                             "`scenarios` replays scenarios only. `combined` also runs `walks_per_scenario` walks "
+                             "from each scenario's end and random-W tests. `adapters=[{path, config, same_as}, ...]` "
+                             "learns a batch in sequence and ends early on refinement. `workers` parallelizes "
+                             "equivalence tests on isolated adapters. `time_limit_s` stops the job and reports "
+                             "whether the latest hypothesis is likely final. `bounds=[{up, down, max}, ...]` "
+                             "counts taken `up` inputs, reduces depth on optional `down` inputs, and answers "
+                             "`(bounded)` at the limit without sending the `up` input. Suspected unbounded "
+                             "counters or stacks stop with an `unbounded_state` report. Set "
+                             "`stop_on_counter=false` to disable that check.")
     @guard
     def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                        walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
@@ -558,12 +512,9 @@ def build_server(project: Project) -> MCPServer:
         job = jobs.start(**kw)
         return job.brief() | {"oracle": job.params["oracle"]}
 
-    @server.tool(description="Status of a learning job or batch (default: the one started last): a one-line "
-                             "summary (phase, round, equivalence tests done of planned, rate, time left), the "
-                             "hypothesis size, and anything to act on: a refinement or time-limit report, a warning "
-                             "when the model keeps growing, merge candidates. verbose=true adds the parameters, "
-                             "counters and states per round. wait_s sets the maximum wait. The call returns early "
-                             "when the job or batch ends or a warning appears, and sends progress while waiting.")
+    @server.tool(description="Read progress, warnings, reports, and merge candidates for a job or batch. Defaults "
+                             "to the latest. `wait_s` caps the wait for completion or a new warning. "
+                             "`verbose=true` adds parameters, counters, and states per round.")
     @guard
     async def job_status(job_id: str | None = None, wait_s: float = 0, verbose: bool = False,
                          ctx: Context | None = None) -> dict[str, Any]:
@@ -645,15 +596,11 @@ def build_server(project: Project) -> MCPServer:
             return analysis.to_text(model, jobs.get(job_id).labels)
         raise ValueError("format must be text, json or dot")
 
-    @server.tool(description="Why a model keeps growing. Finds the input segment whose repetition keeps reaching "
-                             "new states in the job's latest hypothesis (a counter candidate; or pass `segment`, and "
-                             "`prefix` to pump from), then checks on the system whether prefix + segment^k stays "
-                             "distinguishable beyond the hypothesis, and which numeric raw fields, or differences of "
-                             "two, change steadily with k (what is counted), and whether another segment takes the "
-                             "count back (push/pop: a stack or depth, context-free). A confirmed counter or stack has "
-                             "no finite model: drop its inputs, or bound it in the adapter. confirm=false: the "
-                             "hypothesis only.")
-    @guard_target
+    @server.tool(description="Find repeated inputs that drive hypothesis growth and test for counting or nesting. "
+                             "Override the candidate with `segment` and its starting word with `prefix`. Live "
+                             "checks require the job's adapter, mapper, and input partition. Use `confirm=false` "
+                             "to inspect the hypothesis alone.")
+    @guard
     def diagnose_growth(job_id: str | None = None, segment: list[str] | None = None,
                         prefix: list[str] | None = None, confirm: bool = True,
                         max_queries: int = 300) -> dict[str, Any]:
@@ -666,11 +613,20 @@ def build_server(project: Project) -> MCPServer:
         :param max_queries: Most words to check on the system.
         :return: Pump chains, or the confirmation with counting fields, cause and next step.
         """
-        model = _model(job_id)
+        job = jobs.get(job_id)
+        model = job.latest_model
+        if model is None:
+            raise ValueError("the job has no hypothesis yet")
         if not confirm:
             return {"pumps": growth.pumps(model, top=5, segments=[segment] if segment else None)}
-        runner = growth.project_runner(project, jobs.get(job_id).bounds)
-        return growth.diagnose(model, runner, segment, prefix, max_queries)
+        with project.target_access():
+            partition = project.store.get_meta("partition", {})
+            if (job.params["adapter_id"] != project.adapter_id or job.params["mapper_id"] != project.mapper_id
+                    or job.params.get("input_partition", partition) != partition
+                    or set(model["inputs"]) - project.inputs().keys()):
+                raise ValueError("live growth diagnosis requires the job's adapter, mapper, and input partition")
+            runner = growth.project_runner(project, job.bounds)
+            return growth.diagnose(model, runner, segment, prefix, max_queries)
 
     @server.tool(description="Shortest input word (from the initial state, or `start`) whose last output contains "
                              "`output` (or matches it as a regex with regex=true), according to the learned model.")
@@ -756,11 +712,9 @@ def build_server(project: Project) -> MCPServer:
             out.append(row)
         return out
 
-    @server.tool(description="Differential learning: compare the models of two jobs, e.g. two implementations or "
-                             "two interfaces of the same system learned with the same alphabet and mapper "
-                             "(load_adapter the second one, then start_learning again). Returns the shortest input "
-                             "word for each kind of difference (last input, output in a, output in b). Replay a "
-                             "word on both implementations with run_word before reporting it.")
+    @server.tool(description="Compare two models on their shared inputs. Returns shortest witnesses grouped by "
+                             "the input and outputs at the first divergence. Replay witnesses on both targets "
+                             "with `run_word`.")
     @guard
     def compare_models(job_a: str, job_b: str, limit: int = 10) -> dict[str, Any]:
         """Compare two learned models on their shared inputs.
@@ -802,11 +756,8 @@ def build_server(project: Project) -> MCPServer:
             raise ValueError("the job has no hypothesis yet")
         return model
 
-    @server.tool(description="Record a result as soon as you have confirmed it, so it survives this session: kind "
-                             "'finding' (confirmed behaviour, with the input word, outputs, jobs and run ids that "
-                             "show it), 'note' (a decision or fact a later session needs: why an input was left "
-                             "out, which adapter version is the good one), 'question' (open, still to check) or "
-                             "'retracted'. Pass `id` to replace an earlier entry. project_summary lists them all.")
+    @server.tool(description="Save a confirmed `finding` with replay evidence, a `note`, an open `question`, "
+                             "or a `retracted` entry. Pass `id` to update an existing entry.")
     @guard
     def record_finding(title: str, detail: str = "", kind: str = "finding", inputs: list[str] | None = None,
                        job_ids: list[str] | None = None, run_ids: list[int] | None = None,
@@ -825,11 +776,8 @@ def build_server(project: Project) -> MCPServer:
         return project.record_finding(title, detail, kind, finding_id=id, inputs=inputs, jobs=job_ids,
                                       runs=run_ids)
 
-    @server.tool(description="Where this project stands, in a few lines: adapters (latest version per file and "
-                             "config), the mapper, inputs, scenarios, every learning job (earlier sessions' "
-                             "included: their models can be read, compared and checked without learning again), "
-                             "recorded findings, notes and open questions, and the budget used. Call it first when "
-                             "you continue work on an existing project.")
+    @server.tool(description="Resume a project from its adapters, mapper, inputs, scenario count, jobs from all "
+                             "sessions, findings, and budget usage.")
     @guard
     def project_summary() -> dict[str, Any]:
         """Gather the essential project state for a resumed session.

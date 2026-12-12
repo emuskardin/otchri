@@ -28,7 +28,8 @@ OpenAPI description, a test account and Otchri, and finds both planted bugs plus
 | Refinement from evidence | Stops with the concrete runs when the abstraction is too coarse or too fine; stored traces are re-abstracted, not re-queried |
 | Learning | KV and L# from AALpy, Mealy machines, random-W and agent-proposed scenario tests |
 | Fast on slow systems | Repeated queries answered from the store, dead suffixes cut at terminal outputs, tests on parallel workers checked for independence |
-| Analysis | Safety properties with witness words, shortest paths, diffs between two implementations; every finding replays on the real system |
+| Analysis | Safety properties with witness words, shortest paths, and replay on the real system |
+| [Differential testing](otchri/server/playbook.md) | Learn each implementation's model under a shared abstraction, replay distinguishing sequences, and explain each observed difference |
 | Playbook | Guides the agent: one feature at a time, keep it finite-state, start coarse and refine on evidence |
 
 </div>
@@ -105,6 +106,14 @@ ignored `project/` for generated code, traces, and the transcript. Render a sess
 ```bash
 uv sync --all-extras && uv run pytest -q
 ```
+
+The suite uses temporary projects and real adapter worker processes. The shop integration tests start a
+local HTTP server and require loopback sockets. To check growth diagnosis, input bounds, and trace reuse
+without that server, run `uv run pytest -q tests/test_growth.py tests/test_bounds.py`.
+
+The growth tests use small Mealy fixtures to isolate diagnosis and an adapter-backed counter to check the
+learning job. The bounds tests seed specific input words and check stored run IDs and valid prefixes.
+MCP tests use the in-process client to cover tool results and restored sessions.
 
 ## Contributing
 

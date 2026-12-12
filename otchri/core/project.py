@@ -552,10 +552,12 @@ class Project:
         """
         return self._ensure_mapper().terminal
 
-    def view(self, alphabet: Collection[str] | None = None) -> View:
+    def view(self, alphabet: Collection[str] | None = None, *,
+             prefix_length: Callable[[tuple[str, ...]], int] | None = None) -> View:
         """Build an abstract view of complete, eligible traces, optionally truncated at the first out-of-alphabet input.
 
         :param alphabet: Optional allowlist of abstract inputs.
+        :param prefix_length: Optional further limit on each trace's reusable prefix.
         :return: Abstract runs and their observation tree.
         """
         with self._lock:
@@ -567,13 +569,15 @@ class Project:
             allowed = None if alphabet is None else set(alphabet)
             for t in traces:
                 word = tuple(ab.abstract(a, p) for a, p in zip(t.actions, t.params, strict=True))
-                if allowed is not None:
-                    size = next((i for i, a in enumerate(word) if a not in allowed), len(word))
-                    if size == 0:
-                        continue
-                    if size < len(word):
-                        t = replace(t, actions=t.actions[:size], params=t.params[:size], raws=t.raws[:size])
-                        word = word[:size]
+                size = len(word) if allowed is None else next((i for i, a in enumerate(word) if a not in allowed),
+                                                              len(word))
+                if prefix_length is not None:
+                    size = prefix_length(word[:size])
+                if size == 0 and (allowed is not None or prefix_length is not None):
+                    continue
+                if size < len(word):
+                    t = replace(t, actions=t.actions[:size], params=t.params[:size], raws=t.raws[:size])
+                    word = word[:size]
                 projected.append((t, word))
             todo = [t for t, _ in projected if len(self._symbols.get((mid, t.run_id), ())) < len(t.raws)]
             if todo:

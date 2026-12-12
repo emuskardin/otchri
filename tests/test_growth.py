@@ -1,180 +1,351 @@
-"""Growth diagnosis: pump chains in a hypothesis, confirmation on the system, counting fields."""
+"""Growth diagnosis on controlled models and the learning job's early-stop path."""
 
 from __future__ import annotations
 
 from collections import deque
 
-from conftest import load_counter
-from conftest import wait_job as _wait
+import pytest
+from aalpy.automata import MealyMachine, MealyState
+from conftest import load_counter, wait_job
 
+from otchri.analysis.model import model_to_dict
 from otchri.learning.heuristics import growth
-from otchri.learning.jobs import Jobs
+from otchri.learning.jobs import GROWTH_QUERIES, Jobs, ProjectSUL
 
 
-def build(step, init, inputs):
-    """Serialize a finite system the way model_to_dict does (breadth-first ids, shortest access words)."""
-    access, order, queue = {init: []}, [init], deque([init])
-    while queue:
-        s = queue.popleft()
-        for a in inputs:
-            t = step(s, a)[1]
-            if t not in access:
-                access[t] = access[s] + [a]
-                order.append(t)
-                queue.append(t)
-    name = {s: f"s{i}" for i, s in enumerate(order)}
-    return {"initial": "s0", "inputs": sorted(inputs),
-            "states": [{"id": name[s], "access": access[s]} for s in order],
-            "transitions": [{"src": name[s], "input": a, "output": step(s, a)[0], "dst": name[step(s, a)[1]]}
-                            for s in order for a in inputs]}
+def snapshot(step, initial, alphabet):
+    """Build the reachable fixture states and serialize them like a learned hypothesis."""
+    states = {initial: MealyState("fixture0")}
+    pending = deque([initial])
+    while pending:
+        source = pending.popleft()
+        for letter in alphabet:
+            output, target = step(source, letter)
+            if target not in states:
+                states[target] = MealyState(f"fixture{len(states)}")
+                pending.append(target)
+            states[source].transitions[letter] = states[target]
+            states[source].output_fun[letter] = output
+    return model_to_dict(MealyMachine(states[initial], list(states.values())))
 
 
-def runner(step, init, raw):
-    """Run abstract words on a system given as a step function."""
+def word_runner(step, initial, observation):
+    """Return a reset-and-run function with one output and raw observation per input."""
     def run(word):
-        s, outs, raws = init, [], []
-        for a in word:
-            o, s = step(s, a)
-            outs.append(o)
-            raws.append(raw(s))
-        return outs, raws
+        state = initial
+        outputs, observations = [], []
+        for letter in word:
+            output, state = step(state, letter)
+            outputs.append(output)
+            observations.append(observation(state))
+        return outputs, observations
+
     return run
 
 
-def counter(bound):
-    """inc/dec counter whose outputs only say whether dec succeeded (inc's output never changes): push and pop."""
-    def step(n, a):
-        if a == "inc":
-            return "ok", min(n + 1, bound)
-        return ("ok", n - 1) if n > 0 else ("no", 0)
+def push_pop_counter(limit=None):
+    """Keep increments silent and reveal an empty counter through decrement failures."""
+    def step(count, letter):
+        if letter == "inc":
+            if limit is None or count < limit:
+                count += 1
+            return "ok", count
+        return ("ok", count - 1) if count > 0 else ("no", 0)
+
     return step
 
 
-def drain(bound):
-    """A count with no way back: inc counts up; after drain, each tick counts down and says when it is empty."""
-    def step(s, a):
-        n, draining = s
-        if a == "inc":
-            return ("no", s) if draining else ("ok", (min(n + 1, bound), False))
-        if a == "drain":
-            return "ok", (n, True)
+def draining_counter(limit=None):
+    """Switch irreversibly from accumulating increments to draining one item per tick."""
+    def step(state, letter):
+        count, draining = state
+        if letter == "inc":
+            if draining:
+                return "no", state
+            if limit is None or count < limit:
+                count += 1
+            return "ok", (count, False)
+        if letter == "drain":
+            return "ok", (count, True)
         if not draining:
-            return "no", s
-        return ("more", (n - 1, True)) if n > 0 else ("zero", s)
+            return "no", state
+        return ("more", (count - 1, True)) if count > 0 else ("zero", state)
+
     return step
 
 
 def test_hidden_counter_is_found_confirmed_and_named():
-    model = build(drain(6), (0, False), ["inc", "drain", "tick"])
-    top = growth.pumps(model)[0]
-    assert top["segment"] == ["inc"] and top["tail"] == 6 and top["segment_outputs"] == "steady"
-    assert top["undone_by"] is None
-    real = runner(drain(10**9), (0, False), lambda s: {"n": s[0], "status": "up"})
-    report = growth.diagnose(model, real)
-    assert report["cause"] == "counter" and report["distinct_on_system"] > top["length"]
-    assert report["suffix_growth"]["block"] == ["tick"]  # drain·tick^k separates k from k+1: the suffix is extended
-    assert report["counting"]["fields"][0]["field"] == "n" and report["counting"]["symbols"] == "hidden"
-    assert "bounded in the adapter" in report["next"] and "['inc']" in report["next"]
+    """A longer drain suffix distinguishes depths whose increment outputs are identical."""
+    model = snapshot(draining_counter(limit=6), (0, False), ["inc", "drain", "tick"])
+    candidate = growth.pumps(model)[0]
+    assert candidate["segment"] == ["inc"]
+    assert candidate["tail"] == 6
+    assert candidate["segment_outputs"] == "steady"
+    assert candidate["undone_by"] is None
+
+    run = word_runner(draining_counter(), (0, False), lambda state: {"n": state[0]})
+    report = growth.diagnose(model, run)
+
+    assert report["cause"] == "counter"
+    assert report["distinct_on_system"] > candidate["length"]
+    assert report["suffix_growth"]["block"] == ["tick"]
+    assert report["counting"]["fields"][0]["field"] == "n"
+    assert report["counting"]["symbols"] == "hidden"
     assert 'start_learning(bounds=[{"up": ["inc"]' in report["next"]
+    assert "bounded in the adapter" in report["next"]
 
 
 def test_counter_without_a_visible_field_is_still_confirmed():
-    model = build(drain(6), (0, False), ["inc", "drain", "tick"])
-    report = growth.diagnose(model, runner(drain(10**9), (0, False), lambda s: {"ok": True}))
-    assert report["cause"] == "counter" and report["counting"]["fields"] == []
-    assert "raw observations do not show" in report["explanation"]
+    """Use separating outputs to classify growth even when raw observations hide the count."""
+    model = snapshot(draining_counter(limit=6), (0, False), ["inc", "drain", "tick"])
+    run = word_runner(draining_counter(), (0, False), lambda state: {"ok": True})
+
+    report = growth.diagnose(model, run)
+
+    assert report["cause"] == "counter"
+    assert report["counting"]["fields"] == []
 
 
 def test_push_pop_is_reported_as_nesting():
-    model = build(counter(6), 0, ["inc", "dec"])
-    top = growth.pumps(model)[0]
-    assert top["segment"] == ["inc"] and top["undone_by"] == ["dec"]
-    report = growth.diagnose(model, runner(counter(10**9), 0, lambda n: {"n": n}))
-    assert report["cause"] == "nesting" and report["balanced"]["balanced"] and report["balanced"]["tried"] >= 5
-    assert "depth" in report["next"] and "['dec']" in report["next"]
+    """Repeated decrements undo a chain of increments at every sampled depth."""
+    model = snapshot(push_pop_counter(limit=6), 0, ["inc", "dec"])
+    candidate = growth.pumps(model)[0]
+    assert candidate["segment"] == ["inc"]
+    assert candidate["undone_by"] == ["dec"]
+
+    report = growth.diagnose(model, word_runner(push_pop_counter(), 0, lambda count: {"n": count}))
+
+    assert report["cause"] == "nesting"
+    assert report["balanced"]["balanced"]
+    assert report["balanced"]["tried"] >= 5
+    assert '"down": ["dec"]' in report["next"]
 
 
-def stack(bound):
-    """A real stack of a and b: pop answers what was pushed last."""
-    def step(s, x):
-        if x == "pop":
-            return (s[-1], s[:-1]) if s else ("empty", s)
-        return "ok", (s + (x[-1],))[:bound] if len(s) < bound else s
+def test_query_budget_can_leave_growth_diagnosis_inconclusive():
+    """Growth beyond the hypothesis alone cannot compensate for an unfinished probe."""
+    model = snapshot(push_pop_counter(limit=5), 0, ["inc", "dec"])
+    run = word_runner(push_pop_counter(), 0, lambda count: {"n": count})
+    requested_words = []
+    query_limit = 20
+
+    def track_query(word):
+        requested_words.append(word)
+        return run(word)
+
+    report = growth.diagnose(model, track_query, max_queries=query_limit)
+
+    assert report["distinct_on_system"] > report["model_chain"]
+    assert report["cause"] == "inconclusive"
+    assert report["queries"] == len(requested_words) == query_limit
+
+
+def stack(limit=None):
+    """Push either symbol and return the most recent one on pop."""
+    def step(contents, letter):
+        if letter == "pop":
+            return (contents[-1], contents[:-1]) if contents else ("empty", contents)
+        if limit is None or len(contents) < limit:
+            contents += (letter.removeprefix("push_"),)
+        return "ok", contents
+
     return step
 
 
 def test_stack_is_reported_as_nesting():
-    model = build(stack(4), (), ["push_a", "push_b", "pop"])
-    report = growth.diagnose(model, runner(stack(10**9), (), lambda s: {"depth": len(s)}))
-    assert report["cause"] == "nesting" and report["undone_by"] == ["pop"]
+    """Recognize push/pop nesting when pop also exposes the top symbol."""
+    model = snapshot(stack(limit=4), (), ["push_a", "push_b", "pop"])
+    report = growth.diagnose(model, word_runner(stack(), (), lambda contents: {"depth": len(contents)}))
+    assert report["cause"] == "nesting"
+    assert report["undone_by"] == ["pop"]
 
 
-def cycle_counter(bound):
-    """A count that goes up once per completed a·b·c·d·e (any other input leaves the phase); f spends one."""
-    word = "abcde"
+def sequence_counter(limit=None):
+    """Earn one count per completed abcde sequence and spend one on f."""
+    sequence = "abcde"
 
-    def step(s, x):
-        phase, n = s
-        if x == "f":
-            return ("pos", (phase, n - 1)) if n > 0 else ("zero", s)
-        if x == word[phase]:
-            phase = (phase + 1) % 5
-            return "ok", (phase, min(n + (phase == 0), bound))
-        return "ok", s
+    def step(state, letter):
+        phase, count = state
+        if letter == "f":
+            return ("pos", (phase, count - 1)) if count > 0 else ("zero", state)
+        if letter != sequence[phase]:
+            return "ok", state
+        phase = (phase + 1) % len(sequence)
+        if phase == 0 and (limit is None or count < limit):
+            count += 1
+        return "ok", (phase, count)
+
     return step
 
 
 def test_long_interleaved_segment_is_found():
-    model = build(cycle_counter(5), (0, 0), list("abcdef"))
-    top = growth.pumps(model)[0]
-    assert sorted(top["segment"]) == list("abcde") and top["tail"] >= 5
-    report = growth.diagnose(model, runner(cycle_counter(10**9), (0, 0), lambda s: {"n": s[1]}))
-    assert report["cause"] == "nesting" and report["undone_by"] == ["f"]  # f spends what a·b·c·d·e earned
+    """Detect growth after a whole sequence and avoid suggesting a bound per individual input."""
+    model = snapshot(sequence_counter(limit=5), (0, 0), list("abcdef"))
+    candidate = growth.pumps(model)[0]
+    assert candidate["segment"] == list("abcde")
+    assert candidate["tail"] >= 5
+
+    report = growth.diagnose(model, word_runner(sequence_counter(), (0, 0), lambda state: {"n": state[1]}))
+
+    assert report["cause"] == "nesting"
+    assert report["undone_by"] == ["f"]
+    assert "start_learning(bounds=" not in report["next"]
 
 
 def test_large_finite_system_has_no_counter_candidate():
-    def step(s, a):  # three counters modulo 7: 343 states, every input a pure cycle
-        s = list(s)
-        if a in "xyz":
-            s["xyz".index(a)] = (s["xyz".index(a)] + 1) % 7
-            return "ok", tuple(s)
-        return str(s["xyz".index(a[1])] == 0), tuple(s)
-    model = build(step, (0, 0, 0), ["x", "y", "z", "qx", "qy", "qz"])
+    """Three modulo-seven counters make 343 states but each input follows a cycle."""
+    axes = "xyz"
+
+    def step(state, letter):
+        if letter.startswith("q"):
+            axis = axes.index(letter.removeprefix("q"))
+            return ("zero" if state[axis] == 0 else "positive"), state
+        axis = axes.index(letter)
+        counts = list(state)
+        counts[axis] = (counts[axis] + 1) % 7
+        return "ok", tuple(counts)
+
+    model = snapshot(step, (0, 0, 0), ["x", "y", "z", "qx", "qy", "qz"])
+
     assert len(model["states"]) == 343
-    assert all(c["tail"] < growth.SUSPECT for c in growth.pumps(model))
+    assert all(candidate["tail"] < growth.SUSPECT for candidate in growth.pumps(model))
 
 
-def test_modular_counter_is_reported_periodic():
-    def modular(n, a):  # inc wraps at 9: finite, though the hypothesis has only seen a few values
-        if a == "inc":
-            return "ok", (n + 1) % 9
-        return ("ok", n - 1) if n > 0 else ("no", 0)
-    model = build(counter(4), 0, ["inc", "dec"])
-    report = growth.diagnose(model, runner(modular, 0, lambda n: {"n": n}), segment=["inc"])
-    assert report["cause"] == "periodic" and report["period"] == 9
+@pytest.mark.parametrize("show_count", [True, False], ids=["visible-count", "hidden-count"])
+def test_modular_counter_is_reported_periodic(show_count):
+    """Find a wraparound cycle from raw depth or from recurring separating outputs."""
+    period = 9
+
+    def step(count, letter):
+        if letter == "inc":
+            return "ok", (count + 1) % period
+        return ("ok", count - 1) if count > 0 else ("no", 0)
+
+    model = snapshot(push_pop_counter(limit=4), 0, ["inc", "dec"])
+    run = word_runner(step, 0, lambda count: {"n": count} if show_count else {})
+    report = growth.diagnose(model, run, segment=["inc"])
+
+    assert report["cause"] == "periodic"
+    assert report["period"] == period
 
 
 def test_difference_of_two_fields_is_reported():
-    raws = [{"node": x, "peer": y} for x, y in [(5, 5), (3, 2), (8, 6), (4, 1)]]  # neither alone is monotone
-    found = growth.counting_fields(raws, ["s"] * 4)
-    assert [f["field"] for f in found["fields"]] == ["node - peer"]
-    assert found["fields"][0]["values"] == [0, 1, 2, 3]
+    """Identify a steadily widening gap when both numeric fields fluctuate individually."""
+    observations = [
+        {"node": 5, "peer": 5},
+        {"node": 3, "peer": 2},
+        {"node": 8, "peer": 6},
+        {"node": 4, "peer": 1},
+    ]
+
+    report = growth.counting_fields(observations, ["ok"] * len(observations))
+
+    assert report["fields"] == [{"field": "node - peer", "values": [0, 1, 2, 3]}]
 
 
-def test_budget_report_names_the_pump_and_the_tool_confirms_it(project, tmp_path):
+def test_budget_report_names_the_pump_for_manual_diagnosis(project, tmp_path):
+    """Opt out of automatic probing to exercise state-budget evidence and manual confirmation."""
     load_counter(project, tmp_path)
-    jobs = Jobs(project)
-    st = _wait(jobs.start(max_states=8, walks_per_state=20, walk_len=12, stop_on_counter=False))
-    report = st["refinement_report"]
-    assert report["cause"] == "unbounded_state" and report["pumps"][0]["segment"] == ["inc"]
+    job = Jobs(project).start(max_states=8, walks_per_state=20, walk_len=12, stop_on_counter=False)
+    status = wait_job(job)
+
+    assert status["status"] == "needs_refinement", status
+    report = status["refinement_report"]
+    assert report["kind"] == "state_budget"
+    assert report["cause"] == "unbounded_state"
+    assert report["pumps"][0]["segment"] == ["inc"]
     assert "diagnose_growth" in report["next"]
-    model = jobs.get(st["job_id"]).latest_model
-    diag = growth.diagnose(model, growth.project_runner(project), max_queries=120)
-    assert diag["cause"] == "nesting", diag  # dec takes back what inc counted
-    assert diag["queries"] <= 120
+
+    diagnosis = growth.diagnose(job.latest_model, growth.project_runner(project), max_queries=120)
+    assert diagnosis["cause"] == "nesting", diagnosis
+    assert diagnosis["queries"] <= 120
+
+
+def test_learning_stops_early_on_a_growing_counter(project, tmp_path):
+    """Stop well before the state cap, account for cached and live probes, and persist the report."""
+    load_counter(project, tmp_path)
+    state_budget = 30
+    job = Jobs(project).start(max_states=state_budget)
+    status = wait_job(job)
+
+    assert status["status"] == "needs_refinement", status
+    report = status["refinement_report"]
+    assert report["kind"] == "unbounded_state"
+    assert report["cause"] == "nesting"
+    assert report["states"] == status["hypothesis_states"]
+    assert report["states"] < state_budget // 2
+    assert "start_learning(bounds=" in report["next"]
+    assert "adapter" in report["next"]
+    diagnosis = report["diagnosis"]
+    assert diagnosis["segment"] == ["inc"]
+    assert diagnosis["undone_by"] == ["dec"]
+    assert diagnosis["balanced"]["balanced"]
+    assert diagnosis["distinct_on_system"] > diagnosis["model_chain"]
+
+    checks = [event for event in job.events if event["type"] == "growth_check"]
+    assert len(checks) == 1, checks
+    check = checks[0]
+    hypothesis = next(event for event in job.events
+                      if event["type"] == "hypothesis" and event["round"] == check["round"])
+    cached_queries = check["reused"] - hypothesis["reused"]
+    live_queries = check["queries"] - hypothesis["queries"]
+    assert cached_queries > 0
+    assert live_queries > 0
+    assert diagnosis["queries"] == check["diagnostic_queries"] == live_queries + cached_queries
+    assert diagnosis["queries"] <= GROWTH_QUERIES
+    runs = project.store.list_runs(limit=int(project.store.counts()["queries"]))
+    diagnostic_runs = [run for run in runs if run.get("job_id") == job.id and run["purpose"] == "diagnose"]
+    assert len(diagnostic_runs) == live_queries
+    assert Jobs(project).get(job.id).status_dict()["refinement_report"] == report
+
+
+def test_learning_continues_after_checking_a_finite_counter(project, tmp_path):
+    """Finish the capped model without repeating the increment check as its chain grows to the cap."""
+    cap = 9
+    load_counter(project, tmp_path, limit=cap)
+    job = Jobs(project).start(max_states=30)
+    status = wait_job(job)
+
+    assert status["status"] == "done", status
+    assert status["hypothesis_states"] == cap + 1
+    checks = [event for event in job.events if event["type"] == "growth_check" and event["segment"] == ["inc"]]
+    assert len(checks) == 1, checks
+    check = checks[0]
+    assert check["cause"] == "bounded"
+    assert check["round"] < status["round"]
+    assert 0 < cap - check["tail"] < growth.SUSPECT
+
+
+def test_timeout_in_growth_check_does_not_count_as_equivalence_testing(project, tmp_path, monkeypatch):
+    """Expire the deadline after 30 completed probes, before equivalence testing on that hypothesis."""
+    load_counter(project, tmp_path)
+    observe = ProjectSUL.observe
+    answers = 0
+
+    def observe_until_deadline(sul, word):
+        nonlocal answers
+        if answers == 30:
+            sul.deadline = 0.0  # an expired deadline without a wall-clock race
+        result = observe(sul, word)
+        answers += 1
+        return result
+
+    monkeypatch.setattr(ProjectSUL, "observe", observe_until_deadline)
+    job = Jobs(project).start(max_states=30)
+    status = wait_job(job)
+
+    assert answers == 30
+    assert status["status"] == "time_limit", status
+    assert status["time_limit"]["phase"] == "diagnose"
+    assert status["time_limit"]["likely_final"] is False
+    assert job.model is None
 
 
 def test_a_visible_toggle_does_not_hide_a_counter():
-    model = build(counter(6), 0, ["inc", "dec"])  # the raw field alternates, the count behind it does not
-    report = growth.diagnose(model, runner(counter(10**9), 0, lambda n: {"parity": n % 2}))
-    assert report["cause"] == "nesting" and report.get("raw_period_refuted") == 2
+    """Refute a raw parity cycle using an output suffix that distinguishes its repetitions."""
+    model = snapshot(push_pop_counter(limit=6), 0, ["inc", "dec"])
+    run = word_runner(push_pop_counter(), 0, lambda count: {"parity": count % 2})
+
+    report = growth.diagnose(model, run)
+
+    assert report["cause"] == "nesting"
+    assert report["raw_period_refuted"] == 2

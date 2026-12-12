@@ -184,10 +184,10 @@ def unbounded_report(detail: dict[str, Any]) -> dict[str, Any]:
     :return: Refinement report: the cause (counter or nesting), why there is no finite model, the two fixes, and
         the diagnosis behind it.
     """
-    diagnosis = {k: v for k, v in detail["diagnosis"].items() if k not in ("cause", "explanation", "next")}
-    return {"kind": "unbounded_state", "cause": detail["diagnosis"]["cause"], "states": detail["states"],
-            "explanation": f"Learning stopped at {detail['states']} states: " + detail["diagnosis"]["explanation"],
-            "next": detail["diagnosis"]["next"], "diagnosis": diagnosis}
+    diagnosis = detail["diagnosis"]
+    return {"kind": "unbounded_state", "cause": diagnosis["cause"], "states": detail["states"],
+            "explanation": f"Learning stopped at {detail['states']} states. " + diagnosis["explanation"],
+            "next": diagnosis["next"], "diagnosis": diagnosis}
 
 
 def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, Any]:
@@ -213,8 +213,11 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
                                  "raw_diff": json_diff(raws[pair[0]], raws[pair[1]])[:20]})
                 break
     counts = view.symbol_counts()
-    singletons = sum(1 for n in counts.values() if n == 1)
     detail = dict(detail)
+    bounded_output = detail.get("bounded_output")
+    if bounded_output:
+        counts.setdefault(bounded_output, 0)
+    singletons = sum(1 for n in counts.values() if n == 1)
     model = detail.pop("model", None)
     report: dict[str, Any] = {
         "kind": kind,
@@ -230,6 +233,10 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
     # leaked ids, tokens or timestamps show up as symbols seen only once; a counter as a pump chain: a segment whose
     # repetition keeps reaching new states (diagnose_growth confirms it on the system and names what counts)
     chains = [c for c in report.get("pumps", []) if c["tail"] >= growth.SUSPECT]
+    if bounded_output and counts[bounded_output] == 0 and len(counts) == detail["max_outputs"] + 1:
+        return report | {"cause": "outputs_too_fine",
+                         "explanation": "The output budget also counts the symbol for an input skipped at the bound.",
+                         "next": f"Use max_outputs={len(counts)} or higher to include that symbol."}
     if kind == "output_variety" or singletons >= max(2, len(counts) // 5):
         report["cause"] = "outputs_too_fine"
         report["explanation"] = (
@@ -253,9 +260,9 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
             "state budget or a coarser mapper will not converge.")
         report["next"] = (
             "Run diagnose_growth(job_id) to confirm the counter on the system and see which raw field counts. A "
-            "confirmed counter or stack has two fixes: drop the inputs that drive it, or bound it in the adapter "
-            "(track the count or depth; past 2 or 3, answer the input as not taken without sending it); then "
-            "load_adapter and start_learning.")
+            "counter or stack has two fixes: drop the inputs that drive it, or bound it. Use start_learning(bounds="
+            "[...]) when individual inputs determine the count. Otherwise track the count in the adapter and "
+            "skip the input past a small bound, then load_adapter and start_learning.")
     else:
         report["cause"] = "budget"
         report["explanation"] = (f"The outputs look stable and no input segment drives a long chain of distinct "
