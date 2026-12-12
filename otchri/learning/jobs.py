@@ -48,6 +48,7 @@ FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one featu
 TERMINAL_CHECK_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
 GROWTH_ROUNDS = 3  # hypotheses in a row over which a pump chain must keep growing before it is checked
 GROWTH_QUERIES = 150  # most words a check of a growing pump chain runs on the system
+BREADTH_FACTOR = 2  # the model grew this many times over while its longest pump chain did not: growth in breadth
 LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests than any earlier check needed...
 LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
 # the status a job ends with, by the type of its last event (a job with none of these was cut off by the session's end)
@@ -67,6 +68,27 @@ def _still_growing(states: list[int]) -> int:
     window = states[-GROWTH_WINDOW - 1:]
     grew = sum(b > a for a, b in zip(window, window[1:], strict=False))
     return window[-1] - window[0] if grew >= GROWTH_WINDOW - 2 else 0
+
+
+def _breadth(hyps: list[tuple[int, int | None]]) -> dict[str, int] | None:
+    """Tell growth in breadth (many combinations of bounded values) from growth in depth (a count or a stack).
+
+    A counter or a stack makes some pump chain longer as the model grows; a large finite-state system adds states
+    beside the chains it has. So when the longest chain of the recent hypotheses was already reached by a model at
+    most 1/BREADTH_FACTOR the current size, the growth is in breadth.
+
+    :param hyps: (states, longest pump chain tail or None when not measured) per hypothesis, in round order.
+    :return: Longest recent chain, the model size at which it was first reached and the current size; or None.
+    """
+    known = [(s, c) for s, c in hyps if c is not None]
+    if len(known) < GROWTH_WINDOW:
+        return None
+    longest = max(c for _, c in known[-GROWTH_WINDOW:])
+    since = next(s for s, c in known if c >= longest)
+    now = hyps[-1][0]
+    if now < BREADTH_FACTOR * since:
+        return None
+    return {"longest_chain": longest, "since_states": since, "states": now}
 
 
 def _duration(seconds: float) -> str:
@@ -731,7 +753,8 @@ class Job:
 
         :return: Progress fields and a short human-readable summary.
         """
-        hyps = [e["states"] for e in self.events if e["type"] == "hypothesis"]
+        events = [e for e in self.events if e["type"] == "hypothesis"]
+        hyps = [e["states"] for e in events]
         elapsed = time.time() - self.started_at
         real = self.counts["queries"]
         out: dict[str, Any] = {"phase": self.phase, "round": self.round, "elapsed_s": round(elapsed),
@@ -760,7 +783,20 @@ class Job:
             out["time_left_s"] = max(0, round(limit - elapsed))
             summary += f", {_duration(out['time_left_s'])} left"
         growing = _still_growing(hyps)
-        if growing:
+        breadth = _breadth([(e["states"], e.get("longest_chain")) for e in events]) if growing else None
+        if breadth:
+            out["growth"] = {"shape": "breadth", **breadth}
+            out["warning"] = (
+                f"The hypothesis grew by {growing} states over the last {GROWTH_WINDOW} rounds, but no repeated "
+                f"input segment leads through more than {breadth['longest_chain']} new states, as already at "
+                f"{breadth['since_states']} states (now {breadth['states']}). The growth is in breadth, not a "
+                "count: a counter or a stack would make some chain longer as the model grows. The system, as your "
+                "abstraction shows it, is probably finite-state but large: many combinations of bounded values. "
+                "To get a smaller model, learn fewer inputs at a time, coarsen outputs that tell states apart "
+                "without mattering to the question, or tighten the bounds the adapter applies; to learn it as it "
+                "is, raise max_states and the time limit.")
+            summary += f"; still growing in breadth (+{growing} states in {GROWTH_WINDOW} rounds)"
+        elif growing:
             out["warning"] = (
                 f"The hypothesis grew by {growing} states over the last {GROWTH_WINDOW} rounds and has not "
                 "levelled off. Learning assumes the system, as your abstraction shows it, is finite-state "
@@ -888,22 +924,28 @@ class Job:
         """
         self.round += 1
         model = model_to_dict(hypothesis)
-        self._emit({"type": "hypothesis", "round": self.round, "learner_round": learner_round,
-                    "states": len(model["states"]), "model": model})
+        counter_check = self.params.get("stop_on_counter", True)
+        states = [e["states"] for e in self.events if e["type"] == "hypothesis"] + [len(model["states"])]
+        chains = growth.pumps(model) if counter_check or _still_growing(states) else None  # no queries
+        event = {"type": "hypothesis", "round": self.round, "learner_round": learner_round,
+                 "states": len(model["states"]), "model": model}
+        if chains is not None:
+            event["longest_chain"] = max((c["tail"] for c in chains), default=0)  # breadth or depth (_breadth)
+        self._emit(event)
         if len(model["states"]) > self.params["max_states"]:
             raise Stop("state_budget", {"max_states": self.params["max_states"], "states": len(model["states"]),
                                         "model": model})
-        if self.params.get("stop_on_counter", True):
-            self._check_growth(model)
+        if counter_check:
+            self._check_growth(model, chains)
 
-    def _check_growth(self, model: dict[str, Any]) -> None:
+    def _check_growth(self, model: dict[str, Any], chains: list[dict[str, Any]]) -> None:
         """Stop learning a counter or a stack: when repeating a segment has reached ever more states over the last
         hypotheses, confirm it on the system and stop if it counts without bound (it has no finite model).
 
         :param model: The new hypothesis.
+        :param chains: Its pump chains (growth.pumps).
         :return: None. Raises Stop("unbounded_state") with the diagnosis when the system confirms the count.
         """
-        chains = growth.pumps(model)  # no queries
         self._tails.append({tuple(c["segment"]): c["tail"] for c in chains})
         if len(self._tails) < GROWTH_ROUNDS:
             return

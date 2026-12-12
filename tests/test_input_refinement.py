@@ -171,6 +171,30 @@ def test_progress_while_running(vault):
     assert "test 0 of ~15" in p["summary"]
 
 
+def test_growth_in_breadth_is_told_apart_from_a_count():
+    # Raft elections: the model grew from 246 to 1,233 states while its longest pump chain stayed at 8 to 9.
+    from otchri.learning.jobs import _breadth
+
+    raft = [(176, 6), (246, 8), (359, 9), (429, 8)] + [(517 + 60 * i, 9 - i % 2) for i in range(12)]
+    assert _breadth(raft) == {"longest_chain": 9, "since_states": 359, "states": 1177}
+    counter = [(n, n - 1) for n in range(2, 40)]  # a counter: each new state lengthens the chain
+    assert _breadth(counter) is None
+    assert _breadth([(n, None) for n in range(2, 40)]) is None  # chains not measured
+
+
+def test_growth_warning_names_breadth(vault):
+    # A model that keeps growing while its chains stay short gets the breadth warning, not the counter one.
+    job = Job(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
+                      "walks_per_state": 5, "walk_len": 4, "max_states": 5000, "max_outputs": 5, "seed": 1,
+                      "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id})
+    for i in range(20):
+        job._emit({"type": "hypothesis", "round": i + 1, "states": 100 + 40 * i, "model": {}, "longest_chain": 6})
+    p = job.progress()
+    assert p["growth"] == {"shape": "breadth", "longest_chain": 6, "since_states": 100, "states": 860}
+    assert "in breadth" in p["summary"] and "finite-state but large" in p["warning"]
+    assert "diagnose_growth" not in p["warning"]
+
+
 def test_job_status_streams_progress_over_mcp(project, tmp_path, monkeypatch):
     # Observe the growth warning before allowing learning to reach the state budget.
     import anyio
