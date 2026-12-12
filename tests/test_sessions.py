@@ -1,0 +1,119 @@
+"""What makes a new session cheap: jobs, labels and findings outlive the session, a batch learns one feature on
+several adapters in one call, and tool results stay short."""
+
+import anyio
+from conftest import CONN, load_conn, wait_job
+from mcp import Client
+
+from otchri.learning.jobs import Jobs
+from otchri.server.app import build_server
+
+
+def _call(project, calls):
+    async def go():
+        async with Client(build_server(project)) as client:
+            return [await client.call_tool(name, args) for name, args in calls]
+
+    return anyio.run(go)
+
+
+def test_jobs_and_labels_survive_the_session(project, tmp_path):
+    load_conn(project, tmp_path)
+    first = Jobs(project)
+    job = first.start(walks_per_state=10)
+    wait_job(job)
+    project.store.log_event("labels", {"job": job.id, "labels": {"s1": "greeted"}})
+    again = Jobs(project).get(job.id)
+    assert again.earlier and again.status == "done"
+    assert again.model == job.model and again.labels == {"s1": "greeted"}
+    assert again.brief()["hypothesis_states"] == job.brief()["hypothesis_states"]
+
+
+def test_a_job_cut_off_by_the_session_end_keeps_its_latest_hypothesis(project, tmp_path):
+    load_conn(project, tmp_path)
+    job = Jobs(project).start(walks_per_state=100_000)
+    while not any(e["type"] == "hypothesis" for e in job.events):
+        anyio.run(anyio.sleep, 0.05)
+    restored = Jobs(project).get(job.id)  # the job still runs here; to a new session it was cut off
+    assert restored.status == "interrupted" and restored.latest_model is not None
+    job.stop_event.set()
+    job.thread.join()
+
+
+def test_findings_and_project_summary(project, tmp_path):
+    load_conn(project, tmp_path)
+    run_id = project.run_word(["bye", "data"])["run_id"]
+    found, note, fixed, summary = _call(project, [
+        ("record_finding", {"title": "data after bye is not answered", "inputs": ["bye", "data"],
+                            "run_ids": [run_id]}),
+        ("record_finding", {"title": "hello reopens?", "kind": "question"}),
+        ("record_finding", {"title": "hello does not reopen", "kind": "note", "id": "f2"}),
+        ("project_summary", {}),
+    ])
+    assert found.structured_content["id"] == "f1" and note.structured_content["id"] == "f2"
+    assert fixed.structured_content["kind"] == "note"
+    s = summary.structured_content
+    assert [f["title"] for f in s["findings"]] == ["data after bye is not answered", "hello does not reopen"]
+    (adapter,) = s["adapters"].values()
+    assert adapter["current"] and adapter["traces"] >= 1 and s["mapper"]["path"].endswith("mapper.py")
+    assert s["inputs"] == ["bye", "data", "hello"]
+    (bad,) = _call(project, [("record_finding", {"title": "x", "kind": "rumour"})])
+    assert bad.is_error
+
+
+def test_a_batch_learns_one_feature_on_each_adapter(project, tmp_path):
+    load_conn(project, tmp_path)
+    (tmp_path / "conn2.py").write_text(CONN.format(reopens=False).replace('"DATA"', '"DATA2"'))
+    adapters = [{"path": str(tmp_path / "conn.py")}, {"path": str(tmp_path / "conn2.py")}]
+    start, busy, status, summary = _call(project, [
+        ("start_learning", {"walks_per_state": 10, "adapters": adapters}),
+        ("run_word", {"inputs": ["hello"]}),
+        ("job_status", {"wait_s": 120}),
+        ("project_summary", {}),
+    ])
+    assert start.structured_content["batch_id"].startswith("batch_")
+    assert busy.is_error and "owns the target" in busy.content[0].text
+    st = status.structured_content
+    assert st["status"] == "done" and [j["status"] for j in st["jobs"]] == ["done", "done"]
+    assert [j["adapter"] for j in st["jobs"]] == ["conn.py", "conn2.py"]
+    a, b = (j["job_id"] for j in st["jobs"])
+    (diff,) = _call(project, [("compare_models", {"job_a": a, "job_b": b})])
+    assert not diff.structured_content["equivalent"]
+    assert len(summary.structured_content["jobs"]) == 2
+
+
+def test_a_batch_stops_at_a_job_that_needs_refinement(project, tmp_path):
+    load_conn(project, tmp_path)
+    (tmp_path / "noisy.py").write_text(CONN.format(reopens=False).replace(
+        "class Conn", "import itertools\nN = itertools.count()\n\nclass Conn").replace(
+        '"DATA" if', '"DATA" + str(next(N) % 2) if'))
+    adapters = [{"path": str(tmp_path / "noisy.py")}, {"path": str(tmp_path / "conn.py")}]
+    _, status = _call(project, [("start_learning", {"walks_per_state": 10, "adapters": adapters}),
+                                ("job_status", {"wait_s": 120})])
+    st = status.structured_content
+    assert st["status"] == "stopped" and len([j for j in st["jobs"] if "job_id" in j]) == 1
+    assert st["jobs"][0]["status"] == "needs_refinement" and "refinement_report" in st["jobs"][0]
+
+
+def test_results_are_short(project, tmp_path):
+    load_conn(project, tmp_path)
+    first, ran, raw, start, status, verbose, reload = _call(project, [
+        ("load_adapter", {"path": str(tmp_path / "conn.py")}),  # the session has seen the input descriptions
+        ("run_word", {"inputs": ["hello", "data"]}),
+        ("run_word", {"inputs": ["hello"], "raw": True}),
+        ("start_learning", {"walks_per_state": 10}),
+        ("job_status", {"wait_s": 60}),
+        ("job_status", {"verbose": True}),
+        ("load_adapter", {"path": str(tmp_path / "conn.py")}),
+    ])
+    assert [s["output"] for s in ran.structured_content["steps"]] == ["HELLO", "DATA"]
+    assert "raw" not in ran.structured_content["steps"][0]
+    assert raw.structured_content["steps"][0]["raw"] == {"msg": "HELLO"}
+    assert "params" not in start.structured_content and start.structured_content["oracle"] == "random_w"
+    assert status.structured_content["status"] == "done" and "params" not in status.structured_content
+    assert "params" in verbose.structured_content
+    assert reload.structured_content["inputs"] == ["bye", "data", "hello"]
+    assert reload.structured_content["inputs_unchanged"]
+    assert "inputs_unchanged" not in first.structured_content  # a new session is shown them again
+    sizes = {e["data"]["name"]: e["data"]["chars"] for e in project.store.events(kind="tool")}
+    assert sizes["job_status"] < 2000
