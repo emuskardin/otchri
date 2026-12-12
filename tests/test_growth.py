@@ -10,7 +10,7 @@ from conftest import load_counter, wait_job
 
 from otchri.analysis.model import model_to_dict
 from otchri.learning.heuristics import growth
-from otchri.learning.jobs import GROWTH_QUERIES, Jobs, ProjectSUL
+from otchri.learning.jobs import GROWTH_QUERIES, GROWTH_WINDOW, Jobs, ProjectSUL, _breadth
 
 
 def snapshot(step, initial, alphabet):
@@ -189,6 +189,27 @@ def test_long_interleaved_segment_is_found():
     assert report["cause"] == "nesting"
     assert report["undone_by"] == ["f"]
     assert "start_learning(bounds=" not in report["next"]
+
+
+def test_repeated_access_suffix_longer_than_the_short_segment_limit():
+    alphabet = [f"step{i}" for i in range(growth.MAX_SEGMENT + 1)]
+    measured = []
+    for cap in range(1, GROWTH_WINDOW + 2):
+        def step(state, letter, cap=cap):
+            count, phase = state
+            if letter != alphabet[phase]:
+                return "reset", (0, 0)
+            if phase == len(alphabet) - 1:
+                return str(count), (min(count + 1, cap), 0)
+            return "ok", (count, phase + 1)
+
+        model = snapshot(step, (0, 0), alphabet)
+        chains = growth.pumps(model)
+        measured.append((len(model["states"]), chains[0]["tail"]))
+
+    assert chains[0]["segment"] == alphabet
+    assert chains[0]["tail"] == growth.pumps(model, segments=[alphabet])[0]["tail"]
+    assert _breadth(measured) is None
 
 
 def test_large_finite_system_has_no_counter_candidate():

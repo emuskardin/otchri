@@ -37,8 +37,10 @@ on systems you are authorized to test. When resuming, call `project_summary` for
      `lean: system`: the target chose between recurring outcomes for the same inputs. Decide from the
      specification whether that is allowed; if not, `record_finding` with the word and the outcomes' run ids,
      then make learning deterministic again (control the cause in the adapter, or merge the outcomes in the
-     mapper and say so). `not_reproduced`: the replays agreed and the odd run is set aside; restart, and keep an
-     eye out for it recurring (a rare race, or state a reset left behind).
+     mapper and say so). `not_reproduced` means the completed replay check agreed with one side and set the odd run
+     aside. Restart and watch for that behavior to recur. `inherited_evidence_mismatch` means replays on the current
+     adapter contradicted an inherited run. Follow the report's `next` field to restart or recheck inheritance.
+     An incomplete replay check keeps both original runs as evidence.
    - For `unbounded_state`, read the included `diagnosis` or run `diagnose_growth(job_id)` if the report only
      lists candidate segments. Leave out the counting inputs or bound the count. Use `bounds` when inputs
      determine the count, and track observed values in the adapter otherwise. See `adapter_contract` for

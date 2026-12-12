@@ -29,7 +29,7 @@ from typing import Any
 from otchri.analysis.model import model_from_dict
 from otchri.learning.heuristics.bounds import Bounds
 
-MAX_SEGMENT = 8  # longest candidate segment taken from the deepest access words
+MAX_SEGMENT = 8  # longest arbitrary substring sampled from the deepest access words
 DEEPEST = 10  # access words the candidate segments are taken from
 SUSPECT = 5  # a chain whose tail (new states before it loops) is at least this long is a counter candidate
 MAX_K = 40  # most repetitions tried on the system
@@ -104,7 +104,7 @@ def _canonical(seg: tuple[str, ...]) -> tuple[str, ...] | None:
 
 
 def _candidates(g: _Graph) -> set[tuple[str, ...]]:
-    """Segments worth pumping: every input, every pair, and substrings of the deepest access words.
+    """Sample short segments and explicit repetitions from the deepest access words.
 
     :param g: Indexed hypothesis.
     :return: Canonical candidate segments.
@@ -113,6 +113,12 @@ def _candidates(g: _Graph) -> set[tuple[str, ...]]:
     for word in sorted(g.access, key=len, reverse=True)[:DEEPEST]:
         for size in range(1, MAX_SEGMENT + 1):
             raw.update(tuple(word[i:i + size]) for i in range(len(word) - size + 1))
+        # A tandem repeat at the end exposes a longer candidate without scanning every long substring.
+        for size in range(1, len(word) // 2 + 1):
+            if word[-1] == word[-size - 1] and word[-size:] == word[-2 * size:-size]:
+                if size > MAX_SEGMENT:
+                    raw.add(tuple(word[-size:]))
+                break
     return {c for s in raw if (c := _canonical(s)) is not None}
 
 

@@ -71,20 +71,19 @@ def _still_growing(states: list[int]) -> int:
 
 
 def _breadth(hyps: list[tuple[int, int | None]]) -> dict[str, int] | None:
-    """Tell growth in breadth (many combinations of bounded values) from growth in depth (a count or a stack).
+    """Find evidence of breadth growth from the measured pump chains.
 
-    A counter or a stack makes some pump chain longer as the model grows; a large finite-state system adds states
-    beside the chains it has. So when the longest chain of the recent hypotheses was already reached by a model at
-    most 1/BREADTH_FACTOR the current size, the growth is in breadth.
+    The measured tails must stay within one state over the recent rounds, and the model must have grown by
+    BREADTH_FACTOR since the first time it reached that length.
 
     :param hyps: (states, longest pump chain tail or None when not measured) per hypothesis, in round order.
     :return: Longest recent chain, the model size at which it was first reached and the current size; or None.
     """
-    known = [(s, c) for s, c in hyps if c is not None]
-    if len(known) < GROWTH_WINDOW:
+    tails = [c for _, c in hyps[-GROWTH_WINDOW:] if c is not None]
+    if len(tails) < GROWTH_WINDOW or max(tails) - min(tails) > 1:
         return None
-    longest = max(c for _, c in known[-GROWTH_WINDOW:])
-    since = next(s for s, c in known if c >= longest)
+    longest = max(tails)
+    since = next(s for s, c in hyps if c == longest)
     now = hyps[-1][0]
     if now < BREADTH_FACTOR * since:
         return None
@@ -124,6 +123,14 @@ class Stop(Exception):  # noqa: N818 - control flow, not an error
         """
         super().__init__(kind)
         self.kind, self.detail, self.conflict = kind, detail or {}, conflict
+
+
+def _check_job_running(stop: threading.Event, deadline: float | None) -> None:
+    """Raise the corresponding job result when cancelled or past the deadline."""
+    if stop.is_set():
+        raise Stop("stopped", {"reason": "stop_job was called"})
+    if deadline is not None and time.time() > deadline:
+        raise Stop("time_limit")
 
 
 @dataclass(frozen=True)
@@ -367,10 +374,7 @@ class ProjectSUL(SUL):
 
         :return: None.
         """
-        if self.stop.is_set():
-            raise Stop("stopped", {"reason": "stop_job was called"})
-        if self.deadline is not None and time.time() > self.deadline:
-            raise Stop("time_limit")
+        _check_job_running(self.stop, self.deadline)
 
     def execute(self, word: tuple, host: AdapterHost | None = None, expected: list[str] | None = None,
                 steps: list[tuple[str, Combo]] | None = None, parallel: bool = False,
@@ -636,6 +640,8 @@ class Job:
         self.round = 0
         self._latest: dict[str, Any] | None = None  # the latest hypothesis (earlier ones are in the event log)
         self.started_at = time.time()
+        limit = params.get("time_limit_s")
+        self.deadline = self.started_at + limit if limit else None
         self.phase = "starting"
         self._eq_base = 0  # tests answered when the current equivalence check began
         self._eq_planned = 0
@@ -772,6 +778,8 @@ class Job:
             summary = f"round {self.round + 1}: refining the hypothesis after a counterexample"
         elif self.phase == "diagnose":
             summary = f"round {self.round}: checking a growing input segment on the system"
+        elif self.phase == "diagnose_conflict":
+            summary = "replaying conflicting observations on the system"
         else:
             summary = "building the first hypothesis"
         summary += f"; {real} queries ({out['queries_per_s']}/s), {_duration(elapsed)}"
@@ -785,17 +793,16 @@ class Job:
         growing = _still_growing(hyps)
         breadth = _breadth([(e["states"], e.get("longest_chain")) for e in events]) if growing else None
         if breadth:
-            out["growth"] = {"shape": "breadth", **breadth}
+            out["growth"] = {"shape": "breadth", "tentative": True, **breadth}
             out["warning"] = (
-                f"The hypothesis grew by {growing} states over the last {GROWTH_WINDOW} rounds, but no repeated "
-                f"input segment leads through more than {breadth['longest_chain']} new states, as already at "
-                f"{breadth['since_states']} states (now {breadth['states']}). The growth is in breadth, not a "
-                "count: a counter or a stack would make some chain longer as the model grows. The system, as your "
-                "abstraction shows it, is probably finite-state but large: many combinations of bounded values. "
-                "To get a smaller model, learn fewer inputs at a time, coarsen outputs that tell states apart "
-                "without mattering to the question, or tighten the bounds the adapter applies; to learn it as it "
-                "is, raise max_states and the time limit.")
-            summary += f"; still growing in breadth (+{growing} states in {GROWTH_WINDOW} rounds)"
+                f"The hypothesis grew by {growing} states over the last {GROWTH_WINDOW} rounds. Among the input "
+                f"segments searched, the longest pump chain tail stayed near {breadth['longest_chain']} states, "
+                f"a length first seen at {breadth['since_states']} states (now {breadth['states']}). This suggests "
+                "breadth growth. Untested segments may still drive a counter or stack. Use "
+                "diagnose_growth(job_id, segment=...) to check a suspected sequence. To get a smaller model, "
+                "learn fewer inputs at a time, coarsen outputs irrelevant to the question, or tighten the bounds "
+                "the adapter applies.")
+            summary += f". Still growing, possibly in breadth (+{growing} states in {GROWTH_WINDOW} rounds)"
         elif growing:
             out["warning"] = (
                 f"The hypothesis grew by {growing} states over the last {GROWTH_WINDOW} rounds and has not "
@@ -893,6 +900,8 @@ class Job:
         if self.phase == "diagnose":
             return out | {"likely_final": False, "note": "Time ran out while checking a growing input segment, "
                           "before equivalence testing of this hypothesis began."}
+        if self.phase == "diagnose_conflict":
+            return out | {"likely_final": False, "note": "Time ran out while replaying a conflict."}
         if self.phase != "equivalence" or not hyps:
             out["likely_final"] = False
             out["note"] = ("Time ran out while the learner was refining a hypothesis after a counterexample (or "
@@ -1105,8 +1114,7 @@ class Job:
         sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
                                      random.Random(params["seed"]), self.counts, terminal, job_id=self.id,
                                      bounds=self.bounds)
-        if params.get("time_limit_s"):
-            sul.deadline = self.started_at + params["time_limit_s"]
+        sul.deadline = self.deadline
         if params.get("workers", 1) > 1:
             self._start_workers(view, sul)
         inner = oracles.build(params["oracle"], alphabet, sul, scenarios=self.scenarios,
@@ -1134,21 +1142,24 @@ class Job:
         """
         p = self.project
         if stop.kind == "conflict":
-            self.report = self._report_conflict(stop.conflict)
-        elif stop.kind == "terminal_violation":
+            try:
+                self.report = self._report_conflict(stop.conflict)
+            except Stop as interrupted:
+                stop = interrupted
+        if stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):
             self.report = variety_report(self._learning_view(), stop.kind, stop.detail)
         elif stop.kind == "unbounded_state":
             self.report = unbounded_report(stop.detail)
         elif stop.kind == "time_limit":
-            self.report = self._time_limit_report()
+            self.report = self._time_limit_report() | stop.detail
             if self.report["likely_final"]:
                 self.model = self._latest
             self._emit({"type": "time_limit", "states": self.report["hypothesis_states"],
                         "report": self.report, **({"model": self.model} if self.model else {})})
             return "time_limit"
-        else:
+        elif stop.kind != "conflict":
             self.report = {"kind": stop.kind, **stop.detail}
         status = "stopped" if stop.kind == "stopped" else "needs_refinement"
         self._emit({"type": "refinement" if status == "needs_refinement" else "stopped",
@@ -1191,9 +1202,17 @@ class Job:
         report = conflict_report(self.project, conflict)
         if report.get("cause") != "output_or_reset":
             return report
-        check_running = self._sul._check_can_start if self._sul is not None else None
-        return determinism.check(self.project, conflict, report, check_running=check_running, job_id=self.id,
-                                 stops=(Stop,))
+        self.phase = "diagnose_conflict"
+        try:
+            return determinism.check(self.project, conflict, report, check_running=self._check_can_replay,
+                                     job_id=self.id)
+        except Stop as stop:
+            stop.detail["conflict"] = report
+            raise
+
+    def _check_can_replay(self) -> None:
+        """Check job limits even when the conflict came from stored evidence before the SUL was created."""
+        _check_job_running(self.stop_event, self.deadline)
 
 
 class Batch:

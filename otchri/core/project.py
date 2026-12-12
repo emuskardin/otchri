@@ -613,6 +613,30 @@ class Project:
             self.store.set_status(run_ids, COMPLETE, previous=PARALLEL_PENDING)
             self._traces.clear()  # newly eligible runs can precede already cached traces
 
+    def revoke_inherited_run(self, run_id: int) -> bool:
+        """Withdraw one trace from the active adapter's inherited evidence.
+
+        :param run_id: Earlier adapter's run contradicted by a replay on the active version.
+        :return: Whether the active adapter inherited this trace and stopped reusing it.
+        """
+        with self._lock:
+            aid = self._require_adapter()
+            parent = self.store.adapter(aid)["inherits"]
+            if parent is None or not self.store.revoke_inheritance(aid, parent, self.mapper_id, run_id=run_id):
+                return False
+            self._traces.clear()
+            return True
+
+    def remembered_symbols(self, mapper_id: str, run_id: int) -> tuple[str, ...]:
+        """Read the symbols previously observed for a run under the selected mapper.
+
+        :param mapper_id: Version that produced the output symbols.
+        :param run_id: Recorded run ID.
+        :return: Cached symbols in order, or an empty tuple when unavailable.
+        """
+        with self._lock:
+            return self._symbols.get((mapper_id, run_id), ())
+
     def remember_symbols(self, mapper_id: str, run_id: int, symbols: list[str]) -> None:
         """Cache a recorded run's mapped observations.
 

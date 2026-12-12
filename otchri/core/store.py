@@ -255,28 +255,32 @@ class TraceStore:
         return dict(self._all("SELECT run_id, steps FROM inherited_runs WHERE adapter_id=? AND run_id>? "
                               "AND steps IS NOT NULL", (aid, after)))
 
-    def revoke_inheritance(self, aid: str, parent: str, mapper: str | None) -> None:
+    def revoke_inheritance(self, aid: str, parent: str, mapper: str | None, *, run_id: int | None = None) -> bool:
         """Withdraw a failed comparison and its eligible evidence from the named parent.
 
         :param aid: Adapter receiving the evidence.
         :param parent: Earlier adapter version being rechecked.
         :param mapper: Mapper used for the failed check, or None for a raw comparison.
-        :return: None.
+        :param run_id: Withdraw only this trace when supplied.
+        :return: Whether any inherited traces were withdrawn.
         """
         with self._lock:
             row = self._one("SELECT inherits FROM adapters WHERE id=?", (aid,))
             if row is None or row[0] != parent:
-                return
+                return False
             self._db.execute("BEGIN")
             try:
-                self._db.execute("DELETE FROM inherited_runs WHERE adapter_id=? AND (mapper_id IS NULL OR mapper_id=?)",
-                                 (aid, mapper))
+                removed = self._db.execute(
+                    "DELETE FROM inherited_runs WHERE adapter_id=? AND (mapper_id IS NULL OR mapper_id=?) "
+                    "AND (? IS NULL OR run_id=?)", (aid, mapper, run_id, run_id),
+                ).rowcount
                 self._db.execute("UPDATE adapters SET inherits=NULL WHERE id=? AND NOT EXISTS "
                                  "(SELECT 1 FROM inherited_runs WHERE adapter_id=?)", (aid, aid))
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
+            return bool(removed)
 
     def lineage(self, aid: str) -> list[str]:
         """Follow recorded inheritance links, stopping at a repeated version.

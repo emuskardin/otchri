@@ -10,11 +10,10 @@ outputs, so a mapper that merges too much makes the model smaller but never caus
   system      the target answers identical inputs differently: a bug (a race, a timing dependence, state that leaks
               between sessions) or nondeterminism it documents
 
-``check`` replays the conflicting word's concrete steps from reset a few times on one worker, groups all runs (the
-two conflicting ones and the replays) by their outputs, and finds the first step where their raw outputs differ. A
-value that is new in every run points at modelling; a few outcomes that recur point at the system. If every replay
-agrees with one side, the other run is not reproduced: it is set aside (status ``not_reproduced``) so that learning can
-go on, and the report keeps it for inspection.
+``check`` replays the conflicting word's concrete steps from reset on one worker, groups the recorded outputs, and
+compares raw observations at the first differing symbol. A value that is new in every run points at modelling. A
+few outcomes that recur point at the system. When a full check reproduces only one side, the other trace can be
+excluded from this adapter's evidence and remains available for inspection.
 """
 
 from __future__ import annotations
@@ -64,12 +63,13 @@ def _short(text: str, limit: int = 80) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def _replay(project: Project, steps: list[tuple[str, Combo]], check_running: Callable[[], None] | None,
-            job_id: str | None) -> tuple[int, list[str], list[Any]]:
+def _replay(project: Project, steps: list[tuple[str, Combo]], mapper_id: str,
+            check_running: Callable[[], None] | None, job_id: str | None) -> tuple[int, list[str], list[Any]]:
     """Run concrete steps from reset on the project's own worker and record the run.
 
     :param project: Project that runs and records the query.
     :param steps: Actions and parameter classes in order.
+    :param mapper_id: Version that produced the output symbols.
     :param check_running: Optional callback that raises when the job must stop.
     :param job_id: Job that asked for the replay.
     :return: Run ID, abstract outputs, and raw outputs.
@@ -82,36 +82,37 @@ def _replay(project: Project, steps: list[tuple[str, Combo]], check_running: Cal
             if check_running:
                 check_running()
             run.step(action, combo)
-        return run.finish(), project.map_raws(run.raws), list(run.raws)
+        run_id = run.finish()
+        outputs = project.map_raws(run.raws)
+        project.remember_symbols(mapper_id, run_id, outputs)
+        return run_id, outputs, run.raws
 
 
-def _raw_difference(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Find the first step where the runs' raw outputs differ, and describe the differing values.
+def _raw_difference(runs: list[dict[str, Any]], step: int) -> dict[str, Any] | None:
+    """Describe raw differences where the abstract output first disagrees.
 
     :param runs: Runs with ``raws``, all of the same length.
-    :return: The step, its differing paths with their distinct values, and whether each value was new in every
-        run; None when all raw outputs are equal.
+    :param step: Index of the first differing abstract symbol.
+    :return: Differing paths and whether each value was new in every run, or None when the raw observations agree.
     """
-    for step in range(min(len(r["raws"]) for r in runs)):
-        flat = [_flatten(r["raws"][step]) for r in runs]
-        paths = sorted({p for f in flat for p in f if len({g.get(p) for g in flat}) > 1})
-        if not paths:
-            continue
-        described = []
-        for p in paths:
-            values = [f.get(p, "<absent>") for f in flat]
-            distinct = list(dict.fromkeys(values))
-            described.append({"path": p, "distinct_values": len(distinct),
-                              "examples": [_short(v) for v in distinct[:VALUES_LIMIT]],
-                              "new_in_every_run": len(runs) >= 3 and len(distinct) == len(runs)})
-        return {"step": step, "paths": described[:PATHS_LIMIT], "paths_total": len(described),
-                "all_new_in_every_run": all(d["new_in_every_run"] for d in described)}
-    return None
+    flat = [_flatten(r["raws"][step]) for r in runs]
+    paths = sorted({p for f in flat for p in f if len({g.get(p) for g in flat}) > 1})
+    if not paths:
+        return None
+    described = []
+    for p in paths:
+        values = [f.get(p, "<absent>") for f in flat]
+        distinct = list(dict.fromkeys(values))
+        described.append({"path": p, "distinct_values": len(distinct),
+                          "examples": [_short(v) for v in distinct[:VALUES_LIMIT]],
+                          "new_in_every_run": len(runs) >= 3 and len(distinct) == len(runs)})
+    return {"step": step, "paths": described[:PATHS_LIMIT], "paths_total": len(described),
+            "all_new_in_every_run": all(d["new_in_every_run"] for d in described)}
 
 
 def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
           check_running: Callable[[], None] | None = None, job_id: str | None = None,
-          stops: tuple[type[BaseException], ...] = (), replays: int = REPLAYS) -> dict[str, Any]:
+          replays: int = REPLAYS) -> dict[str, Any]:
     """Replay a conflict whose runs used the same concrete inputs, and say whether it is the system's.
 
     :param project: Project holding the conflicting runs.
@@ -119,66 +120,78 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     :param report: The ``output_or_reset`` conflict report to extend.
     :param check_running: Optional callback that raises when the job must stop.
     :param job_id: Job that met the conflict.
-    :param stops: Exceptions ``check_running`` raises; they end the replays early, like a spent budget.
     :param replays: How many times to replay the word.
-    :return: The report, with cause ``nondeterministic`` or ``not_reproduced`` and the replay evidence.
+    :return: The conflict report with replay evidence and the resulting diagnosis, when available.
     """
     n = len(conflict.inputs)
+    mapper_id = project._require_mapper()
     runs: list[dict[str, Any]] = []
-    for run_id in (conflict.known_run, conflict.observed_run):
-        record = project.store.run(run_id) if run_id is not None else None
-        if record is None or len(record["steps"]) < n:
-            continue
-        raws = [s["raw"] for s in record["steps"][:n]]
-        runs.append({"run_id": run_id, "adapter_id": record["adapter_id"], "replay": False, "raws": raws,
-                     "outputs": project.map_raws(raws),
-                     "steps": [(s["input"], s.get("params", {})) for s in record["steps"][:n]]})
-    if not runs:
-        return report
+    for run_id, symbol in ((conflict.known_run, conflict.known), (conflict.observed_run, conflict.observed)):
+        if run_id is None:
+            return report
+        record = project.store.run(run_id)
+        outputs = project.remembered_symbols(mapper_id, run_id)[:n]
+        if record is None or len(record["steps"]) < n or len(outputs) < n or outputs[-1] != symbol:
+            return report
+        prefix = record["steps"][:n]
+        runs.append({"run_id": run_id, "adapter_id": record["adapter_id"], "replay": False,
+                     "raws": [s["raw"] for s in prefix], "outputs": outputs,
+                     "steps": [(s["input"], s.get("params", {})) for s in prefix]})
     steps = runs[0]["steps"]
     error = None
     for _ in range(replays):
         try:
-            run_id, outputs, raws = _replay(project, steps, check_running, job_id)
-        except (BudgetExceeded, AdapterError, AdapterTimeout, *stops) as exc:
+            run_id, replay_outputs, raws = _replay(project, steps, mapper_id, check_running, job_id)
+        except (BudgetExceeded, AdapterError, AdapterTimeout) as exc:
             error = f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:200]
             break
-        runs.append({"run_id": run_id, "replay": True, "raws": raws, "outputs": outputs})
+        runs.append({"run_id": run_id, "replay": True, "raws": raws, "outputs": tuple(replay_outputs)})
+    if check_running:
+        check_running()
 
     replayed = [r for r in runs if r["replay"]]
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for r in runs:
-        groups.setdefault(tuple(r["outputs"]), []).append(r)
+        groups.setdefault(r["outputs"], []).append(r)
     first = next((i for i in range(n) if len({k[i] for k in groups}) > 1), n - 1)
     outcomes = [{"outputs_from_step": first, "outputs": list(k[first:]), "runs": len(rs),
                  "run_ids": [r["run_id"] for r in rs], "replays": sum(r["replay"] for r in rs)}
                 for k, rs in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
-    evidence: dict[str, Any] = {"replays": len(replayed), "outcomes": outcomes}
+    evidence: dict[str, Any] = {"replays": len(replayed), "replays_planned": replays, "outcomes": outcomes}
     if error:
         evidence["replays_stopped"] = error
     out = dict(report)
     out["determinism_check"] = evidence
-    if not replayed:
-        out["explanation"] += " The replays meant to tell modelling from the system's own nondeterminism did not run."
+    if error or not replayed:
+        out["explanation"] += " The replay check was incomplete, so both original traces remain evidence."
+        out["next"] = ("Inspect determinism_check and the stored runs. Resolve any adapter or mapper error, or give "
+                       "the project more budget if it ran out, then retry the check by restarting learning.")
         return out
 
-    replay_outcomes = {tuple(r["outputs"]) for r in replayed}
-    agreed = next(iter(replay_outcomes))
-    original_outcomes = {tuple(r["outputs"]) for r in runs if not r["replay"]}
-    if len(replay_outcomes) == 1 and len(groups) <= 2 and agreed in original_outcomes:
-        odd = [r for r in runs if not r["replay"] and tuple(r["outputs"]) != agreed]
-        # a run inherited from an earlier adapter version stays as it is: this replay used the current version
-        current = project._require_adapter()
-        set_aside = [r["run_id"] for r in odd if r["adapter_id"] == current]
-        if set_aside:
-            project.discard_runs(set_aside, NOT_REPRODUCED)
+    same_raw = json.dumps(runs[0]["raws"][-1], sort_keys=True) == json.dumps(runs[1]["raws"][-1], sort_keys=True)
+    agreed = replayed[0]["outputs"]
+    if not same_raw and len(groups) == 2 and all(r["outputs"] == agreed for r in replayed):
+        odd = next(r for r in runs[:2] if r["outputs"] != agreed)
+        odd_id = odd["run_id"]
+        if odd["adapter_id"] != project.adapter_id:
+            excluded = project.revoke_inherited_run(odd_id)
+            evidence["inherited_run"] = {"run_id": odd_id, "adapter_id": odd["adapter_id"], "excluded": excluded}
+            return out | {
+                "cause": "inherited_evidence_mismatch",
+                "explanation": (f"All {len(replayed)} replays on the current adapter agreed with one side of the "
+                                f"conflict. Inherited run {odd_id} gave a different output under an earlier adapter."),
+                "next": ("Restart learning. The current adapter has stopped reusing that run. Use get_run to "
+                         "inspect the original and review the adapter change before reusing earlier traces."
+                         if excluded else "Recheck the adapter's inheritance with load_adapter and same_as."),
+            }
+        project.discard_runs([odd_id], NOT_REPRODUCED)
         out["cause"] = "not_reproduced"
         out["lean"] = "unclear"
-        evidence["not_reproduced"] = [r["run_id"] for r in odd]
-        evidence["set_aside"] = set_aside
+        evidence["not_reproduced"] = [odd_id]
+        evidence["set_aside"] = [odd_id]
         out["explanation"] = (
             f"The same concrete inputs, replayed {len(replayed)} times from reset, always gave the outputs of the "
-            f"other run; run(s) {evidence['not_reproduced']} did not recur. Either the target is nondeterministic "
+            f"other run. Run {odd_id} did not recur. Either the target is nondeterministic "
             "but rarely (a race that seldom fires, which can be a bug), or that run started from state an earlier "
             "query left behind (a reset that does not restore everything).")
         out["next"] = (
@@ -188,7 +201,7 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
             "comes back. If it followed a particular other query, check reset().")
         return out
 
-    diff = _raw_difference(runs)
+    diff = _raw_difference(runs, first)
     evidence["first_raw_difference"] = diff
     out["cause"] = "nondeterministic"
     head = (f"The same concrete inputs from reset gave {len(groups)} different outcomes in {len(runs)} runs (the two "
@@ -197,10 +210,10 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
             "mapper keeps a value that changes by itself, the adapter varies concrete inputs it does not declare, "
             "or reset() leaves state behind) or the target's own nondeterminism, which can be a bug (a race, a "
             "timing dependence, state that leaks) or behaviour it documents. ")
-    if diff is None:
+    if same_raw or diff is None:
         out["lean"] = "modelling"
-        out["explanation"] = head + ("The raw outputs are identical in every run, but their symbols differ: the "
-                                     "mapper is not a pure function of the raw output.")
+        out["explanation"] = head + ("The same raw observation produced different symbols at the conflict. "
+                                     "Check the mapper for state, randomness or I/O.")
         out["next"] = "Make the mapper deterministic (no state, randomness or I/O), set_mapper, and restart learning."
     elif diff["all_new_in_every_run"]:
         out["lean"] = "modelling"

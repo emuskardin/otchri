@@ -182,17 +182,26 @@ def test_growth_in_breadth_is_told_apart_from_a_count():
     assert _breadth([(n, None) for n in range(2, 40)]) is None  # chains not measured
 
 
+def test_an_old_peak_does_not_hide_recent_pump_growth():
+    from otchri.learning.jobs import _breadth
+
+    recent = [(100 + 10 * i, i + 1) for i in range(8)]
+    assert _breadth([(20, 12), *recent]) is None
+    assert _breadth([(20, 8), *recent]) is None
+
+
 def test_growth_warning_names_breadth(vault):
-    # A model that keeps growing while its chains stay short gets the breadth warning, not the counter one.
+    # Short measured chains suggest breadth growth and leave untested sequences open for diagnosis.
     job = Job(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
                       "walks_per_state": 5, "walk_len": 4, "max_states": 5000, "max_outputs": 5, "seed": 1,
                       "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id})
     for i in range(20):
         job._emit({"type": "hypothesis", "round": i + 1, "states": 100 + 40 * i, "model": {}, "longest_chain": 6})
     p = job.progress()
-    assert p["growth"] == {"shape": "breadth", "longest_chain": 6, "since_states": 100, "states": 860}
-    assert "in breadth" in p["summary"] and "finite-state but large" in p["warning"]
-    assert "diagnose_growth" not in p["warning"]
+    assert p["growth"] == {"shape": "breadth", "tentative": True, "longest_chain": 6,
+                           "since_states": 100, "states": 860}
+    assert "possibly in breadth" in p["summary"] and "segments searched" in p["warning"]
+    assert "Untested segments" in p["warning"] and "diagnose_growth(job_id, segment=...)" in p["warning"]
 
 
 def test_job_status_streams_progress_over_mcp(project, tmp_path, monkeypatch):
