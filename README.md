@@ -1,5 +1,13 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/cover_dark.png">
+  <img width="100%" alt="Otchri: learns the state machine your system never documented" src="./docs/cover_light.png">
+</picture>
+
+<br>
+<br>
+
 <img src="docs/demo.gif" alt="Claude Code learning the state machine of a web shop API with Otchri and finding its state bugs" width="100%">
 
 <br>
