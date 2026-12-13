@@ -8,11 +8,6 @@
 <br>
 <br>
 
-<img src="docs/demo.gif" alt="Claude Code learning the state machine of a web shop API with Otchri and finding its state bugs" width="100%">
-
-<br>
-<br>
-
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
 [![MCP server](https://img.shields.io/badge/MCP-server-8A2BE2)](https://modelcontextprotocol.io)
 [![Built on AALpy](https://img.shields.io/badge/built%20on-AALpy-orange)](https://github.com/DES-Lab/AALpy)
@@ -41,6 +36,11 @@ OpenAPI description, a test account and Otchri, and finds both planted bugs plus
 | Playbook | Guides the agent: one feature at a time, keep it finite-state, start coarse and refine on evidence |
 
 </div>
+
+<br>
+<br>
+<img src="docs/demo.gif" alt="Claude Code learning the state machine of a web shop API with Otchri and finding its state bugs" width="100%">
+
 
 ## Quick start
 
