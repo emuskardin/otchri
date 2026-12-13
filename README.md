@@ -23,6 +23,8 @@ systems: web APIs, network protocols, CLIs. The agent writes the abstraction, Ot
 tells the agent, with concrete evidence, where the abstraction breaks. In the GIF, Claude Code gets only a shop's
 OpenAPI description, a test account and Otchri, and finds both planted bugs plus two nobody planted.
 
+A list of some bugs found with Otchri can be found in [FINDINGS.md](FINDINGS.md).
+
 <div align="center">
 
 | **Feature** | **What it does** |
@@ -32,7 +34,7 @@ OpenAPI description, a test account and Otchri, and finds both planted bugs plus
 | Learning | KV and L# from AALpy, Mealy machines, random-W and agent-proposed scenario tests |
 | Fast on slow systems | Repeated queries answered from the store, dead suffixes cut at terminal outputs, tests on parallel workers checked for independence |
 | Analysis | Safety properties with witness words, shortest paths, optional value fuzzing from every learned state, and replay on the real system |
-| [Differential testing](otchri/server/playbook.md) | Learn each implementation's model under a shared abstraction, replay distinguishing sequences, and explain each observed difference |
+| Differential testing | Learn each implementation's model under a shared abstraction, replay distinguishing sequences, and explain each observed difference |
 | Playbook | Guides the agent: one feature at a time, keep it finite-state, start coarse and refine on evidence |
 
 </div>
