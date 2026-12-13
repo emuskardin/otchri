@@ -52,7 +52,18 @@ on systems you are authorized to test. When resuming, call `project_summary` for
 6. **Analyze.** Inspect `get_hypothesis` and label meaningful states with `label_states`. Use `check_property`
    for requirements such as session invalidation after logout. Replay suspected violations with `run_word`.
 
-7. **Compare implementations.** Learn each independently with matching input semantics, parameter
+7. **Fuzz values (optional).** The model covers only the declared parameter classes. On a finished job,
+   `fuzz_values` sends, from every state, one value outside the classes: mutations of a class value (empty,
+   padded, long, unicode, NUL, newline, special characters, overflowing numbers, wrong types) or `values` you
+   give. The value is used for the whole episode, including the access word: every step that uses the same class
+   of that parameter gets it, so the system sees one entity, not `John` and later `John\n`. A divergence can show
+   already in the access word. Results are grouped by parameter class and effect. A `new_output` deviation, such as a 500 or a crash, or an error where
+   the target hangs or drops the connection, is a finding candidate; replay it with the run ids before you
+   record it. A deviation with known outputs usually means the value needs its own class, for example an
+   unknown username. Add the class to the adapter only if it matters for the feature. Fuzz runs are never
+   learning evidence. Continue with `start=next_start`.
+
+8. **Compare implementations.** Learn each independently with matching input semantics, parameter
    classes, mapper, reset conditions, scenarios, and bounds. The `adapters` option can run these jobs in
    sequence. Use `compare_models(job_a, job_b)` to check output sequences from reset on the shared inputs.
    A behavioral difference has a distinguishing input word, and the tool returns a shortest witness
@@ -64,6 +75,6 @@ on systems you are authorized to test. When resuming, call `project_summary` for
    identify the choice the specification leaves open for underspecified behavior, or cite the implementation's
    documentation for a documented quirk.
 
-8. **Report.** Record confirmed findings with `record_finding`. Include the input word, the divergent or
+9. **Report.** Record confirmed findings with `record_finding`. Include the input word, the divergent or
    failing step, observed outputs, job IDs, replay run IDs, and the evidence for your interpretation.
    Use `kind="question"` for unresolved findings. Summarize scope, model sizes, query counts, and refinements.

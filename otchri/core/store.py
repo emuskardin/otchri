@@ -54,12 +54,14 @@ MIGRATIONS = (
     ("runs", "job_id", "TEXT"),
     ("runs", "worker", "INTEGER"),
     ("inherited_runs", "steps", "INTEGER"),  # reused up to this many steps (the adapter's reusable_prefix); NULL: all
+    ("steps", "vals", "TEXT"),  # concrete values sent instead of their class's value (fuzzing); NULL: none
 )
 
 COMPLETE, ERROR = "complete", "error"
 INTERFERED = "interfered"  # ran next to other workers and disagreed with sequential runs: not evidence
 NOT_REPRODUCED = "not_reproduced"  # disagreed with replays of its own concrete inputs, which all agreed: not evidence
 PARALLEL_PENDING = "parallel_pending"  # kept for inspection until the concurrent evidence is accepted
+FUZZ = "fuzz"  # sent a value outside the declared classes (post-learning fuzzing): never evidence
 
 
 def adapter_id(source: str, config: dict[str, Any]) -> str:
@@ -347,7 +349,8 @@ class TraceStore:
     def add_run(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
                 error: str | None = None, purpose: str = "explore", wall_s: float = 0.0,
                 params: list[dict[str, str]] | None = None, attempted_steps: int | None = None,
-                job_id: str | None = None, worker: int | None = None) -> int:
+                job_id: str | None = None, worker: int | None = None,
+                values: list[dict[str, Any] | None] | None = None) -> int:
         """Write a query and its successful observation prefix in one transaction.
 
         :param aid: Adapter version that executed the query.
@@ -361,6 +364,7 @@ class TraceStore:
         :param attempted_steps: Number of dispatched actions, defaulting to the number of observations.
         :param job_id: Learning job that scheduled the query, if any.
         :param worker: Worker index when the query ran concurrently.
+        :param values: Concrete values sent instead of their class's value, by step (``None``: none).
         :return: The new run ID.
         """
         if len(raws) > len(inputs):
@@ -370,6 +374,7 @@ class TraceStore:
         if not len(raws) <= attempted_steps <= len(inputs):
             raise ValueError("dispatched steps must cover the observations and fit in the input word")
         params = params or [{} for _ in inputs]
+        values = values or [None for _ in inputs]
         with self._lock:
             self._db.execute("BEGIN")
             try:
@@ -381,8 +386,9 @@ class TraceStore:
                 )
                 run_id = cur.lastrowid
                 self._db.executemany(
-                    "INSERT INTO steps (run_id, idx, input, raw, params) VALUES (?, ?, ?, ?, ?)",
-                    [(run_id, i, a, json.dumps(r), json.dumps(params[i]))
+                    "INSERT INTO steps (run_id, idx, input, raw, params, vals) VALUES (?, ?, ?, ?, ?, ?)",
+                    [(run_id, i, a, json.dumps(r), json.dumps(params[i]),
+                      json.dumps(values[i]) if values[i] else None)
                      for i, (a, r) in enumerate(zip(inputs, raws, strict=False))],
                 )
                 self._db.execute("COMMIT")
@@ -436,14 +442,14 @@ class TraceStore:
         )
         if row is None:
             return None
-        steps = self._all("SELECT input, raw, params FROM steps WHERE run_id=? ORDER BY idx",
-                                 (run_id,))
+        steps = self._all("SELECT input, raw, params, vals FROM steps WHERE run_id=? ORDER BY idx", (run_id,))
         return {"run_id": row[0], "adapter_id": row[1], "inputs": json.loads(row[2]), "status": row[3],
                 "error": row[4], "purpose": row[5], "created": row[6], "wall_s": row[7],
                 **({"job_id": row[8]} if row[8] is not None else {}),
                 **({"worker": row[9]} if row[9] is not None else {}),
-                "steps": [{"input": a, "raw": json.loads(r), **({"params": json.loads(p)} if p != "{}" else {})}
-                          for a, r, p in steps]}
+                "steps": [{"input": a, "raw": json.loads(r), **({"params": json.loads(p)} if p != "{}" else {}),
+                           **({"values": json.loads(v)} if v else {})}
+                          for a, r, p, v in steps]}
 
     def list_runs(self, aid: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         """List recently recorded queries.

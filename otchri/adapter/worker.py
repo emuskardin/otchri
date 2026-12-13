@@ -4,7 +4,8 @@ Protocol: one JSON request per line on stdin, one JSON response per line on a pr
 stdout. The adapter's own prints go to stderr, so they cannot corrupt the protocol.
 
 Adapter workers: {"op": "load", "path": ..., "config": {...}, "worker": i} | {"op": "reset"}
-                 | {"op": "step", "input": name, "params": {param: class name}}
+                 | {"op": "step", "input": name, "params": {param: class name}, "values": {param: value}}
+                 | {"op": "sample", "input": name, "param": param, "class": class name}  -> {"value", "fresh"}
                  | {"op": "reusable", "traces": [[raw, ...], ...]}  -> reusable prefix length per trace
 Mapper workers:  {"op": "load_mapper", "path": ...} | {"op": "map", "raws": [...]}  -> one symbol (str) per raw
 Both:            {"op": "ping"} | {"op": "shutdown"}
@@ -121,6 +122,26 @@ def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
             "reusable_prefix": classes[0].reusable_prefix is not Adapter.reusable_prefix}
 
 
+def _sample(name: str, param: str, cls: str) -> dict[str, Any]:
+    """Draw one concrete value of a parameter class.
+
+    :param name: Adapter input name.
+    :param param: Parameter of that input.
+    :param cls: Class of that parameter.
+    :return: The value, and whether the class makes a fresh one each time (a factory).
+    """
+    if name not in _State.actions:
+        raise KeyError(f"unknown input {name!r}")
+    classes = _State.actions[name]["params"].get(param)
+    if classes is None or cls not in classes:
+        raise KeyError(f"{name!r} has no class {cls!r} of parameter {param!r}")
+    value = classes[cls]
+    fresh = callable(value)
+    value = value() if fresh else value
+    json.dumps(value)  # values travel as JSON: a class value that cannot is reported here
+    return {"value": value, "fresh": fresh}
+
+
 def _handle(req: dict[str, Any]) -> Any:
     """Dispatch a plugin request.
 
@@ -145,12 +166,19 @@ def _handle(req: dict[str, Any]) -> Any:
         return None
     if op == "reusable":
         return [max(0, min(int(_State.adapter.reusable_prefix(list(raws))), len(raws))) for raws in req["traces"]]
+    if op == "sample":
+        return _sample(req["input"], req["param"], req["class"])
     if op == "step":
         name = req["input"]
         if name not in _State.actions:
             raise KeyError(f"unknown input {name!r}")
         act = _State.actions[name]
         kwargs = concrete_values(act["params"], req.get("params") or {})
+        values = req.get("values") or {}  # concrete values in place of their class's (fuzzing)
+        unknown = set(values) - set(act["params"])
+        if unknown:
+            raise KeyError(f"{name!r} has no parameters {sorted(unknown)}; parameters: {sorted(act['params'])}")
+        kwargs.update(values)
         raw = getattr(_State.adapter, act["method"])(**kwargs)
         json.dumps(raw)  # raw observations must be JSON-serializable: fail here, inside the adapter's error
         return raw

@@ -18,7 +18,7 @@ from typing import Any
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
 from otchri.core.inputs import Combo, InputAbstraction, Scenario, concrete_name
 from otchri.core.obstree import Conflict, ObservationTree
-from otchri.core.store import COMPLETE, ERROR, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
+from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
 
 BUDGET_KEYS = ("max_queries", "max_steps", "max_wall_s")
 SAME_AS_SAMPLE = 20  # stored traces of the old version replayed on the new one before it inherits them
@@ -127,7 +127,7 @@ class Run:
     ``host`` is a parallel worker's adapter; by default the project's own."""
 
     def __init__(self, project: Project, purpose: str, host: AdapterHost | None = None, *,
-                 job_id: str | None = None, worker: int | None = None):
+                 job_id: str | None = None, worker: int | None = None, evidence: bool = True):
         """Prepare a query record for the active adapter.
 
         :param project: Project that owns the target and trace store.
@@ -135,13 +135,15 @@ class Run:
         :param host: Parallel adapter host, or ``None`` for the project host.
         :param job_id: Learning job that scheduled the query, if any.
         :param worker: Worker index when the query ran concurrently, including worker zero.
+        :param evidence: False for runs outside the abstraction (fuzzing): stored, never learning evidence.
         :return: None.
         """
         self.project, self.purpose, self.host = project, purpose, host
-        self.job_id, self.worker = job_id, worker
+        self.job_id, self.worker, self.evidence = job_id, worker, evidence
         self.aid = project._require_adapter()
         self.actions: list[str] = []
         self.params: list[Combo] = []
+        self.values: list[dict[str, Any] | None] = []
         self.raws: list[Any] = []
         self.started: float | None = None
         self.run_id: int | None = None
@@ -176,19 +178,23 @@ class Run:
             self.project._active_runs[self] = 0
         (self.host or self.project._ensure_host()).reset()
 
-    def step(self, action: str, combo: Combo) -> Any:
+    def step(self, action: str, combo: Combo, values: dict[str, Any] | None = None) -> Any:
         """Charge and execute one concrete action.
 
         :param action: Adapter action name.
         :param combo: Parameter classes to use.
+        :param values: Concrete values to send instead of their class's value, by parameter (fuzzing only).
         :return: Raw observation from the adapter.
         """
+        if values and self.evidence:
+            raise ValueError("values outside the classes are for fuzz runs, which are never evidence")
         with self.project._budget_lock:
             self.project._check_budget(1, new_query=False)
             self.project._active_runs[self] += 1
         self.actions.append(action)
         self.params.append(combo)
-        raw = (self.host or self.project._ensure_host()).step(action, combo)
+        self.values.append(values or None)
+        raw = (self.host or self.project._ensure_host()).step(action, combo, values)
         self.raws.append(raw)
         return raw
 
@@ -211,12 +217,15 @@ class Run:
             message = f"{where}: {error}"
             if isinstance(error, AdapterError) and error.traceback:
                 message += "\n" + error.traceback
+        if not self.evidence:
+            status = FUZZ  # an error is kept in `error`; the run is never evidence either way
         with self.project._budget_lock:
             try:
                 self.run_id = self.project.store.add_run(
                     self.aid, self.actions, self.raws, status=status, error=message,
                     purpose=self.purpose, params=self.params, attempted_steps=len(self.actions),
                     wall_s=time.perf_counter() - self.started, job_id=self.job_id, worker=self.worker,
+                    values=self.values if any(self.values) else None,
                 )
             finally:
                 self.project._active_runs.pop(self, None)
@@ -694,36 +703,52 @@ class Project:
             return self.execute([ab.parse(a, self.rng) for a in inputs], purpose=purpose, abstraction=ab)
 
     def execute(self, steps: list[tuple[str, Combo]], *, purpose: str,
-                abstraction: InputAbstraction | None = None) -> dict[str, Any]:
+                abstraction: InputAbstraction | None = None,
+                values: list[dict[str, Any] | None] | None = None) -> dict[str, Any]:
         """Execute a concrete query and record adapter errors with the observed prefix.
 
         :param steps: Action and parameter class pairs in step order.
         :param purpose: Reason for executing the run.
         :param abstraction: Optional input abstraction for labeling the returned steps.
+        :param values: Concrete values to send instead of their class's value, by step. A run with any is a fuzz
+                       run: stored with status ``fuzz`` and never used as evidence.
         :return: Run status, observations, and record ID.
         """
+        values = values or [None] * len(steps)
         with self.target_access():
             ab = abstraction or self.input_abstraction()
-            with Run(self, purpose) as run:
+            with Run(self, purpose, evidence=not any(values)) as run:
                 error = None
                 try:
                     run.reset(required_steps=len(steps))
-                    for action, combo in steps:
-                        run.step(action, combo)
+                    for (action, combo), vals in zip(steps, values, strict=True):
+                        run.step(action, combo, vals)
                 except (AdapterError, AdapterTimeout) as exc:
                     error = exc
                 run_id = run.finish(error)
         if error is not None:
             log.info("run %d (%s) failed: %s", run_id, purpose, str(error).splitlines()[0][:200])
         out_steps = []
-        for action, combo, raw in zip(run.actions, run.params, run.raws, strict=False):
+        for action, combo, vals, raw in zip(run.actions, run.params, run.values, run.raws, strict=False):
             step: dict[str, Any] = {"input": ab.abstract(action, combo), "raw": raw}
             if combo:
                 step["params"] = combo
+            if vals:
+                step["values"] = vals
             out_steps.append(step)
         record = self.store.run(run_id)
         return {"run_id": run_id, "status": record["status"], "error": record["error"], "steps": out_steps,
                 "wall_s": round(record["wall_s"], 3)}
+
+    def sample_value(self, action: str, param: str, cls: str) -> dict[str, Any]:
+        """Draw one concrete value of a parameter class from the adapter (its factory runs if it has one).
+
+        :param action: Adapter action name.
+        :param param: Parameter of that action.
+        :param cls: Class of that parameter.
+        :return: ``{"value": ..., "fresh": bool}``.
+        """
+        return self._ensure_host().sample(action, param, cls)
 
     def validate_adapter(self) -> dict[str, Any]:
         """Try every parameter combination of every action after reset.

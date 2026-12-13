@@ -19,6 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
+from otchri.analysis import fuzz as fuzzing
 from otchri.analysis import model as analysis
 from otchri.analysis import properties
 from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project, ProjectBusy
@@ -681,6 +682,59 @@ def build_server(project: Project) -> MCPServer:
         """
         return properties.check(_model(job_id), kind, target, requires=requires, reset=reset, trigger=trigger,
                                 release=release)
+
+    @server.tool(description="Optional, after learning: fuzz parameter values from every state of a finished "
+                             "model. Each test reaches a state by its access word, sends one input with a value "
+                             "outside the declared classes (`mutations` of a class's value: empty, padded, long, "
+                             "unicode, nul, newline, special, path, null for strings; zero, negative, off by one, "
+                             "32/64-bit overflow, fraction, string for numbers; or `values` you give per parameter), "
+                             "then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or words). "
+                             "The value is used for the whole episode, access word included: every step using "
+                             "the same class of that parameter gets it, so the system sees one entity (not John, "
+                             "later John\\n). Runs no class's prediction matches are deviations: a missing class "
+                             "or a bug. Results are grouped by parameter class and effect. Fuzz runs are stored, "
+                             "never evidence. Continue with `start`.")
+    @guard_target
+    def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
+                    mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
+                    suffix: str | list[list[str]] = "w", start: int = 0, max_runs: int = 100,
+                    confirm: bool = True, seed: int = 0, limit: int = 10) -> dict[str, Any]:
+        """Fuzz parameter values from the states of a learned model.
+
+        :param job_id: Learning job whose model to use.
+        :param inputs: Model inputs or actions to fuzz; default every input with parameters.
+        :param states: State IDs to fuzz from; default every state.
+        :param mutations: Mutation names; default all; [] for only `values`.
+        :param values: Extra concrete values by parameter name.
+        :param suffix: Words after the fuzzed step: 'w', 'none', or a list of input words.
+        :param start: First test to run: `next_start` of the previous call.
+        :param max_runs: Most runs in this call.
+        :param confirm: Replay deviating and failing runs once.
+        :param seed: Seed for the classes chosen along access words and suffixes.
+        :param limit: Most groups listed per verdict.
+        :return: Counts, grouped deviations, errors, values that behave like another class, and `next_start`.
+        """
+        job = jobs.get(job_id)
+        model = _model(job.id)
+        partition = project.store.get_meta("partition", {})
+        if job.params["mapper_id"] != project.mapper_id or job.params.get("input_partition", partition) != partition:
+            raise ValueError("fuzzing compares runs with the model's outputs: set the job's mapper and input "
+                             "partition again, or learn under the current ones")
+        missing = sorted(set(model["inputs"]) - project.inputs().keys())
+        if missing:
+            raise ValueError(f"the model's inputs {missing} are not in the current adapter's alphabet")
+        report = fuzzing.fuzz(project, model, job_id=job.id, inputs=inputs, states=states, mutations=mutations,
+                              values=values, suffix=suffix, start=start, max_runs=max_runs, confirm=confirm,
+                              seed=seed, limit=limit)
+        warnings = []
+        if job.status != "done":
+            warnings.append(f"the job is {job.status}: its model may be incomplete, so a deviation can be a "
+                            "learning gap rather than a fuzz finding")
+        if job.params["adapter_id"] != project.adapter_id:
+            warnings.append(f"the current adapter {project.adapter_id} is not the job's {job.params['adapter_id']}")
+        if warnings:
+            report["warnings"] = warnings
+        return report
 
     @server.tool(description="Give states of a finished job's model short meaningful names. The labels appear in "
                              "get_hypothesis text and in replays.")

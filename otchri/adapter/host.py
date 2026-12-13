@@ -102,17 +102,30 @@ class AdapterHost:
         """
         self._call({"op": "reset"}, self.reset_timeout)
 
-    def step(self, name: str, params: dict[str, str] | None = None) -> Any:
+    def step(self, name: str, params: dict[str, str] | None = None, values: dict[str, Any] | None = None) -> Any:
         """Execute one action on the current worker.
 
         :param name: Adapter input name.
         :param params: Selected value class for each action parameter.
+        :param values: Concrete values to pass instead of their class's value, by parameter (fuzzing).
         :return: Raw observation returned by the adapter.
         """
         req: dict[str, Any] = {"op": "step", "input": name}
         if params:
             req["params"] = params
+        if values:
+            req["values"] = values
         return self._call(req, self.step_timeout)
+
+    def sample(self, name: str, param: str, cls: str) -> dict[str, Any]:
+        """Draw one concrete value of a parameter class, calling its factory if it has one.
+
+        :param name: Adapter input name.
+        :param param: Parameter of that input.
+        :param cls: Class of that parameter.
+        :return: ``{"value": ..., "fresh": bool}``; fresh classes give a new value on every draw.
+        """
+        return self._call({"op": "sample", "input": name, "param": param, "class": cls}, self.step_timeout)
 
     def reusable(self, traces: list[list[Any]], batch: int = 200) -> list[int]:
         """Ask the adapter how many leading steps of each earlier trace it would answer the same.
@@ -182,8 +195,9 @@ class AdapterHost:
         :param op: Pending operation name.
         :return: Whether the operation may start a fresh worker.
         """
-        # only a reset may bring a dead adapter back: a step on a fresh worker would run from an unknown state
-        return op == "reset"
+        # only a reset may bring a dead adapter back: a step on a fresh worker would run from an unknown state.
+        # A sample draws a class value outside any run, and the run that uses it starts with a reset.
+        return op in ("reset", "sample")
 
     def _kill(self) -> None:
         """Terminate a worker immediately and wait for it to exit.
