@@ -5,9 +5,10 @@ import textwrap
 
 import anyio
 import pytest
-from conftest import wait_job
+from conftest import mealy, wait_job
 from mcp import Client
 
+from otchri.adapter.host import AdapterError
 from otchri.analysis import fuzz as fuzzing
 from otchri.learning.jobs import Jobs
 from otchri.server.app import build_server
@@ -117,6 +118,153 @@ def test_given_values_and_paging(accounts):
         fuzzing.fuzz(project, job.model, job_id=job.id, suffix=[["login"], ["register"]], max_runs=2)
     with pytest.raises(ValueError, match="unknown mutations"):
         fuzzing.fuzz(project, job.model, job_id=job.id, mutations=["bogus"])
+
+
+@pytest.fixture
+def labels(project, tmp_path):
+    adapter = tmp_path / "labels.py"
+    adapter.write_text(textwrap.dedent("""
+        from otchri.adapter import Adapter, action
+
+        def unavailable():
+            raise ValueError("class factory unavailable")
+
+        class Labels(Adapter):
+            def reset(self):
+                self.name = "a"
+
+            @action(params={"name": {"a": "a", "b": "b"}})
+            def pick(self, name):
+                if name.startswith("invalid "):
+                    raise ValueError("invalid label")
+                self.name = name
+                return "picked"
+
+            @action()
+            def first(self):
+                return "a" if self.name == "a" else "b"
+
+            @action()
+            def second(self):
+                return "b" if self.name == "b" else "a"
+
+            @action(params={"name": {"ordinary": unavailable}})
+            def display(self, name):
+                return name
+    """))
+    mapper = tmp_path / "identity.py"
+    mapper.write_text("def abstract(raw):\n    return raw\n")
+    project.load_adapter(adapter)
+    project.set_mapper(mapper)
+    project.set_partition(project.input_abstraction().split("pick", None), reason="test")
+    transitions = [
+        (state, symbol, output, dest)
+        for state, name in (("s0", "a"), ("s1", "b"))
+        for symbol, output, dest in (
+            ("pick[a]", "picked", "s0"), ("pick[b]", "picked", "s1"),
+            ("first", name, state), ("second", name, state),
+        )
+    ]
+    return project, mealy("s0", transitions)
+
+
+@pytest.mark.parametrize("confirmation", ["unavailable", "different value", "different output"])
+def test_confirmation_compares_the_value_and_outcome(labels, monkeypatch, confirmation):
+    project, model = labels
+    last_draw = {
+        "unavailable": AdapterError("sample unavailable"), "different value": "replacement", "different output": "a",
+    }[confirmation]
+    draws = iter(("a", "a", last_draw))
+
+    def sample(action, param, cls):
+        if cls == "b":
+            return {"value": "b", "fresh": False}
+        value = next(draws)
+        if isinstance(value, AdapterError):
+            raise value
+        return {"value": value, "fresh": True}
+
+    observed = []
+
+    def map_raws(raws):
+        observed.append(raws)
+        return ["unexpected"] if len(observed) == 1 else ["different"]
+
+    monkeypatch.setattr(project, "sample_value", sample)
+    monkeypatch.setattr(project, "map_raws", map_raws)
+    report = fuzzing.fuzz(project, model, job_id="labels", inputs=["pick[a]"], states=["s0"],
+                          mutations=["padded"], suffix="none")
+    example = report["deviations"][0]["example"]
+    if confirmation == "different output":
+        assert example["reproduced"] is False
+        assert len(example["run_ids"]) == 2
+    else:
+        assert example["reproduced"] is None
+        assert len(example["run_ids"]) == 1
+        assert "confirmation_unavailable" in example
+
+
+def test_disjoint_suffixes_keep_the_runs_that_establish_the_deviation(labels, monkeypatch):
+    project, model = labels
+    draws = iter(("a", "custom", "unrelated"))
+    monkeypatch.setattr(project, "sample_value",
+                        lambda _action, _param, cls: {"value": next(draws) if cls == "a" else "b", "fresh": True})
+    report = fuzzing.fuzz(project, model, job_id="labels", inputs=["pick[a]"], states=["s0"],
+                          mutations=["padded"], suffix=[["first"], ["second"]])
+    example = report["deviations"][0]["example"]
+    assert [s["matches"] for s in example["suffix_matches"]] == [["b"], ["a"]]
+    assert example["run_ids"] == [s["run_id"] for s in example["suffix_matches"]]
+    assert "diverges_at" not in example
+    assert example["reproduced"] is None
+    for run_id in example["run_ids"]:
+        assert project.store.run(run_id)["steps"][0]["values"] == {"name": " custom "}
+
+
+def test_budget_during_confirmation_keeps_the_error_and_failed_step(labels):
+    project, model = labels
+    project.set_budget(max_queries=1)
+    value = "invalid " + "x" * 100
+    report = fuzzing.fuzz(project, model, job_id="labels", inputs=["pick[a]"], states=["s0"],
+                          mutations=[], values={"name": [value, "other"]}, suffix="none")
+    assert report["ran"] == report["runs"] == report["counts"]["error"] == 1
+    assert report["next_start"] == 1 and report["stopped"].startswith("budget:")
+    example = report["errors"][0]["example"]
+    assert example["reproduced"] is None
+    run = project.store.run(example["run_ids"][0])
+    assert run["steps"] == []
+    assert run["failed_step"] == {"index": 0, "input": "pick", "params": {"name": "a"}, "values": {"name": value}}
+    assert not project.view().runs
+
+
+def test_paging_uses_the_original_factory_samples_for_planning(labels, monkeypatch):
+    project, model = labels
+    draws = iter(("a", "a", "", ""))
+    monkeypatch.setattr(project, "sample_value",
+                        lambda _action, _param, cls: {"value": next(draws) if cls == "a" else "b", "fresh": True})
+    options = dict(job_id="labels", inputs=["pick[a]"], states=["s0"], mutations=["empty", "padded"],
+                   suffix="none", max_runs=1, confirm=False)
+    first = fuzzing.fuzz(project, model, **options)
+    rest = fuzzing.fuzz(project, model, **options, start=first["next_start"])
+    assert first["tests"] == rest["tests"] == 2
+    assert rest["ran"] == 1 and rest["next_start"] is None
+    last = project.store.run(project.store.list_runs(limit=1)[0]["run_id"])
+    assert last["steps"][0]["values"] == {"name": "  "}
+    with pytest.raises(ValueError, match="start must be non-negative"):
+        fuzzing.fuzz(project, model, **options, start=-1)
+
+
+def test_overrides_skip_the_replaced_factory(labels):
+    project, _ = labels
+    run = project.execute([("display", {"name": "ordinary"})], purpose="fuzz", values=[{"name": None}])
+    assert run["error"] is None and run["steps"][0]["raw"] is None
+
+
+def test_unrepresentable_mutation_is_omitted(labels):
+    project, model = labels
+    tests, notes = fuzzing.plan(model, project.input_abstraction(), lambda *_: {"value": 10**400, "fresh": False},
+                                inputs=["pick[a]"], states=["s0"], mutations=["fraction", "plus_one"])
+    assert [test.spec.mutation for test in tests] == ["plus_one"]
+    assert notes["unavailable_mutations"] == ["pick.name=a~fraction"]
 
 
 def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):

@@ -709,7 +709,7 @@ def build_server(project: Project) -> MCPServer:
         :param suffix: Words after the fuzzed step: 'w', 'none', or a list of input words.
         :param start: First test to run: `next_start` of the previous call.
         :param max_runs: Most runs in this call.
-        :param confirm: Replay deviating and failing runs once.
+        :param confirm: Recheck individual deviations and errors when the same concrete test value is available.
         :param seed: Seed for the classes chosen along access words and suffixes.
         :param limit: Most groups listed per verdict.
         :return: Counts, grouped deviations, errors, values that behave like another class, and `next_start`.

@@ -55,6 +55,7 @@ MIGRATIONS = (
     ("runs", "worker", "INTEGER"),
     ("inherited_runs", "steps", "INTEGER"),  # reused up to this many steps (the adapter's reusable_prefix); NULL: all
     ("steps", "vals", "TEXT"),  # concrete values sent instead of their class's value (fuzzing); NULL: none
+    ("runs", "failed_step", "TEXT"),  # input metadata when a fuzz step fails before yielding a raw observation
 )
 
 COMPLETE, ERROR = "complete", "error"
@@ -375,14 +376,20 @@ class TraceStore:
             raise ValueError("dispatched steps must cover the observations and fit in the input word")
         params = params or [{} for _ in inputs]
         values = values or [None for _ in inputs]
+        failed_step = None
+        if len(raws) < min(attempted_steps, len(values)) and values[len(raws)]:
+            idx = len(raws)
+            failed_step = {"index": idx, "input": inputs[idx], "values": values[idx]}
+            if idx < len(params) and params[idx]:
+                failed_step["params"] = params[idx]
         with self._lock:
             self._db.execute("BEGIN")
             try:
                 cur = self._db.execute(
                     "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s, attempted_steps, "
-                    "job_id, worker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "job_id, worker, failed_step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s,
-                     attempted_steps, job_id, worker),
+                     attempted_steps, job_id, worker, json.dumps(failed_step) if failed_step else None),
                 )
                 run_id = cur.lastrowid
                 self._db.executemany(
@@ -431,13 +438,13 @@ class TraceStore:
                                             (job_id, PARALLEL_PENDING))]
 
     def run(self, run_id: int) -> dict[str, Any] | None:
-        """Read a recorded query and its successful steps.
+        """Read a recorded query, its successful steps, and any recorded failed-step inputs.
 
         :param run_id: Run ID.
         :return: Run record with observations, or ``None``.
         """
         row = self._one(
-            "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s, job_id, worker "
+            "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s, job_id, worker, failed_step "
             "FROM runs WHERE id=?", (run_id,)
         )
         if row is None:
@@ -447,6 +454,7 @@ class TraceStore:
                 "error": row[4], "purpose": row[5], "created": row[6], "wall_s": row[7],
                 **({"job_id": row[8]} if row[8] is not None else {}),
                 **({"worker": row[9]} if row[9] is not None else {}),
+                **({"failed_step": json.loads(row[10])} if row[10] is not None else {}),
                 "steps": [{"input": a, "raw": json.loads(r), **({"params": json.loads(p)} if p != "{}" else {}),
                            **({"values": json.loads(v)} if v else {})}
                           for a, r, p, v in steps]}

@@ -20,6 +20,7 @@ import random
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
@@ -123,7 +124,8 @@ class _Test:
 
 def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str, str], dict[str, Any]], *,
          terminal: frozenset[str] = frozenset(), inputs: list[str] | None = None, states: list[str] | None = None,
-         mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None
+         mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
+         samples: dict[str, dict[str, Any] | str] | None = None,
          ) -> tuple[list[_Test], dict[str, Any]]:
     """List the tests: every fuzz value of every parametrized input, from every state.
 
@@ -138,6 +140,7 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
     :param states: State IDs to fuzz from; default every state.
     :param mutations: Mutation names to use; default all; ``[]`` for only the given values.
     :param values: Extra values to send, by parameter name.
+    :param samples: Optional class samples to keep the plan stable across pages.
     :return: Tests in run order, and notes on what was left out.
     """
     unknown = sorted(set(mutations or ()) - set(MUTATION_NAMES))
@@ -153,15 +156,16 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
             raise ValueError(f"inputs {sorted(set(inputs) - names)} are not in the model; inputs: "
                              f"{sorted(model['inputs'])}")
     notes: dict[str, Any] = {}
-    samples: dict[tuple[str, str, str], dict[str, Any] | str] = {}
+    if samples is None:
+        samples = {}
 
     def draw(action: str, param: str, cls: str) -> dict[str, Any] | str:
-        key = (action, param, cls)
+        key = _key((action, param, cls))
         if key not in samples:
             try:
                 samples[key] = sample(action, param, cls)
             except (AdapterError, AdapterTimeout) as exc:
-                samples[key] = str(exc).splitlines()[0]
+                samples[key] = str(exc).partition("\n")[0]
         return samples[key]
 
     specs: list[_Spec] = []
@@ -190,7 +194,11 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
                 for name, fn in MUTATIONS[kind]:
                     if mutations is not None and name not in mutations:
                         continue
-                    key = _key(fn(drawn["value"]))
+                    try:
+                        key = _key(fn(drawn["value"]))
+                    except OverflowError:
+                        notes.setdefault("unavailable_mutations", []).append(f"{action}.{param}={cls}~{name}")
+                        continue
                     if key not in seen:  # a mutation that gives a class value (or an earlier mutation's) is no test
                         seen.add(key)
                         specs.append(_Spec(symbol, action, param, cls, dict(combo), kind, name))
@@ -251,26 +259,37 @@ class _Fuzzer:
         self.machine.reset_to_initial()
         return [self.machine.step(a) for a in word]
 
-    def episode(self, test: _Test, suffix: list[str], index: int) -> dict[str, Any]:
+    def test_value(self, spec: _Spec) -> dict[str, Any]:
+        """Resolve the concrete value once for all suffixes of a test."""
+        if spec.mutation is None:
+            return {"value": spec.value}
+        label = f"{spec.action}.{spec.param}={spec.cls}"
+        try:
+            base = self.project.sample_value(spec.action, spec.param, spec.cls)["value"]
+        except (AdapterError, AdapterTimeout) as exc:
+            message = str(exc).partition("\n")[0][:200]
+            return {"skipped": f"{label}: {message}"}
+        if _kind(base) != spec.kind:
+            return {"skipped": f"{label} now gives a {type(base).__name__}"}
+        try:
+            value = _mutation(spec.kind, spec.mutation)(base)
+        except OverflowError:
+            return {"skipped": f"{label} cannot represent {spec.mutation} for this sample"}
+        if _key(value) == _key(base):
+            return {"skipped": f"{label} is unchanged by {spec.mutation} for this sample"}
+        return {"value": value}
+
+    def episode(self, test: _Test, suffix: list[str], index: int, value: Any) -> dict[str, Any]:
         """Run one test with one suffix.
 
         :param test: What to fuzz and from where.
         :param suffix: Inputs after the fuzzed step.
         :param index: Test number, for a reproducible choice of classes.
+        :param value: The concrete value chosen for the test.
         :return: Run ID, concrete steps, the classes that predict the run, and any error.
         """
         spec, ab = test.spec, self.ab
         rng = random.Random(f"{self.seed}:{index}:{suffix}")
-        if spec.mutation is None:
-            value = spec.value
-        else:
-            try:  # a fresh class (a factory) gives a new value for every episode
-                base = self.project.sample_value(spec.action, spec.param, spec.cls)["value"]
-            except (AdapterError, AdapterTimeout) as exc:
-                return {"skipped": f"{spec.action}.{spec.param}={spec.cls}: {str(exc).splitlines()[0][:200]}"}
-            if _kind(base) != spec.kind:
-                return {"skipped": f"{spec.action}.{spec.param}={spec.cls} now gives a {type(base).__name__}"}
-            value = _mutation(spec.kind, spec.mutation)(base)
         steps: list[tuple[str, Combo]] = []
         vals: list[dict[str, Any] | None] = []
         symbols: list[str] = []
@@ -288,17 +307,17 @@ class _Fuzzer:
         add(spec.symbol, spec.combo)
         for sym in suffix:
             add(sym)
-        self.runs += 1
         res = self.project.execute(steps, purpose="fuzz", abstraction=ab, values=vals)
+        self.runs += 1
         out: dict[str, Any] = {"run_id": res["run_id"], "value": value, "symbols": symbols, "steps": steps,
                                "fuzzed": [i for i, v in enumerate(vals) if v]}
         if res["error"]:
-            out["error"] = str(res["error"]).splitlines()[0][:300]
+            out["error"] = str(res["error"]).partition("\n")[0]
             return out
         try:
             out["observed"] = self.project.map_raws([s["raw"] for s in res["steps"]])
         except (AdapterError, AdapterTimeout) as exc:
-            out["error"] = f"mapper: {str(exc).splitlines()[0][:300]}"
+            out["error"] = "mapper: " + str(exc).partition("\n")[0]
             return out
         out["matches"] = [k for k, pred in self.candidates(test, out).items() if pred == out["observed"]]
         return out
@@ -355,20 +374,31 @@ def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] 
     :param suffix: Words after the fuzzed step: ``"w"``, ``"none"``, or explicit words.
     :param start: First test to run (``next_start`` of an earlier call).
     :param max_runs: Most runs this call makes.
-    :param confirm: Replay each deviating or failing run once.
+    :param confirm: Recheck individual deviations and errors when the same concrete test value is available.
     :param seed: Seed for the classes chosen along access words and suffixes.
     :param limit: Most groups listed per verdict.
     :return: Counts, grouped deviations, values that behave like another class, errors, and where to continue.
     """
     if not 1 <= max_runs <= MAX_RUNS:
         raise ValueError(f"max_runs must be between 1 and {MAX_RUNS}")
-    ab = project.input_abstraction()
-    tests, notes = plan(model, ab, project.sample_value, terminal=project.terminal_outputs(), inputs=inputs,
-                        states=states, mutations=mutations, values=values)
+    if start < 0:
+        raise ValueError("start must be non-negative")
     words = suffixes(model, suffix)
     if len(words) + (1 if confirm else 0) > max_runs:
         raise ValueError(f"one test takes up to {len(words) + (1 if confirm else 0)} runs ({len(words)} suffixes"
                          f"{' and a replay' if confirm else ''}): raise max_runs or use fewer suffixes")
+    ab = project.input_abstraction()
+    terminal = project.terminal_outputs()
+    # A numeric cursor refers to the plan made with the original class samples. Episode samples can still be fresh.
+    parameters = (job_id, project.adapter_id, project.mapper_id, model, ab.partition, sorted(terminal),
+                  inputs, states, mutations, values, words, seed)
+    plan_key = "fuzz_plan:" + sha256(_key(parameters).encode()).hexdigest()
+    saved_samples = project.store.get_meta(plan_key)
+    samples = (saved_samples or {}) if start else {}
+    tests, notes = plan(model, ab, project.sample_value, terminal=terminal, inputs=inputs,
+                        states=states, mutations=mutations, values=values, samples=samples)
+    if start > len(tests):
+        raise ValueError(f"start {start} is past the end of the plan ({len(tests)} tests)")
     fz = _Fuzzer(project, model, ab, seed)
     groups: dict[tuple, dict[str, Any]] = {}
     counts = {"same_class": 0, "other_class": 0, "deviation": 0, "error": 0, "skipped": 0}
@@ -380,21 +410,23 @@ def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] 
             break
         try:
             verdict, run, matches = _run_test(fz, test, words, index)
-            if confirm and verdict in ("deviation", "error"):
-                again = fz.episode(test, run["suffix"], index)  # the same classes; fresh values are new
-                run["reproduced"] = "error" in again if verdict == "error" else (
-                    "error" not in again and not again.get("matches"))
-                run["run_ids"].append(again.get("run_id"))
-        except _Budget as exc:
-            stop = str(exc)
+        except BudgetExceeded as exc:
+            stop = f"budget: {exc}"
             break
+        if confirm and verdict in ("deviation", "error"):
+            try:
+                _confirm(fz, test, run, index)
+            except BudgetExceeded as exc:
+                stop = f"budget: {exc}"
+                run["confirmation_unavailable"] = stop
         counts[verdict] += 1
         index += 1
         if verdict == "skipped":
             notes.setdefault("skipped_tests", set()).add(run["skipped"])
-        if verdict in ("same_class", "skipped"):
-            continue
-        _group(groups, test, verdict, run, matches, fz)
+        if verdict not in ("same_class", "skipped"):
+            _group(groups, test, verdict, run, matches, fz)
+        if stop:
+            break
     if "skipped_tests" in notes:
         notes["skipped_tests"] = sorted(notes["skipped_tests"])
     report = _report(groups, counts, limit)
@@ -402,19 +434,40 @@ def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] 
                    "suffixes": words, "next_start": index if index < len(tests) else None, **notes})
     if stop:
         report["stopped"] = stop
+    if report["next_start"] is not None or (not start and saved_samples is not None):
+        project.store.set_meta(plan_key, samples)
     report["next"] = _next(report)
     project.store.log_event("fuzz", {"job_id": job_id, "start": start, "next_start": report["next_start"],
                                      "runs": fz.runs, "counts": counts})
     return report
 
 
-class _Budget(Exception):  # noqa: N818 - control flow
-    """The project budget ran out."""
+def _confirm(fz: _Fuzzer, test: _Test, run: dict[str, Any], index: int) -> None:
+    """Confirm an individual outcome when the same concrete test value is available."""
+    run["reproduced"] = None
+    if "suffix_matches" in run:
+        run["confirmation_unavailable"] = "the deviation depends on multiple suffixes"
+        return
+    drawn = fz.test_value(test.spec)
+    if "skipped" in drawn:
+        run["confirmation_unavailable"] = drawn["skipped"]
+        return
+    if _key(drawn["value"]) != _key(run["value"]):
+        run["confirmation_unavailable"] = "the new class sample produced a different value"
+        return
+    again = fz.episode(test, run["suffix"], index, drawn["value"])
+    run["run_ids"].append(again["run_id"])
+    if "error" in run:
+        run["reproduced"] = again.get("error") == run["error"]
+    elif "error" in again:
+        run["confirmation_unavailable"] = "the confirmation run ended with an error"
+    else:
+        run["reproduced"] = again["observed"] == run["observed"] and not again["matches"]
 
 
 def _run_test(fz: _Fuzzer, test: _Test, words: list[list[str]], index: int
               ) -> tuple[str, dict[str, Any], list[str]]:
-    """Run one test with every suffix, stopping at the first run no class predicts.
+    """Run one value with the suffixes until an error or no class predicts all runs.
 
     :param fz: The fuzzer.
     :param test: Test to run.
@@ -422,24 +475,24 @@ def _run_test(fz: _Fuzzer, test: _Test, words: list[list[str]], index: int
     :param index: Test number.
     :return: Verdict, the deciding run, and the classes that predict every run.
     """
+    drawn = fz.test_value(test.spec)
+    if "skipped" in drawn:
+        return "skipped", drawn, []
     matches: set[str] | None = None
-    last: dict[str, Any] = {}
+    suffix_matches = []
     for w in words:
-        try:
-            run = fz.episode(test, w, index)
-        except BudgetExceeded as exc:
-            raise _Budget(f"budget: {exc}") from exc
-        if "skipped" in run:
-            return "skipped", run, []
+        run = fz.episode(test, w, index, drawn["value"])
         run["suffix"], run["run_ids"] = w, [run["run_id"]]
-        if "error" in run:
-            return "error", run, []
+        if "error" in run or not run["matches"]:
+            return ("error" if "error" in run else "deviation"), run, []
+        suffix_matches.append({"suffix": w, "run_id": run["run_id"], "matches": run["matches"]})
         matches = set(run["matches"]) if matches is None else matches & set(run["matches"])
-        last = run
         if not matches:
+            run["suffix_matches"] = suffix_matches
+            run["run_ids"] = [s["run_id"] for s in suffix_matches]
             return "deviation", run, []
     ordered = [k for k in fz.ab.params[test.spec.action][test.spec.param] if k in (matches or ())]
-    return ("same_class" if test.spec.cls in ordered else "other_class"), last, ordered
+    return ("same_class" if test.spec.cls in ordered else "other_class"), run, ordered
 
 
 _WHERE = re.compile(r"^(step \d+ \([^)]*\)|after \d+ steps|reset): ")
@@ -460,17 +513,21 @@ def _group(groups: dict[tuple, dict[str, Any]], test: _Test, verdict: str, run: 
     spec = test.spec
     example: dict[str, Any] = {"state": test.state, "word": _marked(run, spec), "value": _show(run.get("value")),
                                "run_ids": run.get("run_ids", [])}
-    if "reproduced" in run:
-        example["reproduced"] = run["reproduced"]
+    for field in ("reproduced", "confirmation_unavailable"):
+        if field in run:
+            example[field] = run[field]
     effect: tuple = ()
     if verdict == "error":
-        example["error"] = run["error"]
+        example["error"] = run["error"][:300]
         effect = (_WHERE.sub("", run["error"])[:80],)  # the same failure at another step is the same failure
+    elif "suffix_matches" in run:
+        example["suffix_matches"] = run["suffix_matches"]
+        effect = tuple((tuple(s["suffix"]), tuple(s["matches"])) for s in run["suffix_matches"])
     elif verdict == "deviation":
         expected = fz.candidates(test, run).get(spec.cls) or fz.predict(run["symbols"])
         observed = run["observed"]
         i = next((i for i, (o, e) in enumerate(zip(observed, expected, strict=False)) if o != e), len(observed))
-        first = run["fuzzed"][0]
+        first = min(i, run["fuzzed"][0])
         at = example["word"][i] if i < len(observed) else None
         example.update({"diverges_at": i, "input_at_divergence": at,
                         "expected": expected[first:], "observed": observed[first:]})
@@ -532,6 +589,7 @@ def _next(report: dict[str, Any]) -> str:
     if report.get("other_class"):
         parts.append("other_class: the value behaved like another class (behaves_like). Decide whether that is "
                      "right for this value.")
-    parts.append(("Continue with start=next_start." if report["next_start"] is not None
-                  else "Every test ran.") + " Fuzz runs are stored with status 'fuzz' and are never evidence.")
+    parts.append("Continue with start=next_start." if report["next_start"] is not None
+                 else "Reached the end of the test plan.")
+    parts.append("Fuzz runs are stored with status 'fuzz' and are never evidence.")
     return " ".join(parts)

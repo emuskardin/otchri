@@ -173,12 +173,7 @@ def _handle(req: dict[str, Any]) -> Any:
         if name not in _State.actions:
             raise KeyError(f"unknown input {name!r}")
         act = _State.actions[name]
-        kwargs = concrete_values(act["params"], req.get("params") or {})
-        values = req.get("values") or {}  # concrete values in place of their class's (fuzzing)
-        unknown = set(values) - set(act["params"])
-        if unknown:
-            raise KeyError(f"{name!r} has no parameters {sorted(unknown)}; parameters: {sorted(act['params'])}")
-        kwargs.update(values)
+        kwargs = concrete_values(act["params"], req.get("params") or {}, req.get("values"))
         raw = getattr(_State.adapter, act["method"])(**kwargs)
         json.dumps(raw)  # raw observations must be JSON-serializable: fail here, inside the adapter's error
         return raw

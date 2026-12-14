@@ -140,19 +140,28 @@ def collect_actions(cls: type) -> dict[str, dict[str, Any]]:
     return found
 
 
-def concrete_values(params: dict[str, dict[str, Any]], chosen: dict[str, str]) -> dict[str, Any]:
+def concrete_values(params: dict[str, dict[str, Any]], chosen: dict[str, str],
+                    overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """Resolve the selected classes, invoking value factories as needed.
 
     :param params: Declared classes for each parameter.
     :param chosen: Selected class for every declared parameter.
+    :param overrides: Concrete values to use for selected parameters.
     :return: Concrete keyword arguments for one action call.
     """
     if set(chosen) != set(params):
         raise KeyError(f"expected a class for each of {sorted(params)}, got {sorted(chosen)}")
+    overrides = overrides or {}
+    unknown = set(overrides) - params.keys()
+    if unknown:
+        raise KeyError(f"unknown parameter overrides {sorted(unknown)}")
     out = {}
     for p, c in chosen.items():
         if c not in params[p]:
             raise KeyError(f"unknown class {c!r} of parameter {p!r}; classes: {list(params[p])}")
+        if p in overrides:
+            out[p] = overrides[p]
+            continue
         v = params[p][c]
         out[p] = v() if callable(v) else v
     return out
