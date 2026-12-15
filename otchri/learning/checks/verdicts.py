@@ -1,0 +1,40 @@
+"""FINAL: what job_status shows from a model and the job's events, also for jobs of earlier sessions."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from otchri.analysis.model import equivalent_inputs
+from otchri.core.inputs import InputAbstraction
+
+
+def property_verdicts(specs: list[dict[str, Any]], violations: dict[str, dict[str, Any]],
+                      learned: bool) -> list[dict[str, Any]]:
+    """Each property's verdict: violated on the system, holds on the job's model, or open.
+
+    :param specs: The job's properties.
+    :param violations: Violations the system confirmed, by property name.
+    :param learned: Whether the job has a final model.
+    :return: One verdict per property.
+    """
+    return [{"name": spec["name"], "verdict": "violated", **violations[spec["name"]]} if spec["name"] in violations
+            else {"name": spec["name"], "verdict": "holds" if learned else "open"} for spec in specs]
+
+
+def merge_candidates(model: dict[str, Any], abstraction: InputAbstraction) -> dict[str, Any] | None:
+    """Inputs of one action that act identically in every state of a finished model.
+
+    :param model: The final model.
+    :param abstraction: Input abstraction the job learned with.
+    :return: The groups and a note, or None.
+    """
+    mergeable = []
+    for group in equivalent_inputs(model):
+        by_action: dict[str, list[str]] = {}
+        for sym in group:
+            by_action.setdefault(abstraction.resolve(sym)[0], []).append(sym)
+        mergeable += [syms for syms in by_action.values() if len(syms) > 1]
+    if not mergeable:
+        return None
+    return {"groups": mergeable, "note": "inputs of one action that act identically in every state: "
+                                         "input_groups(merge=...) them for a smaller model"}

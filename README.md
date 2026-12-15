@@ -119,7 +119,7 @@ uv sync --all-extras && uv run pytest -q
 
 The suite uses temporary projects and real adapter worker processes. The shop integration tests start a
 local HTTP server and require loopback sockets. To check growth diagnosis, input bounds, and trace reuse
-without that server, run `uv run pytest -q tests/test_growth.py tests/test_bounds.py`.
+without that server, run `uv run pytest -q tests/learning/heuristics/test_growth.py tests/learning/heuristics/test_bounds.py`.
 
 The growth tests use small Mealy fixtures to isolate diagnosis and an adapter-backed counter to check the
 learning job. The bounds tests seed specific input words and check stored run IDs and valid prefixes.

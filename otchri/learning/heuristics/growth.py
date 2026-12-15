@@ -241,6 +241,27 @@ def pumps(model: dict[str, Any], top: int = 3, segments: list[list[str]] | None 
     return [_describe(g, *found) for found in _pumps(g, top, segments)]
 
 
+def counting(history: list[dict[tuple[str, ...], int]], rounds: int) -> list[tuple[tuple[str, ...], list[int]]]:
+    """Segments whose pump chain grew in each of the last hypotheses: the model is counting them.
+
+    How many states a hypothesis gains in a round says little (KV adds a few, L# many); a chain that gets longer
+    every round is what a count looks like.
+
+    :param history: Pump chain tails by segment, one entry per hypothesis, oldest first.
+    :param rounds: Hypotheses in a row over which the chain must grow.
+    :return: Each such segment with its tails over those rounds, longest current tail first.
+    """
+    if len(history) < rounds:
+        return []
+    window = history[-rounds:]
+    found = []
+    for seg, tail in window[-1].items():
+        tails = [h[seg] for h in window if seg in h]
+        if tail >= SUSPECT and len(tails) == rounds and all(b > a for a, b in zip(tails, tails[1:], strict=False)):
+            found.append((seg, tails))
+    return sorted(found, key=lambda st: -st[1][-1])
+
+
 def _extend(d_prev: list[str], d_last: list[str], max_insert: int = 6) -> tuple[list[str], list[str], list[str]] | None:
     """Recognize a separating suffix that grows by one inserted block per repetition (x·w^k·y).
 
@@ -498,7 +519,8 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
         report["explanation"] = (f"The system no longer separates {stopped} and {stopped + 1} repetitions of {seg}, "
                                  "although the hypothesis does: the hypothesis may be wrong there, or the separating "
                                  "suffix depends on more than the count.")
-        report["next"] = "Check with run_word and model_query on the word below; try another segment or prefix."
+        report["next"] = ("Check with run_word and query_model(kind='predict') on the word below; try another "
+                          "segment or prefix.")
     elif stopped is not None:
         report["cause"] = "bounded"
         report["explanation"] = (
@@ -525,8 +547,8 @@ def _bound_option(up: list[str], down: list[str] | None) -> str:
     spec: dict[str, Any] = {"up": up}
     if down:
         spec["down"] = down
-    return (f"Use start_learning(bounds=[{json.dumps(spec | {'max': 3})}]) if these inputs change the count "
-            "by one whenever taken and no other input changes it. ")
+    return (f"Use start_learning(checks={{'bounds': [{json.dumps(spec | {'max': 3})}]}}) if these inputs change "
+            "the count by one whenever taken and no other input changes it. ")
 
 
 def _period_refuted(ask: Callable[[list[str]], tuple[list[str], list[Any]] | None], u: list[str],

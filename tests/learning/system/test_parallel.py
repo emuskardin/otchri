@@ -1,0 +1,206 @@
+"""Terminal outputs (the mapper's TERMINAL) and parallel adapter workers, with their independence checks."""
+
+import json
+import textwrap
+
+import pytest
+from conftest import load_conn as _conn
+from conftest import wait_job
+
+from otchri.core.store import INTERFERED
+from otchri.learning.jobs.registry import JobRegistry
+from otchri.learning.system import parallel
+from otchri.learning.system import sul as sul_module
+
+
+def _transitions(transitions):
+    return sorted(json.dumps(t, sort_keys=True) for t in transitions)
+
+
+def test_lookup_fills_past_a_terminal_output():
+    # Infer a suffix from a known terminal output and verify a contradictory observation is reported.
+    from otchri.core.obstree import ObservationTree
+
+    tree = ObservationTree()
+    tree.insert(["a", "b"], ["x", "END"])
+    assert tree.lookup(["a", "b", "a", "a"]) is None
+    assert tree.lookup(["a", "b", "a", "a"], frozenset({"END"})) == ["x", "END", "END", "END"]
+    assert tree.lookup(["b"], frozenset({"END"})) is None
+    tree.insert(["a", "b", "a"], ["x", "END", "y"], run_id=7)
+    assert tree.terminal_violations(frozenset({"END"}))[0]["observed"] == "y"
+
+
+def test_terminal_outputs_skip_dead_steps_and_learn_the_same_model(tmp_path):
+    # Learn with and without terminal declarations and verify the same state count with fewer live steps.
+    from otchri.core.project import Project
+
+    models, counts = {}, {}
+    for terminal in (False, True):
+        project = Project(tmp_path / f"p{terminal}", step_timeout=2.0, reset_timeout=5.0)
+        summary = _conn(project, tmp_path, terminal=terminal)
+        assert ("terminal" in summary) == terminal
+        st = wait_job(JobRegistry(project).start(walks_per_state=20, seed=3))
+        assert st["status"] == "done", st
+        models[terminal] = st["hypothesis_states"]
+        counts[terminal] = (st["system_steps"], st["steps_skipped_after_terminal"])
+        project.close()
+    assert models[True] == models[False]
+    assert counts[False][1] == 0
+    assert counts[True][1] > 0 and counts[True][0] < counts[False][0]
+
+
+def test_a_wrong_terminal_declaration_is_caught_while_learning(project, tmp_path, monkeypatch):
+    # Audit every terminal shortcut and verify that a live contradiction produces a refinement report.
+    monkeypatch.setattr(sul_module, "TERMINAL_CHECK_EVERY", 1)  # every query that reaches NO_CONN runs on
+    _conn(project, tmp_path, reopens=True)
+    st = wait_job(JobRegistry(project).start(walks_per_state=20))
+    assert st["status"] == "needs_refinement"
+    report = st["refinement_report"]
+    assert report["kind"] == "terminal_violation" and report["terminal"] == "NO_CONN"
+    assert report["observed"] != "NO_CONN" and "TERMINAL" in report["next"]
+
+
+def test_a_stored_violation_stops_before_learning(project, tmp_path):
+    # Seed a trace that contradicts a terminal declaration and check that startup reports its witness.
+    summary = _conn(project, tmp_path, reopens=True)
+    assert summary["terminal"]["violations"] == 0
+    project.run_word(["bye", "data", "hello"])
+    assert project.view().summary(terminal=project.terminal_outputs())["terminal"]["violations"] == 1
+    st = wait_job(JobRegistry(project).start())
+    assert st["refinement_report"]["kind"] == "terminal_violation"
+    assert st["refinement_report"]["inputs"] == ["bye", "data", "hello"]
+
+
+def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, tmp_path, monkeypatch):
+    # Verify that an equivalence test audits a cached terminal shortcut and reports a reopening connection.
+    monkeypatch.setattr(sul_module, "TERMINAL_CHECK_EVERY", 1)
+    _conn(project, tmp_path, reopens=True)
+    project.run_word(["bye", "data"])
+    word = ["bye", "data", "hello"]
+    project.add_scenarios([{"inputs": word}])
+    st = wait_job(JobRegistry(project).start(oracle="scenarios"))
+    assert st["status"] == "needs_refinement"
+    assert st["refinement_report"]["kind"] == "terminal_violation"
+    assert st["refinement_report"]["inputs"] == word
+
+
+# The vault keeps its state either in the adapter (one per worker: independent) or in a file all workers share.
+VAULT = textwrap.dedent("""
+    from pathlib import Path
+    from otchri.adapter import Adapter, action
+
+    class Vault(Adapter):
+        def setup(self):
+            shared = self.config.get("shared")
+            self.file = Path(shared) if shared else None
+            self.mem = "closed"
+
+        def _get(self):
+            return self.file.read_text() if self.file else self.mem
+
+        def _set(self, v):
+            if self.file:
+                self.file.write_text(v)
+            else:
+                self.mem = v
+
+        def reset(self):
+            self._set("closed")
+
+        @action()
+        def open(self):
+            self._set("open")
+            return "ok"
+
+        @action()
+        def take(self):
+            return "ok" if self._get() == "open" else "no"
+
+        @action()
+        def close(self):
+            self._set("closed")
+            return "ok"
+""")
+
+
+def _vault(project, tmp_path, shared=False):
+    (tmp_path / "vault.py").write_text(VAULT)
+    project.load_adapter(tmp_path / "vault.py", {"shared": str(tmp_path / "state")} if shared else {})
+    (tmp_path / "m.py").write_text("def abstract(raw):\n    return raw\n")
+    project.set_mapper(tmp_path / "m.py")
+
+
+def test_independent_workers_learn_the_same_model(project, tmp_path):
+    # Compare serial and parallel models, verify accepted worker traces, and check reuse of the isolation result.
+    _vault(project, tmp_path)
+    jobs = JobRegistry(project)
+    one = wait_job(jobs.start(walks_per_state=15))
+    three = wait_job(jobs.start(walks_per_state=15, workers=3, seed=2))
+    assert one["status"] == three["status"] == "done"
+    assert one["hypothesis_states"] == three["hypothesis_states"] == 2
+    assert three["parallel"]["workers"] == 3 and three["parallel"]["independence"]["ok"]
+    assert _transitions(jobs.get(three["job_id"]).model["transitions"]) == _transitions(
+        jobs.get(one["job_id"]).model["transitions"])
+    concurrent = [run for run in project.store.list_runs(limit=10_000)
+                  if run.get("job_id") == three["job_id"] and "worker" in run]
+    assert {run["worker"] for run in concurrent} == {0, 1, 2}
+    assert {run["status"] for run in concurrent} == {"complete"}
+    assert project.store.pending_parallel_runs(three["job_id"]) == []
+    # Reuse the earlier isolation check without scheduling another random walk.
+    again = wait_job(jobs.start(walks_per_state=0, workers=2, seed=4))
+    assert again["status"] == "done"
+    assert again["parallel"]["independence"]["checked"].startswith("earlier")
+
+
+def test_independence_replays_the_same_parameter_classes(project, tmp_path):
+    # Compare solo and concurrent runs of a parameterized action using the same concrete class choices.
+    adapter = tmp_path / "adapter.py"
+    adapter.write_text(VAULT + """
+    @action(params={"value": {"left": "left", "right": "right"}})
+    def echo(self, value):
+        return value
+""")
+    project.load_adapter(adapter)
+    mapper = tmp_path / "mapper.py"
+    mapper.write_text("def abstract(raw): return raw\n")
+    project.set_mapper(mapper)
+    hosts = project.worker_hosts(2)
+    try:
+        result = parallel.check(project, project.view(), hosts, ["echo"], 2, seed=3)
+        assert result["ok"], result
+    finally:
+        hosts[1].close()
+
+
+def test_shared_state_fails_the_independence_check_and_learns_on_one_worker(project, tmp_path):
+    # Share worker state and verify isolation fails, affected traces are excluded, and serial learning succeeds.
+    _vault(project, tmp_path, shared=True)
+    st = wait_job(JobRegistry(project).start(walks_per_state=30, workers=4))
+    assert st["status"] == "done"
+    par = st["parallel"]
+    assert par["workers"] == 1 and par["requested"] == 4
+    assert not par["independence"]["ok"] and par["independence"]["differences"]
+    assert "self.worker" in par["independence"]["next"]
+    interfered = [r for r in project.store.list_runs(limit=1000) if r["status"] == INTERFERED]
+    assert interfered and all(r["purpose"] == "independence" for r in interfered)
+    assert len(project.view().conflicts) == 0  # interfered runs are not evidence
+
+
+def test_interference_during_learning_stops_the_job(project, tmp_path, monkeypatch):
+    # Bypass the initial isolation check and verify that a later conflict stops learning and invalidates the result.
+    _vault(project, tmp_path, shared=True)
+    monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})  # a check that missed it
+    st = wait_job(JobRegistry(project).start(walks_per_state=40, workers=4))
+    assert st["status"] == "needs_refinement", st
+    report = st["refinement_report"]
+    assert report["kind"] == "interference"
+    assert project.store.run(report["parallel_run"]["run_id"])["status"] == INTERFERED
+    assert len(project.view().conflicts) == 0
+    assert project.store.get_meta("independence")[project.adapter_id]["ok"] is False
+
+
+def test_workers_out_of_range(project, tmp_path):
+    # Request zero workers and verify that job parameter validation rejects it.
+    _vault(project, tmp_path)
+    with pytest.raises(ValueError, match="workers"):
+        JobRegistry(project).start(workers=0)

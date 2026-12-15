@@ -12,13 +12,13 @@ can be re-abstracted later without querying the system again.
 Parameters: an action can declare named *classes* of concrete values, ``@action(params={"qty": {"one": 1,
 "zero": 0, "negative": -1}})``; the method then receives ``qty``. A class value may be a zero-argument callable
 that produces a fresh value. Otchri chooses the class for every step and records it. All classes of an action
-start as one abstract input; when they behave differently, the input is split (``split_input``) and the stored
+start as one abstract input; when they behave differently, the input is split (``input_groups``) and the stored
 traces are re-abstracted, as with a mapper change.
 
-Parallel workers: ``start_learning(workers=N)`` runs N copies of the adapter, each in its own process, and sends
-equivalence tests to them concurrently. ``self.worker`` (0..N-1) tells a copy which one it is: give each its own
-resources (temporary directory, account, server instance, port) so the copies cannot see each other. Otchri
-checks this before using them and stops if they interfere.
+Parallel workers: ``start_learning(oracle={'workers': N})`` runs N copies of the adapter, each in its own
+process, and sends equivalence tests to them concurrently. ``self.worker`` (0..N-1) tells a copy which one it is:
+give each its own resources (temporary directory, account, server instance, port) so the copies cannot see each
+other. Otchri checks this before using them and stops if they interfere.
 
 Example::
 

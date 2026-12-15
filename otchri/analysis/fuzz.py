@@ -580,10 +580,11 @@ def _next(report: dict[str, Any]) -> str:
     if report.get("deviations"):
         parts.append("Deviations: no class predicts these runs. Check each against the specification: either the "
                      "value needs a class of its own (add it to the adapter's params, load with same_as, learn "
-                     "again or probe_params), or the system mishandles it (record_finding with the run ids). A "
+                     "again or probe(kind='params')), or the system mishandles it: each group is a candidate; "
+                     "run_word(candidate=...) sends the value again, record_finding(candidate_id=...) records it. A "
                      "new_output is an output the model never showed, often an error the target should not give.")
     if report.get("errors"):
-        parts.append("Errors: the adapter or the target failed on the value. Read the run (get_run): an adapter "
+        parts.append("Errors: the adapter or the target failed on the value. Read the run (runs(run_id)): an adapter "
                      "that cannot send the value is the adapter's limit; a target that hangs, drops the "
                      "connection, or crashes is a finding candidate.")
     if report.get("other_class"):

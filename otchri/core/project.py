@@ -9,13 +9,14 @@ import sqlite3
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Collection
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Collection, Iterator
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
+from otchri.core.candidates import Candidates
 from otchri.core.inputs import Combo, InputAbstraction, Scenario, concrete_name
 from otchri.core.obstree import Conflict, ObservationTree
 from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
@@ -127,7 +128,8 @@ class Run:
     ``host`` is a parallel worker's adapter; by default the project's own."""
 
     def __init__(self, project: Project, purpose: str, host: AdapterHost | None = None, *,
-                 job_id: str | None = None, worker: int | None = None, evidence: bool = True):
+                 job_id: str | None = None, worker: int | None = None, evidence: bool = True,
+                 adapter_id: str | None = None):
         """Prepare a query record for the active adapter.
 
         :param project: Project that owns the target and trace store.
@@ -136,11 +138,12 @@ class Run:
         :param job_id: Learning job that scheduled the query, if any.
         :param worker: Worker index when the query ran concurrently, including worker zero.
         :param evidence: False for runs outside the abstraction (fuzzing): stored, never learning evidence.
+        :param adapter_id: Adapter version ``host`` runs, when it is not the current one.
         :return: None.
         """
         self.project, self.purpose, self.host = project, purpose, host
         self.job_id, self.worker, self.evidence = job_id, worker, evidence
-        self.aid = project._require_adapter()
+        self.aid = adapter_id or project._require_adapter()
         self.actions: list[str] = []
         self.params: list[Combo] = []
         self.values: list[dict[str, Any] | None] = []
@@ -264,6 +267,7 @@ class Project:
         self._budget_lock = threading.RLock()
         self._active_runs: dict[Run, int] = {}  # running queries and their dispatched steps
         self._findings_lock = threading.Lock()  # tools run in threads: record_finding reads, then writes the list
+        self.candidates = Candidates(self.store)
         self.rng = random.Random(0)  # parameter classes for run_word; learning jobs use their own seed
 
     def _claim_directory(self) -> sqlite3.Connection:
@@ -421,7 +425,7 @@ class Project:
             return {"ok": True, "inherited_traces": 0, "note": "the same version: nothing to carry over"}
         info = self.store.adapter(old)
         if info is None:
-            raise ValueError(f"no adapter {old}: list_adapters shows the versions")
+            raise ValueError(f"no adapter {old}: project_summary(section='adapters') shows the versions")
         new = self.store.adapter(aid)
         missing = sorted(set(info["inputs"]) - set(new["inputs"]))
         if missing:
@@ -489,9 +493,10 @@ class Project:
                             "step": i, "old": a if compare == "outputs" else t.raws[i],
                             "new": b if compare == "outputs" else new_raws[i],
                             "reason": f"step {i} gives a different {what} than the old version's run "
-                                      f"{t.run_id}. If the system is not deterministic there (probe_volatility), "
-                                      "abstract that field in the mapper; otherwise the change is not "
-                                      "behaviour-preserving and the new version starts with its own traces."}
+                                      f"{t.run_id}. If the system is not deterministic there "
+                                      "(probe(kind='volatility')), abstract that field in the mapper; otherwise "
+                                      "the change is not behaviour-preserving and the new version starts with its "
+                                      "own traces."}
             eligible = traces if mid is not None else picks
             run_ids = [t.run_id for t in eligible]
             self.store.set_inherits(aid, old, run_ids, mapper=mid, raw_verified=raw_verified, prefixes=prefixes)
@@ -704,7 +709,7 @@ class Project:
 
     def execute(self, steps: list[tuple[str, Combo]], *, purpose: str,
                 abstraction: InputAbstraction | None = None,
-                values: list[dict[str, Any] | None] | None = None) -> dict[str, Any]:
+                values: list[dict[str, Any] | None] | None = None, adapter_id: str | None = None) -> dict[str, Any]:
         """Execute a concrete query and record adapter errors with the observed prefix.
 
         :param steps: Action and parameter class pairs in step order.
@@ -712,12 +717,14 @@ class Project:
         :param abstraction: Optional input abstraction for labeling the returned steps.
         :param values: Concrete values to send instead of their class's value, by step. A run with any is a fuzz
                        run: stored with status ``fuzz`` and never used as evidence.
+        :param adapter_id: Stored adapter version to run it on, if not the current one.
         :return: Run status, observations, and record ID.
         """
         values = values or [None] * len(steps)
-        with self.target_access():
+        other = adapter_id not in (None, self.adapter_id)
+        with self.target_access(), (self._stored_adapter(adapter_id) if other else nullcontext()) as host:
             ab = abstraction or self.input_abstraction()
-            with Run(self, purpose, evidence=not any(values)) as run:
+            with Run(self, purpose, host, evidence=not any(values), adapter_id=adapter_id) as run:
                 error = None
                 try:
                     run.reset(required_steps=len(steps))
@@ -961,6 +968,28 @@ class Project:
         log_name = f"adapter.w{worker}.log" if worker else "adapter.log"
         return AdapterHost(path, config, self.root / "logs" / log_name, step_timeout=self.step_timeout,
                            reset_timeout=self.reset_timeout, worker=worker)
+
+    @contextmanager
+    def _stored_adapter(self, aid: str) -> Iterator[AdapterHost]:
+        """Run a stored adapter version in place of the current one, which stops first so that the two never share
+        the target. The current version starts again on its next use.
+
+        :param aid: Adapter version.
+        :return: Its host, closed on exit.
+        """
+        meta = self.store.adapter(aid)
+        if meta is None:
+            raise ValueError(f"no adapter {aid}: project_summary(section='adapters') shows the versions")
+        with self._lock:
+            if self._host is not None:
+                self._host.close()
+                self._host = None
+        host = self._new_host(self.root / "adapters" / f"{aid}.py", meta["config"])
+        try:
+            host.start()
+            yield host
+        finally:
+            host.close()
 
     def worker_hosts(self, n: int) -> list[AdapterHost]:
         """Start additional hosts for the current adapter.

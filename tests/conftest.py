@@ -4,6 +4,7 @@ import threading
 import time
 from pathlib import Path
 
+import anyio
 import pytest
 import uvicorn
 
@@ -130,18 +131,66 @@ def shop_project(project, shop_url):
 @pytest.fixture(scope="session")
 def shop_job(tmp_path_factory, shop_url):
     """The shop learned once per session with the demo mapper and both bug scenarios (the combined oracle): a
-    finished Job. Learning the shop is the slowest thing the suite does; tests that only read the model share it."""
+    finished LearningJob. Learning the shop is the slowest thing the suite does; tests that only read the model
+    share it."""
     from otchri.core.project import Project
-    from otchri.learning.jobs import Jobs
+    from otchri.learning.jobs.registry import JobRegistry
 
     p = Project(tmp_path_factory.mktemp("shop") / "proj", step_timeout=5.0, reset_timeout=5.0)
     p.load_adapter(SHOP_ADAPTER, {"base_url": shop_url})
     p.set_mapper(SHOP_MAPPER)
     p.add_scenarios(SHOP_SCENARIOS)
-    job = Jobs(p).start(walks_per_state=20, walk_len=10)
+    job = JobRegistry(p).start(walks_per_state=20, walk_len=10)
     wait_job(job)
     yield job
     p.close()
+
+
+# A vault: open with the right code (two spellings of it behave alike) opens it; a wrong code does not.
+# take works only while open; close closes it.
+VAULT = textwrap.dedent("""
+    from otchri.adapter import Adapter, action
+
+    class Vault(Adapter):
+        def reset(self):
+            self.open_ = False
+
+        @action(params={"code": {"right": "1234", "right_spaced": " 1234 ", "wrong": "0000"}})
+        def open(self, code):
+            self.open_ = self.open_ or code.strip() == "1234"
+            return {"ok": code.strip() == "1234"}
+
+        @action()
+        def take(self):
+            return {"ok": self.open_}
+
+        @action()
+        def close(self):
+            self.open_ = False
+            return {"ok": True}
+""")
+
+
+@pytest.fixture
+def vault(project, tmp_path):
+    (tmp_path / "vault.py").write_text(VAULT)
+    (tmp_path / "mapper.py").write_text(MAPPER)
+    project.load_adapter(tmp_path / "vault.py")
+    project.set_mapper(tmp_path / "mapper.py")
+    return project
+
+
+def call_tools(project, calls):
+    """Run ordered tool calls in a fresh MCP session attached to the project; returns their results."""
+    from mcp import Client
+
+    from otchri.server.app import build_server
+
+    async def go():
+        async with Client(build_server(project)) as client:
+            return [await client.call_tool(name, args) for name, args in calls]
+
+    return anyio.run(go)
 
 
 def wait_job(job, timeout: float = 300):
