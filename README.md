@@ -33,7 +33,7 @@ A list of some bugs found with Otchri can be found in [FINDINGS.md](FINDINGS.md)
 | Refinement from evidence | Stops with the concrete runs when the abstraction is too coarse or too fine; stored traces are re-abstracted, not re-queried |
 | Learning | KV and L# from AALpy, Mealy machines, random-W and agent-proposed scenario tests |
 | Fast on slow systems | Repeated queries answered from the store, dead suffixes cut at terminal outputs, tests on parallel workers checked for independence |
-| Analysis | Safety properties with witness words, shortest paths, optional value fuzzing from every learned state, and replay on the real system |
+| Analysis | Safety properties checked while learning, errors that change the state, histories that should end in the same state, shortest paths, optional value fuzzing from every learned state, and replay on the real system |
 | Differential testing | Learn each implementation's model under a shared abstraction, replay distinguishing sequences, and explain each observed difference |
 | Playbook | Guides the agent: one feature at a time, keep it finite-state, start coarse and refine on evidence |
 

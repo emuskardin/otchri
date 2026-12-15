@@ -2,6 +2,7 @@
 
 AALpy generates random-W tests against the hypothesis. Otchri checks the resulting words against evidence
 and live workers. Combined checks start with scenarios and walks from those scenarios, then use random-W.
+Properties given to a job are checked before any of these, with violating words replayed against the system.
 """
 
 from __future__ import annotations
@@ -16,9 +17,13 @@ from aalpy.base import Oracle
 from aalpy.oracles import RandomWMethodEqOracle
 from aalpy.SULs import AutomatonSUL
 
+from otchri.analysis import properties
+from otchri.analysis.model import model_to_dict
 from otchri.core.inputs import Scenario
 
 ORACLES = ("random_w", "scenarios", "combined")
+DEFAULT_WALKS_PER_STATE = 100
+DEFAULT_WALK_LEN = 16  # longest random walk; each test draws a length from 1 to this
 DEFAULT_WALKS_PER_SCENARIO = 10
 _AALPY_RANDOM_LOCK = Lock()
 
@@ -267,6 +272,80 @@ class CombinedOracle(Oracle):
         cex = self.random_w.find_cex(hypothesis)
         if cex is not None:
             self.source = "random_w"
+        return cex
+
+
+class PropertyOracle(Oracle):
+    """Check properties on each hypothesis before its equivalence tests.
+
+    Replay each violating word up to its first disagreement with the hypothesis. A disagreement immediately
+    refines the hypothesis. Full agreement confirms the violation once for the job.
+    """
+
+    def __init__(self, inner: Oracle, sul, specs: Sequence[dict[str, str]],
+                 on_violation: Callable[[str, tuple, list[str], int | None], None],
+                 on_equivalence: Callable[[], None]):
+        """Wrap the job's equivalence oracle.
+
+        :param inner: Equivalence oracle that runs after the properties.
+        :param sul: Project adapter that runs the violating words.
+        :param specs: Properties from properties.parse.
+        :param on_violation: Receives the name, word, outputs, and run ID of each confirmed violation.
+        :param on_equivalence: Called when normal equivalence testing starts.
+        :return: None.
+        """
+        self.inner = inner
+        super().__init__(inner.alphabet, sul)
+        self.project_sul = sul
+        self._checks = {spec["name"]: {k: v for k, v in spec.items() if k != "name"} for spec in specs}
+        self._confirmed: set[str] = set()
+        self.on_violation = on_violation
+        self.on_equivalence = on_equivalence
+        self.source = ""
+
+    @property
+    def sul(self):
+        """Read the adapter that answers equivalence queries.
+
+        :return: The wrapped oracle's system adapter.
+        """
+        return self.inner.sul
+
+    @sul.setter
+    def sul(self, value):
+        """Replace the query adapter of the wrapped oracle.
+
+        :param value: System adapter provided by the learner.
+        :return: None.
+        """
+        self.inner.sul = value
+
+    def find_cex(self, hypothesis: MealyMachine) -> tuple | None:
+        """Check the properties, then run the equivalence tests, and record the source of a counterexample.
+
+        :param hypothesis: AALpy hypothesis to check.
+        :return: A counterexample prefix, or None.
+        """
+        model = model_to_dict(hypothesis)
+        for name, spec in self._checks.items():
+            if name in self._confirmed:
+                continue
+            result = properties.check(model, **spec, bounds=self.project_sul.bounds)
+            if result["holds"]:
+                continue
+            witness = result["witness"]
+            word = tuple(witness["word"])
+            expected = [step["output"] for step in witness["steps"]]
+            outputs, run_id = self.project_sul.run_exact(word, expected=expected)
+            for i, (actual, predicted) in enumerate(zip(outputs, expected, strict=True)):
+                if actual != predicted:
+                    self.source = f"property: {name}"
+                    return word[:i + 1]
+            self.on_violation(name, word, outputs, run_id)
+            self._confirmed.add(name)
+        self.on_equivalence()
+        cex = self.inner.find_cex(hypothesis)
+        self.source = getattr(self.inner, "source", "")
         return cex
 
 

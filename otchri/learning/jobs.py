@@ -32,8 +32,9 @@ from aalpy.base import SUL, Oracle
 from aalpy.learning_algs import run_KV, run_Lsharp
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
-from otchri.analysis.model import equivalent_inputs, labels_for_snapshot
+from otchri.analysis.model import equivalent_inputs, labels_for_snapshot, model_from_dict
 from otchri.analysis.model import model_to_dict as model_to_dict
+from otchri.analysis.properties import parse as parse_properties
 from otchri.core.inputs import Combo, InputAbstraction, Scenario
 from otchri.core.obstree import Conflict
 from otchri.core.project import BudgetExceeded, Project, Run, View
@@ -43,6 +44,7 @@ from otchri.learning.heuristics.bounds import BOUNDED, Bounds, not_taken, taken
 from otchri.learning.refine import conflict_report, terminal_report, unbounded_report, variety_report
 
 ALGORITHMS = {"kv": run_KV, "lsharp": run_Lsharp}
+DEFAULT_MAX_STATES = 200  # stops a model that keeps growing in breadth; counters and stacks stop earlier
 GROWTH_WINDOW = 8  # rounds over which steady growth of the hypothesis is reported
 FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one feature at a time
 TERMINAL_CHECK_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
@@ -183,6 +185,8 @@ class ProjectSUL(SUL):
         self.pool: ThreadPoolExecutor | None = None
         self._lock = threading.Lock()  # tree, outputs, counts: shared by the parallel workers
         self._cut = 0  # queries stopped at a terminal output
+        self._parallel_runs: set[int] = set()  # runs made next to other workers, which may yet prove to interfere
+        self._last_run: int | None = None  # the latest recorded run
         self.deadline: float | None = None  # time.time() after which no new query starts
 
     # AALpy's SUL interface: whole queries (query), and L#'s adaptive queries; never step by step
@@ -231,13 +235,7 @@ class ProjectSUL(SUL):
         """
         outputs = self.query(tuple(word))
         real, mask = self.bounds.split(word) if self.bounds else (tuple(word), None)
-        node, run_id, depth = self.tree.root, None, 0
-        with self._lock:
-            for a in real:
-                node = node.children.get(a)
-                if node is None:
-                    break  # answered past a terminal output
-                run_id, depth = node.run_id, depth + 1
+        run_id, depth = self._stored_run(real)  # shorter than the word when answered past a terminal output
         record = self.project.store.run(run_id) if run_id is not None else None
         stored = iter([st["raw"] for st in record["steps"][:depth]] if record else [])
         raws, last = [], {}
@@ -246,6 +244,59 @@ class ProjectSUL(SUL):
                 last = next(stored, last)
             raws.append(last)
         return outputs, raws
+
+    def run_exact(self, word: tuple, *, expected: list[str] | None = None) -> tuple[list[str], int | None]:
+        """Answer a word from a stored run of all its inputs, or run it, past a terminal output too.
+
+        A run made next to other workers does not count: the word runs again alone. Call it between parallel tests.
+
+        :param word: Abstract input word.
+        :param expected: Hypothesis outputs. A live replay stops as soon as it disagrees.
+        :return: Observed outputs, and the ID of the run that holds them.
+        """
+        self._check_can_start()
+        real, mask = self.bounds.split(word) if self.bounds else (word, None)
+        run_id, _ = self._stored_run(real)
+        with self._lock:
+            outputs = None if run_id in self._parallel_runs else self.tree.lookup(real)
+            if outputs is not None:
+                self.counts["reused"] += 1
+        if outputs is None:
+            purpose, self.purpose = self.purpose, "property"
+            try:
+                outputs = self.execute(word, expected=expected, audit_terminal=True)
+            finally:
+                self.purpose = purpose
+            run_id = self._last_run
+        elif mask is not None:
+            outputs = Bounds.merge(mask, outputs, self.terminal)
+        return outputs, run_id
+
+    def refute(self, hypothesis) -> tuple[tuple[str, ...], int | None] | None:
+        """Compare a hypothesis with the job's evidence without querying the system.
+
+        Bounds need no special care: the tree holds only inputs that were taken, which the bounds never block.
+
+        :param hypothesis: AALpy hypothesis to check.
+        :return: A shortest contradicting word and its run ID, or None.
+        """
+        with self._lock:
+            return self.tree.refute(hypothesis.initial_state)
+
+    def _stored_run(self, real: Sequence[str]) -> tuple[int | None, int]:
+        """Find the run behind the longest stored prefix of a word.
+
+        :param real: Inputs that reach the system.
+        :return: The run's ID, or None when nothing is stored, and the length of the prefix.
+        """
+        node, run_id, depth = self.tree.root, None, 0
+        with self._lock:
+            for a in real:
+                node = node.children.get(a)
+                if node is None:
+                    break
+                run_id, depth = node.run_id, depth + 1
+        return run_id, depth
 
     def _lookup(self, word: tuple, *, audit: bool = False) -> tuple[list[str] | None, bool]:
         """Read exact evidence or infer a terminal suffix, optionally scheduling a live check.
@@ -412,7 +463,10 @@ class ProjectSUL(SUL):
                     if cut:
                         break
             run_id = run.finish()
-        self._record(word[:len(symbols)], symbols, run_id, blocked[:len(symbols)] if blocked else None)
+        with self._lock:
+            self._last_run = run_id
+        self._record(word[:len(symbols)], symbols, run_id, blocked[:len(symbols)] if blocked else None,
+                     parallel=worker is not None)
         if cut:
             with self._lock:
                 self.counts["skipped_steps"] += len(word) - len(symbols)
@@ -432,13 +486,15 @@ class ProjectSUL(SUL):
             run.finish()
             raise
 
-    def _record(self, inputs: tuple, symbols: list[str], run_id: int, mask: list[bool] | None = None) -> None:
+    def _record(self, inputs: tuple, symbols: list[str], run_id: int, mask: list[bool] | None = None, *,
+                parallel: bool = False) -> None:
         """Cache a persisted run and check it for refinement evidence.
 
         :param inputs: Abstract inputs actually executed.
         :param symbols: Output symbols actually observed.
         :param run_id: Persistent ID of the concrete run.
         :param mask: Inputs that were not taken (bounds), if any: the run holds the taken inputs only.
+        :param parallel: Whether other workers were active during the run.
         :return: None.
         """
         observed_outputs = symbols
@@ -448,7 +504,9 @@ class ProjectSUL(SUL):
             self.counts["queries"] += 1
             self.counts["steps"] += len(symbols)
             self.project.remember_symbols(self.mapper_id, run_id, symbols)
-            conflicts = self.tree.insert(list(inputs), symbols, run_id)
+            if parallel:
+                self._parallel_runs.add(run_id)
+            conflicts = self.tree.insert(inputs, symbols, run_id, replace_runs=() if parallel else self._parallel_runs)
             if conflicts:
                 raise Stop("conflict", conflict=conflicts[0])
             if self.terminal:
@@ -561,7 +619,8 @@ class ProjectSUL(SUL):
 
 
 class RecordingOracle(Oracle):
-    """Wraps an equivalence oracle: marks its queries as equivalence queries and records each counterexample.
+    """Wraps an equivalence oracle: marks its queries as equivalence queries, compares a hypothesis that passed with
+    the stored traces, and records each counterexample.
     Hypotheses are recorded by the learner's on_hypothesis callback (Job._on_hypothesis)."""
 
     def __init__(self, inner: Oracle, sul: ProjectSUL, emit: Callable[[dict[str, Any]], None],
@@ -595,7 +654,11 @@ class RecordingOracle(Oracle):
         self.inner.sul = value
 
     def find_cex(self, hypothesis):
-        """Run the wrapped oracle and record any counterexample it reports.
+        """Run the wrapped oracle, then check the stored traces, and record any counterexample.
+
+        The learner asks only for the words it needs, so a stored trace can contradict a hypothesis unnoticed. The
+        stored traces come last: first, they would change the order of counterexamples, and repeating a job would
+        draw new random tests instead of finding the earlier ones in the store.
 
         :param hypothesis: AALpy hypothesis to check.
         :return: A counterexample prefix, or None.
@@ -608,7 +671,14 @@ class RecordingOracle(Oracle):
         if cex is not None:
             self.emit({"type": "counterexample", "round": self.round_of(), "cex": list(cex),
                        "oracle": getattr(self.inner, "source", type(self.inner).__name__)})
-        return cex
+            return cex
+        stored = self.project_sul.refute(hypothesis)
+        if stored is None:
+            return None
+        word, run_id = stored
+        self.emit({"type": "counterexample", "round": self.round_of(), "cex": list(word), "oracle": "stored trace",
+                   "run_id": run_id})
+        return word
 
 
 class Job:
@@ -650,6 +720,7 @@ class Job:
         self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
         self.independence: dict[str, Any] | None = None
         self.earlier = False  # restored from an earlier session's event log
+        self.violations_reported = 0  # confirmed property violations that job_status has returned
         specs = params.get("bounds")
         self.bounds = Bounds(specs, params.get("alphabet")) if specs else None  # validated when the job started
         self._tails: deque[dict[tuple[str, ...], int]] = deque(maxlen=GROWTH_ROUNDS)
@@ -682,7 +753,44 @@ class Job:
         job.report, job.error = last.get("report"), last.get("error")
         return job
 
+    # -- properties ----------------------------------------------------------------------------------------------
+    @property
+    def violations(self) -> dict[str, dict[str, Any]]:
+        """Collect the property violations confirmed on the system.
+
+        :return: Word, outputs, and run ID by property name.
+        """
+        return {e["property"]: {k: e[k] for k in ("word", "outputs", "run_id")}
+                for e in self.events if e["type"] == "property_violation"}
+
+    def _on_violation(self, name: str, word: tuple, outputs: list[str], run_id: int | None) -> None:
+        """Record a property violation that the system confirmed.
+
+        :param name: Name of the property.
+        :param word: Violating input word.
+        :param outputs: Outputs the system gave.
+        :param run_id: Run that holds them.
+        :return: None.
+        """
+        self._emit({"type": "property_violation", "round": self.round, "property": name, "word": list(word),
+                    "outputs": outputs, "run_id": run_id})
+
+    def _property_results(self) -> list[dict[str, Any]]:
+        """Report each property of the job.
+
+        :return: Names with the verdict: violated on the system, holds on the job's model, or open.
+        """
+        violations = self.violations
+        return [{"name": spec["name"], "verdict": "violated", **violations[spec["name"]]} if spec["name"] in violations
+                else {"name": spec["name"], "verdict": "holds" if self.model is not None else "open"}
+                for spec in self.params.get("properties", [])]
+
     # -- event stream --------------------------------------------------------------------------------------------
+    def _begin_equivalence(self) -> None:
+        """Start counting equivalence tests after property checks finish."""
+        self._eq_base = self.counts["queries"] + self.counts["reused"]
+        self.phase = "equivalence"
+
     def _emit(self, event: dict[str, Any]) -> None:
         """Persist a learning event and update the status visible to pollers.
 
@@ -693,12 +801,13 @@ class Job:
         event_id = self.project.store.log_event("learning", event)
         kind = event["type"]
         if kind == "hypothesis":
-            self.phase = "equivalence"
+            self.phase = "properties" if self.params.get("properties") else "equivalence"
             self._eq_base = self.counts["queries"] + self.counts["reused"]
             self._eq_planned = self._planned_tests(event["states"])
         elif kind == "counterexample":
+            if self.phase == "equivalence":
+                self._cex_tests.append(self.counts["queries"] + self.counts["reused"] - self._eq_base)
             self.phase = "membership"
-            self._cex_tests.append(self.counts["queries"] + self.counts["reused"] - self._eq_base)
         if "model" in event:
             self._latest = event["model"]
             self._model_event = event_id
@@ -774,6 +883,8 @@ class Job:
             out["equivalence_tests"] = {"done": done, "planned": self._eq_planned}
             summary = (f"round {self.round}: checking the {hyps[-1]}-state hypothesis, test {done} of "
                        f"~{self._eq_planned}")
+        elif self.phase == "properties":
+            summary = f"round {self.round}: checking properties on the current hypothesis"
         elif self.phase == "membership":
             summary = f"round {self.round + 1}: refining the hypothesis after a counterexample"
         elif self.phase == "diagnose":
@@ -786,6 +897,9 @@ class Job:
         if self.workers > 1:
             out["workers"] = self.workers
             summary += f", {self.workers} workers"
+        violated = len(self.violations)
+        if violated:
+            summary += f", {violated} property violation{'s' if violated > 1 else ''} confirmed"
         limit = self.params.get("time_limit_s")
         if limit and self.status == "running":
             out["time_left_s"] = max(0, round(limit - elapsed))
@@ -874,6 +988,8 @@ class Job:
                            "features only where they interact.")
         if self.report:
             out["time_limit" if self.status == "time_limit" else "refinement_report"] = self.report
+        if self.params.get("properties"):
+            out["properties"] = self._property_results()
         if self.status in ("done", "time_limit") and self.model and self.abstraction:
             mergeable = []
             for group in equivalent_inputs(self.model):
@@ -902,6 +1018,9 @@ class Job:
                           "before equivalence testing of this hypothesis began."}
         if self.phase == "diagnose_conflict":
             return out | {"likely_final": False, "note": "Time ran out while replaying a conflict."}
+        if self.phase == "properties":
+            return out | {"likely_final": False, "note": "Time ran out while checking properties, before equivalence "
+                          "testing of this hypothesis began."}
         if self.phase != "equivalence" or not hyps:
             out["likely_final"] = False
             out["note"] = ("Time ran out while the learner was refining a hypothesis after a counterexample (or "
@@ -911,6 +1030,12 @@ class Job:
         passed = self.counts["queries"] + self.counts["reused"] - self._eq_base
         longest = max(self._cex_tests, default=0)
         likely = passed >= max(LIKELY_FINAL_FACTOR * longest, LIKELY_FINAL_MIN_TESTS)
+        stored = self._sul.refute(model_from_dict(self._latest)) if likely and self._sul is not None else None
+        if stored is not None:
+            word, run_id = stored
+            return out | {"likely_final": False, "contradicting_run": run_id, "contradicting_word": list(word),
+                          "note": f"Time ran out while checking the {out['hypothesis_states']}-state hypothesis, and "
+                                  f"stored run {run_id} contradicts it. Learn again with a longer time limit."}
         out |= {"equivalence_tests": {"passed": passed, "planned": self._eq_planned},
                 "longest_earlier_search": longest, "likely_final": likely}
         out["note"] = (
@@ -941,8 +1066,9 @@ class Job:
         if chains is not None:
             event["longest_chain"] = max((c["tail"] for c in chains), default=0)  # breadth or depth (_breadth)
         self._emit(event)
-        if len(model["states"]) > self.params["max_states"]:
-            raise Stop("state_budget", {"max_states": self.params["max_states"], "states": len(model["states"]),
+        max_states = self.params["max_states"]
+        if max_states is not None and len(model["states"]) > max_states:
+            raise Stop("state_budget", {"max_states": max_states, "states": len(model["states"]),
                                         "model": model})
         if counter_check:
             self._check_growth(model, chains)
@@ -968,6 +1094,7 @@ class Job:
             if seg in self._cleared and tail < self._cleared[seg] + growth.SUSPECT:
                 continue  # checked already, and the system did not confirm it
             sul = self._sul
+            phase = self.phase
             self.phase = "diagnose"
             purpose, sul.purpose = sul.purpose, "diagnose"
             try:  # through the job's own cache: the words checked are evidence for learning too
@@ -975,7 +1102,7 @@ class Job:
             finally:
                 sul.purpose = purpose
             self._eq_base = self.counts["queries"] + self.counts["reused"]
-            self.phase = "equivalence"
+            self.phase = phase
             self._emit({"type": "growth_check", "round": self.round, "segment": list(seg), "tail": tail,
                         "cause": diagnosis["cause"], "diagnostic_queries": diagnosis.get("queries", 0)})
             if diagnosis["cause"] in ("counter", "nesting"):
@@ -1121,6 +1248,9 @@ class Job:
                               walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
                               walks_per_scenario=params.get("walks_per_scenario", oracles.DEFAULT_WALKS_PER_SCENARIO),
                               seed=params["seed"])
+        if params.get("properties"):
+            inner = oracles.PropertyOracle(inner, sul, params["properties"], self._on_violation,
+                                           self._begin_equivalence)
         oracle = RecordingOracle(inner, sul, self._emit, lambda: self.round)
         self._emit({"type": "started", "params": params, "seeded_traces": len(view.runs)})
         # Otchri's observation tree is the cache and the nondeterminism check: unlike AALpy's CacheSUL
@@ -1396,10 +1526,12 @@ class Jobs:
         return batch
 
     def _start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
-               walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
+               walks_per_state: int = oracles.DEFAULT_WALKS_PER_STATE, walk_len: int = oracles.DEFAULT_WALK_LEN,
+               max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = 40,
                seed: int = 1, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False,
                walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
-               bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True) -> Job:
+               bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True,
+               properties: list[dict[str, Any]] | None = None) -> Job:
         """Resolve the current learning configuration and launch a job.
 
         :param algorithm: AALpy learning algorithm.
@@ -1407,7 +1539,7 @@ class Jobs:
         :param alphabet: Abstract inputs to learn, defaulting to all current inputs.
         :param walks_per_state: Random walks allowed per state access sequence.
         :param walk_len: Maximum random-walk length.
-        :param max_states: Maximum allowed hypothesis states.
+        :param max_states: Maximum allowed hypothesis states, or None for no limit.
         :param max_outputs: Maximum allowed distinct output symbols.
         :param seed: Seed for input choices and test generation.
         :param workers: Requested number of isolated adapter workers.
@@ -1416,6 +1548,7 @@ class Jobs:
         :param walks_per_scenario: Additional walks from each scenario in combined mode.
         :param bounds: Inputs not taken past a depth ({"up", "down", "max"}; see otchri.learning.heuristics.bounds).
         :param stop_on_counter: Stop when a growing pump chain is confirmed on the system as a counter or a stack.
+        :param properties: Safety properties to check on every hypothesis (see otchri.analysis.properties.parse).
         :return: The started background job.
         """
         self.project._require_mapper()
@@ -1440,6 +1573,7 @@ class Jobs:
                                  "seed": seed, "workers": workers, "time_limit_s": time_limit_s,
                                  **({"bounds": bounds} if bounds else {}),
                                  **({} if stop_on_counter else {"stop_on_counter": False}),
+                                 **({"properties": parse_properties(properties)} if properties else {}),
                                  "adapter_id": self.project.adapter_id,
                                  "mapper_id": self.project.mapper_id,
                                  "input_partition": self.project.store.get_meta("partition", {})}, scenarios)
@@ -1489,9 +1623,11 @@ class Jobs:
 
 
 def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int = 1,
-                  time_limit_s: float | None = None, walks_per_state: int = 60, walk_len: int = 16,
+                  time_limit_s: float | None = None, walks_per_state: int = oracles.DEFAULT_WALKS_PER_STATE,
+                  walk_len: int = oracles.DEFAULT_WALK_LEN,
                   walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
-                  max_states: int = 40, max_outputs: int = 40, **_: Any) -> None:
+                  max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = 40,
+                  properties: list[dict[str, Any]] | None = None, **_: Any) -> None:
     """Reject invalid learning options before starting a job.
 
     :param algorithm: AALpy learning algorithm.
@@ -1501,8 +1637,9 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
     :param walks_per_state: Random walks allowed per state access sequence.
     :param walk_len: Maximum random-walk length.
     :param walks_per_scenario: Additional walks from each scenario in combined mode.
-    :param max_states: Maximum allowed hypothesis states.
+    :param max_states: Maximum allowed hypothesis states, or None for no limit.
     :param max_outputs: Maximum allowed distinct output symbols.
+    :param properties: Safety properties to check while learning, if any.
     :param _: Additional options validated during job creation.
     :return: None.
     """
@@ -1510,6 +1647,7 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
         raise ValueError(f"algorithm must be one of {sorted(ALGORITHMS)}")
     if oracle != "auto" and oracle not in oracles.ORACLES:
         raise ValueError(f"oracle must be 'auto' or one of {oracles.ORACLES}")
+    parse_properties(properties or [])
     if not 1 <= workers <= parallel.MAX_WORKERS:
         raise ValueError(f"workers must be between 1 and {parallel.MAX_WORKERS}")
     if time_limit_s is not None and time_limit_s <= 0:
@@ -1517,5 +1655,7 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
     for key, value, least in (("walks_per_state", walks_per_state, 0), ("walk_len", walk_len, 1),
                               ("walks_per_scenario", walks_per_scenario, 0),
                               ("max_states", max_states, 1), ("max_outputs", max_outputs, 1)):
+        if value is None and key == "max_states":
+            continue  # no state cap
         if value < least:
             raise ValueError(f"{key} must be at least {least}, got {value}")

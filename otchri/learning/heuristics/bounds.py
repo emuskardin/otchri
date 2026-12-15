@@ -56,12 +56,25 @@ class Bounds:
             self.specs.append({"up": list(up), "down": list(down), "max": top})
         # per input, the bounds it moves (+1 up, -1 down); trackers read this instead of scanning the specs
         self.limits = [s["max"] for s in self.specs]
+        self.initial_depth = (0,) * len(self.limits)
         self.effects: dict[str, list[tuple[int, int]]] = {}
         for i, s in enumerate(self.specs):
             for a in s["up"]:
                 self.effects.setdefault(a, []).append((i, 1))
             for a in s["down"]:
                 self.effects.setdefault(a, []).append((i, -1))
+
+    def advance(self, depth: tuple[int, ...], letter: str) -> tuple[int, ...] | None:
+        """Return the depths after taking an input, or None if the input is blocked."""
+        effects = self.effects.get(letter)
+        if not effects:
+            return depth
+        updated = list(depth)
+        for i, step in effects:
+            if step > 0 and depth[i] >= self.limits[i]:
+                return None
+            updated[i] = max(0, depth[i] + step)
+        return tuple(updated)
 
     def tracker(self) -> Tracker:
         """Start counting a new query.
@@ -74,7 +87,7 @@ class Bounds:
         """Which inputs of a word are not taken.
 
         :param word: Abstract input word.
-        :return: True at each input answered with BOUNDED.
+        :return: True at each input that is not taken.
         """
         t = self.tracker()
         return [t.blocked(a) for a in word]
@@ -157,18 +170,17 @@ class Tracker:
         :param bounds: Validated bounds.
         :return: None.
         """
-        self.effects, self.limits = bounds.effects, bounds.limits
-        self.depth = [0] * len(bounds.limits)
+        self.bounds = bounds
+        self.depth = bounds.initial_depth
 
     def blocked(self, letter: str) -> bool:
         """Account for the next input.
 
         :param letter: Abstract input.
-        :return: True when it is not taken (answered with BOUNDED, depths unchanged).
+        :return: True when it is not taken and the depths stay the same.
         """
-        effects = self.effects.get(letter, ())
-        if any(step > 0 and self.depth[i] >= self.limits[i] for i, step in effects):
+        updated = self.bounds.advance(self.depth, letter)
+        if updated is None:
             return True
-        for i, step in effects:
-            self.depth[i] = max(0, self.depth[i] + step)
+        self.depth = updated
         return False

@@ -11,13 +11,16 @@ later output is the same. ``lookup`` answers any extension of a word that reache
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Collection
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
 class _Node:
     output: str | None = None
-    run_id: int | None = None  # first run that observed this output
+    run_id: int | None = None  # run that observed the output, preferring independent evidence
     count: int = 0
     children: dict[str, _Node] = field(default_factory=dict)
 
@@ -41,12 +44,13 @@ class ObservationTree:
         self.conflicts: list[Conflict] = []
 
     def insert(self, inputs: list[str] | tuple[str, ...], outputs: list[str] | tuple[str, ...],
-               run_id: int | None = None) -> list[Conflict]:
+               run_id: int | None = None, *, replace_runs: Collection[int] = ()) -> list[Conflict]:
         """Record a trace up to its first disagreement with an existing branch.
 
         :param inputs: Observed input word.
         :param outputs: Outputs aligned with the inputs.
         :param run_id: Optional ID of the run that produced the observation.
+        :param replace_runs: IDs whose matching observations should use this run as evidence instead.
         :return: New conflicts detected during insertion.
         """
         if len(inputs) != len(outputs):
@@ -60,6 +64,8 @@ class ObservationTree:
                 new.append(Conflict(tuple(inputs[: i + 1]), child.output or "", o, child.run_id, run_id))
                 self.conflicts.extend(new[-1:])
                 break  # past a conflict, the suffix is not evidence about the known branch
+            elif run_id is not None and child.run_id in replace_runs:
+                child.run_id = run_id
             child.count += 1
             node = child
         return new
@@ -81,6 +87,21 @@ class ObservationTree:
             if dead is None and node.output in terminal:
                 dead = node.output
         return outputs
+
+    def refute(self, initial_state: Any) -> tuple[tuple[str, ...], int | None] | None:
+        """Find a shortest observed word that a hypothesis predicts differently.
+
+        :param initial_state: Initial state of an AALpy Mealy machine that is complete for the tree's inputs.
+        :return: The word and the run that observed it, or None when the hypothesis agrees with every observation.
+        """
+        queue = deque([(self.root, initial_state, ())])
+        while queue:
+            node, state, word = queue.popleft()
+            for a, child in node.children.items():
+                if child.output != state.output_fun[a]:
+                    return (*word, a), child.run_id
+                queue.append((child, state.transitions[a], (*word, a)))
+        return None
 
     def terminal_violations(self, terminal: frozenset[str]) -> list[dict]:
         """Find observed transitions that contradict a terminal declaration.

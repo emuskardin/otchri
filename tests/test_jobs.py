@@ -5,7 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import CONN_MAPPER, load_conn, wait_job
+from conftest import CONN_MAPPER, load_conn, load_counter, wait_job
 from test_input_refinement import MAPPER, VAULT
 
 from otchri.core.project import Project
@@ -32,6 +32,15 @@ def test_bad_parameters_are_refused_before_the_job_starts(project, tmp_path, kwa
     with pytest.raises(ValueError, match=match):
         jobs.start(**kwargs)
     assert jobs.jobs == {}
+
+
+@pytest.mark.parametrize(("max_states", "status"), [(4, "needs_refinement"), (None, "done")])
+def test_state_cap_can_be_lifted(project, tmp_path, max_states, status):
+    # Learn a seven-state counter with a cap below its size and with no cap; only the uncapped job finishes.
+    load_counter(project, tmp_path, limit=6)
+    job = Jobs(project).start(max_states=max_states, walks_per_state=20, stop_on_counter=False)
+    assert wait_job(job)["status"] == status
+    assert status != "done" or len(job.model["states"]) == 7
 
 
 def test_job_lookup(project, tmp_path):

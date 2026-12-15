@@ -19,8 +19,13 @@ on systems you are authorized to test. When resuming, call `project_summary` for
    output in `TERMINAL` only if all subsequent actions give that same output.
 
 4. **Learn and check.** Use `propose_scenarios` for risky histories such as a client reusing a token after
-   logout. Call `start_learning` and poll `job_status(wait_s=...)` within the client timeout. The wait can return on
-   a growth warning. In combined mode, `walks_per_scenario` controls additional walks from scenario endpoints.
+   logout. Pass the specification's requirements as `properties` (see `check_property`): each is checked on every
+   hypothesis and a violation is run on the system at once. A finished model also agrees with every stored trace,
+   including words you tried with `run_word`. Call `start_learning` and poll `job_status(wait_s=...)` within the client timeout. The wait can return on
+   a growth warning. Estimate the model size from what the abstraction can tell apart (for example 3 session states
+   times 4 cart states). The same system can have 10 states or 200, depending on the abstraction. `max_states`
+   defaults to 200: set it to a few times your estimate, or null for no cap. In combined mode, `walks_per_scenario`
+   controls additional walks from scenario endpoints.
    Parallel equivalence tests need isolated resources for each `self.worker`. If a time-limited job reports
    `likely_final`, say that its equivalence check was cut short. Otherwise give it more time or narrow the
    feature. After `done`, check model stability with a larger equivalence-test budget. Review
@@ -46,11 +51,14 @@ on systems you are authorized to test. When resuming, call `project_summary` for
      determine the count, and track observed values in the adapter otherwise. See `adapter_contract` for
      `reusable_prefix` and report any bound with the model. To continue learning after an early counter stop,
      rerun with `stop_on_counter=false`.
-   - If the cause is `budget`, consider raising `max_states`. For `terminal_violation`, correct the terminal
+   - If the cause is `budget`, compare the size with your estimate from step 4. If the growth is plausible, raise
+     `max_states` or pass null. Otherwise coarsen the abstraction. For `terminal_violation`, correct the terminal
      declaration. For worker interference, isolate workers or rerun with `workers=1`.
 
-6. **Analyze.** Inspect `get_hypothesis` and label meaningful states with `label_states`. Use `check_property`
-   for requirements such as session invalidation after logout. Replay suspected violations with `run_word`.
+6. **Analyze.** Inspect `get_hypothesis` and label meaningful states with `label_states`. Call `find_suspicious` for
+   inputs that change the state although they report an error, or again when repeated. Use `compare_histories` for
+   expectations such as "logout undoes login" or "a cancelled order leaves nothing behind", and `check_property` for
+   requirements you did not pass to `start_learning`. Replay suspected violations with `run_word`.
 
 7. **Fuzz values (optional).** The model covers only the declared parameter classes. On a finished job,
    `fuzz_values` sends, from every state, one value outside the classes: mutations of a class value (empty,

@@ -21,11 +21,11 @@ from pydantic import Field
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import fuzz as fuzzing
 from otchri.analysis import model as analysis
-from otchri.analysis import properties
+from otchri.analysis import properties, structure
 from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project, ProjectBusy
 from otchri.learning.heuristics import growth
-from otchri.learning.jobs import Job, Jobs
-from otchri.learning.oracles import DEFAULT_WALKS_PER_SCENARIO
+from otchri.learning.jobs import DEFAULT_MAX_STATES, Job, Jobs
+from otchri.learning.oracles import DEFAULT_WALK_LEN, DEFAULT_WALKS_PER_SCENARIO, DEFAULT_WALKS_PER_STATE
 from otchri.learning.refine import probe_params as probe_param_classes
 from otchri.learning.refine import volatility
 
@@ -480,14 +480,20 @@ def build_server(project: Project) -> MCPServer:
                              "counts taken `up` inputs, reduces depth on optional `down` inputs, and answers "
                              "`(bounded)` at the limit without sending the `up` input. Suspected unbounded "
                              "counters or stacks stop with an `unbounded_state` report. Set "
-                             "`stop_on_counter=false` to disable that check.")
+                             "`stop_on_counter=false` to disable that check. `max_states` stops a model that "
+                             "outgrows your estimate (default 200, null for no cap). "
+                             "`properties=[{name, kind, target, ...}, ...]` takes check_property's arguments, checks "
+                             "them on every hypothesis, and runs each violation on the system at once: it is either "
+                             "reported as confirmed or refines the model.")
     @guard
     def start_learning(algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
-                       walks_per_state: int = 60, walk_len: int = 16, max_states: int = 40, max_outputs: int = 40,
+                       walks_per_state: int = DEFAULT_WALKS_PER_STATE, walk_len: int = DEFAULT_WALK_LEN,
+                       max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = 40,
                        seed: int = 1, workers: int = 1, time_limit_s: float | None = None,
                        adapters: list[dict[str, Any]] | None = None,
                        walks_per_scenario: int = DEFAULT_WALKS_PER_SCENARIO,
-                       bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True) -> dict[str, Any]:
+                       bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True,
+                       properties: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Start a background learning job or an adapter batch.
 
         :param algorithm: AALpy learning algorithm.
@@ -495,7 +501,7 @@ def build_server(project: Project) -> MCPServer:
         :param alphabet: Feature inputs to learn.
         :param walks_per_state: Random walks per state.
         :param walk_len: Maximum random-walk length.
-        :param max_states: State cap for hypotheses.
+        :param max_states: State cap for hypotheses, or None for no cap.
         :param max_outputs: Distinct output cap.
         :param seed: Random seed.
         :param workers: Requested adapter worker count.
@@ -504,24 +510,27 @@ def build_server(project: Project) -> MCPServer:
         :param walks_per_scenario: Additional walks from each scenario in combined mode.
         :param bounds: Inputs not taken past a depth, to learn a counting or nesting system as a finite one.
         :param stop_on_counter: Stop when the system is confirmed to count or nest without bound while learning.
+        :param properties: Safety properties to check during learning.
         :return: A brief status with the job or batch ID.
         """
         kw = {"algorithm": algorithm, "oracle": oracle, "alphabet": alphabet, "walks_per_state": walks_per_state,
               "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs, "seed": seed,
               "workers": workers, "time_limit_s": time_limit_s, "walks_per_scenario": walks_per_scenario,
-              "bounds": bounds, "stop_on_counter": stop_on_counter}
+              "bounds": bounds, "stop_on_counter": stop_on_counter, "properties": properties}
         if adapters is not None:
             return jobs.start_batch(adapters, **kw).brief()
         job = jobs.start(**kw)
         return job.brief() | {"oracle": job.params["oracle"]}
 
     @server.tool(description="Read progress, warnings, reports, and merge candidates for a job or batch. Defaults "
-                             "to the latest. `wait_s` caps the wait for completion or a new warning. "
+                             "to the latest. `wait_s` caps the wait for completion, a new warning, or a newly "
+                             "confirmed property violation. Property verdicts are `violated` (seen on the system), "
+                             "`holds` (on the final model), or `open`. "
                              "`verbose=true` adds parameters, counters, and states per round.")
     @guard
     async def job_status(job_id: str | None = None, wait_s: float = 0, verbose: bool = False,
                          ctx: Context | None = None) -> dict[str, Any]:
-        """Read progress, optionally waiting for completion or a new warning.
+        """Read progress, optionally waiting for completion, a new warning, or a new property violation.
 
         :param job_id: Job or batch ID. Defaults to the latest.
         :param wait_s: Maximum wait in seconds.
@@ -541,6 +550,13 @@ def build_server(project: Project) -> MCPServer:
             """
             return batch.current() if batch else job
 
+        def started() -> list[Job]:
+            """List the jobs whose violations this call reports.
+
+            :return: The job, or every job the batch has started.
+            """
+            return [item["job"] for item in batch.items if "job" in item] if batch else [job]
+
         deadline = time.monotonic() + max(wait_s, 0)
         initial = current()
         warned_job = initial if initial and "warning" in initial.progress() else None
@@ -550,6 +566,8 @@ def build_server(project: Project) -> MCPServer:
             progress = active.progress() if active else None
             if active and active.status == "running" and active is not warned_job and "warning" in progress:
                 break
+            if any(len(j.violations) > j.violations_reported for j in started()):
+                break
             summary = progress["summary"] if progress else "loading adapter"
             if batch and active:
                 summary = f"{active.id}: {summary}"
@@ -557,6 +575,8 @@ def build_server(project: Project) -> MCPServer:
                 await ctx.report_progress(active.round if active else 0, None, summary)
                 last = summary
             await anyio.sleep(min(0.5, max(0, deadline - time.monotonic())))
+        for j in started():
+            j.violations_reported = len(j.violations)
         if batch:
             return batch.brief()
         return job.status_dict() if verbose else job.brief()
@@ -680,8 +700,45 @@ def build_server(project: Project) -> MCPServer:
         :param job_id: Learning job ID.
         :return: Property result and shortest violation witness, if any.
         """
-        return properties.check(_model(job_id), kind, target, requires=requires, reset=reset, trigger=trigger,
-                                release=release)
+        job = jobs.get(job_id)
+        return properties.check(_model(job.id), kind, target, requires=requires, reset=reset, trigger=trigger,
+                                release=release, bounds=job.bounds)
+
+    @server.tool(description="Look for likely bugs in the learned model without a written property. "
+                             "`error_changes_state`: an input answers with an error but changes the state. "
+                             "`repeat_differs`: an input that succeeds twice leaves a different state than once. "
+                             "Each entry has the number of affected states and an example: run `word` + `then` and "
+                             "`compare_with` + `then` with run_word to see the difference on the system. Check "
+                             "`error_outputs` and pass your own `error` regex if your symbols spell errors "
+                             "differently. An entry is a question, not a verdict: compare it with the specification.")
+    @guard
+    def find_suspicious(job_id: str | None = None, error: str = structure.ERROR, limit: int = 10) -> dict[str, Any]:
+        """List inputs that change the state on an error or when repeated.
+
+        :param job_id: Learning job ID.
+        :param error: Regular expression that recognizes error outputs.
+        :param limit: Maximum number of entries.
+        :return: Entries with example words, and the outputs taken as errors.
+        """
+        return structure.suspicious(_model(job_id), error, limit)
+
+    @server.tool(description="Do two input words lead to the same state of the learned model? Use [] for the start "
+                             "itself: compare_histories(['login', 'logout'], []) asks whether logout really ends the "
+                             "session. If not, returns a shortest word (`then`) that shows the difference, and both "
+                             "full words to `replay` with run_word. Replay omits inputs skipped by learning bounds.")
+    @guard
+    def compare_histories(history_a: list[str], history_b: list[str], start: str | None = None,
+                          job_id: str | None = None) -> dict[str, Any]:
+        """Compare the states reached by two words.
+
+        :param history_a: First input word.
+        :param history_b: Second input word.
+        :param start: Optional starting state.
+        :param job_id: Learning job ID.
+        :return: The verdict, both states, and a word that tells them apart.
+        """
+        job = jobs.get(job_id)
+        return structure.compare_histories(_model(job.id), history_a, history_b, start, bounds=job.bounds)
 
     @server.tool(description="Optional, after learning: fuzz parameter values from every state of a finished "
                              "model. Each test reaches a state by its access word, sends one input with a value "
