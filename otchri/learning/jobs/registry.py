@@ -9,6 +9,7 @@ from typing import Any
 
 from otchri.analysis.model import labels_for_snapshot
 from otchri.analysis.properties import parse as parse_properties
+from otchri.core.inputs import InputAbstraction
 from otchri.core.project import Project
 from otchri.learning.heuristics.bounds import Bounds
 from otchri.learning.jobs.batch import AdapterBatch
@@ -16,6 +17,44 @@ from otchri.learning.jobs.job import ALGORITHMS, DEFAULT_MAX_STATES, LearningJob
 from otchri.learning.system import oracles, parallel
 
 log = logging.getLogger("otchri")
+
+
+def differences(project: Project, job: LearningJob, *, adapter: bool = True) -> list[str]:
+    """What the project answers differently now than for a job, each with the call that restores it.
+
+    Input groups count only for the job's own inputs: a run maps each of them to the same classes, or not.
+
+    :param project: The project.
+    :param job: The job.
+    :param adapter: Whether the adapter version must be the job's too.
+    :return: One line per difference; empty when the project answers as it did.
+    """
+    out = []
+    p = job.params
+    if adapter and p["adapter_id"] != project.adapter_id:
+        info = project.store.adapter(p["adapter_id"]) or {}
+        out.append(f"adapter: {job.id} used {p['adapter_id']}; load_adapter(path={info.get('origin')!r}, "
+                   f"config={info.get('config') or {}}) loads it again")
+    if p["mapper_id"] != project.mapper_id:
+        out.append(f"mapper: {job.id} used {p['mapper_id']}; set_mapper(path="
+                   f"{project.store.mapper_origin(p['mapper_id'])!r}) installs it again")
+    if project.adapter_id is not None and "input_partition" in p:  # older jobs did not keep their groups
+        now = project.input_abstraction()
+        then = InputAbstraction(now.docs, now.params, p["input_partition"])
+        changed = [sym for sym in p["alphabet"] if _classes(then, sym) != _classes(now, sym)]
+        if changed:
+            out.append(f"input groups: {job.id}'s inputs {changed} stand for other classes now (current inputs: "
+                       f"{sorted(now.symbols())}); input_groups(split=...) or (merge=...) restores them")
+    return out
+
+
+def _classes(ab: InputAbstraction, symbol: str) -> list[tuple] | None:
+    """The class combinations an input stands for, or None if the abstraction has no such input."""
+    try:
+        _, combos = ab.resolve(symbol)
+    except ValueError:
+        return None
+    return sorted(tuple(sorted(c.items())) for c in combos)
 
 
 class JobRegistry:
@@ -175,10 +214,9 @@ class JobRegistry:
             raise ValueError(f"{job_id} has no finished model (status {job.status})")
         if alphabet and sorted(alphabet) != sorted(job.params["alphabet"]):
             raise ValueError(f"verify checks {job_id} on its own alphabet {job.params['alphabet']}: leave alphabet out")
-        partition = self.project.store.get_meta("partition", {})
-        if (job.params["adapter_id"] != self.project.adapter_id or job.params["mapper_id"] != self.project.mapper_id
-                or job.params.get("input_partition", partition) != partition):
-            raise ValueError(f"verify needs {job_id}'s adapter, mapper and input partition: load them again")
+        changed = differences(self.project, job)
+        if changed:
+            raise ValueError(f"verify needs the project to answer as it did for {job_id}: " + "; ".join(changed))
         return job.model
 
     def get_batch(self, batch_id: str) -> AdapterBatch:

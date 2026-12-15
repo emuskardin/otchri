@@ -19,8 +19,10 @@ What looks like a bug becomes a **finding candidate**: a `check_model` witness, 
 a property violation confirmed while learning, or nondeterminism with `lean: system`. `run_word(candidate=id)`
 replays it on the system (on every adapter version it names, with the same concrete inputs each time) and marks it
 `reproduced` or `not_reproduced`; `record_finding(candidate_id=id)` records a reproduced one with its word, jobs and
-runs. The same behaviour found again, by a later job or another check, is the same candidate: it keeps its ID and
-decision, and the job lists it under `seen_before`. `record_finding(kind='retracted', candidate_id=[...])` dismisses
+runs. The same behaviour (the same word with the same outputs on the same adapter version) found again, by a later
+job or another check, is the same candidate: it keeps its ID and decision, and the job lists it under `seen_before`.
+A candidate with the word of an earlier one but other outputs, often the same bug seen at a finer abstraction level,
+names it in `same_word_as`; `record_finding(candidate_id=..., id=<its finding>)` adds it to that finding. `record_finding(kind='retracted', candidate_id=[...])` dismisses
 candidates the specification allows. `project_summary(section='candidates')` lists them.
 
 ## Setup

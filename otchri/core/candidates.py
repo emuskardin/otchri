@@ -11,7 +11,8 @@ take back a reproduction: a rare race need not recur.
 
 A candidate is its behaviour: the runs it expects, with their adapter version, word, outputs and fuzz values.
 Whatever flags the same behaviour again, a later job's property or another check, adds its jobs and runs to the
-candidate already kept, which keeps its ID and its decision.
+candidate already kept, which keeps its ID and its decision. A new candidate with the word of earlier ones, but
+other outputs or another adapter version (another abstraction level), names them in ``same_word_as``.
 """
 
 from __future__ import annotations
@@ -97,6 +98,10 @@ class Candidates:
                 return c
             entry = {"id": f"c{len(found) + 1}", "source": source, "title": title, "status": status,
                      "job_ids": list(job_ids), "expect": expect, "run_ids": list(run_ids or []), "replays": 0}
+            words = [e["word"] for e in expect]
+            related = [c["id"] for c in found if [e["word"] for e in c["expect"]] == words]
+            if related:  # the same inputs with other outputs or on another adapter version: often another level
+                entry["same_word_as"] = related
             self.store.set_meta("candidates", [*found, entry])
             self.store.log_event("candidate", entry)
         return entry

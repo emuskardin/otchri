@@ -90,8 +90,9 @@ def test_status_codes_are_errors(output):
 
 
 def test_a_success_status_is_never_an_error():
-    # "200 rejected" names the state a request reached; without a status, "rejected" still reads as an error.
-    model = mealy("s0", [("s0", "a", "200 rejected", "s1"), ("s1", "a", "rejected", "s1")])
+    # "200 rejected" and "OK rejected" name the state a request reached; alone, "rejected" still reads as an error.
+    model = mealy("s0", [("s0", "a", "200 rejected", "s1"), ("s1", "a", "rejected", "s1"),
+                         ("s0", "b", "OK rejected", "s0"), ("s1", "b", "OK rejected", "s1")])
     assert suspicious(model)["error_outputs"] == ["rejected"]
 
 

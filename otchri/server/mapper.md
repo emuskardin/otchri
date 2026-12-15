@@ -12,6 +12,8 @@ Rules:
 - Unbounded values (counters, list lengths, totals) become small classes ("empty" / "nonempty") or are dropped.
   Learning assumes a finite-state (regular) system: an output that depends on an unbounded count makes the learner
   see infinitely many states.
+- When the specification relates two values (the published copy is the whole text, a total is the sum of its
+  items), show the relation ("equal", "shorter"), not a class of each: a size class hides a difference within it.
 - Short, readable symbols help you read the model later, e.g. "200 cart", "401 unauthenticated".
 - It runs in a separate process; it may import the standard library.
 - Terminal outputs: if some symbol means the system will answer nothing else afterwards (a closed connection, a

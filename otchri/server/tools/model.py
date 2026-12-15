@@ -8,6 +8,7 @@ from typing import Any, Literal
 from otchri.analysis import fuzz as fuzzing
 from otchri.analysis import model as analysis
 from otchri.analysis import properties, replay, structure
+from otchri.learning.jobs.registry import differences
 from otchri.server.context import Tools, need
 
 PROPERTY_KINDS = ("never", "requires", "absent_after")
@@ -85,8 +86,8 @@ def register(t: Tools) -> None:
             "`requires` since the last `reset`. `absent_after`: after `trigger`, `target` does not happen until "
             "`release`. A violation comes with the shortest witness word. "
             "`suspicious`: without a property, inputs that answer with an error (`error` regex; default: error "
-            "words or a 4xx/5xx status, never an output that starts with a 1xx-3xx status) yet change the "
-            "state, or that leave a different state when repeated; each entry is a question for the "
+            "words or a 4xx/5xx status, never an output that starts with a 1xx-3xx status, ok or success) yet "
+            "change the state, or that leave a different state when repeated; each entry is a question for the "
             "specification, with words to replay. `same_state`: do `history_a` and `history_b` (from `start`; [] "
             "is the state itself) reach the same state? e.g. ['login', 'logout'] vs [] asks whether logout ends "
             "the session; if not, a shortest word that shows it and both words to replay. `equivalent`: compare "
@@ -178,10 +179,10 @@ def register(t: Tools) -> None:
         """
         job = jobs.get(job_id)
         model = t.model(job.id)
-        partition = project.store.get_meta("partition", {})
-        if job.params["mapper_id"] != project.mapper_id or job.params.get("input_partition", partition) != partition:
-            raise ValueError("fuzzing compares runs with the model's outputs: set the job's mapper and input "
-                             "partition again, or learn under the current ones")
+        changed = differences(project, job, adapter=False)
+        if changed:
+            raise ValueError("fuzzing compares runs with the model's outputs, so the project must map them as it "
+                             f"did for {job.id} (or learn again under the current setup): " + "; ".join(changed))
         missing = sorted(set(model["inputs"]) - project.inputs().keys())
         if missing:
             raise ValueError(f"the model's inputs {missing} are not in the current adapter's alphabet")

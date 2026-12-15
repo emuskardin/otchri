@@ -535,6 +535,8 @@ def _group(groups: dict[tuple, dict[str, Any]], test: _Test, verdict: str, run: 
                         "expected": expected[first:], "observed": observed[first:]})
         got, want = (observed[i], expected[i]) if i < len(observed) else (None, None)
         effect = (at, want, got)
+        if got is not None:
+            example["output_at_divergence"] = got
         if got is not None and got not in fz.outputs:
             example["new_output"] = got
             effect = (at, got)  # an output the model never shows: one group whatever each state expected

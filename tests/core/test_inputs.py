@@ -148,10 +148,17 @@ def test_group_specs():
         ab.split("put", {"all": [{"qty": "huge"}]})
 
 
-def test_a_partition_this_adapter_cannot_use_is_dropped():
-    # Apply an old partition to changed classes and verify the coarse action still represents an old stored step.
+def test_a_partition_is_fitted_to_another_adapter_version():
+    # Groups saved under one version fit another: classes it lacks leave their group, new classes get their own
+    # group, and groups that cannot be fitted make the action coarse again.
     partition = _ab().split("put", OK_BAD)
     fewer = InputAbstraction(DOCS, {"put": {"qty": ["one", "zero"]}}, partition)
-    assert fewer.dropped == ["put"] and "put" in fewer.symbols()
+    assert sorted(fewer.symbols()) == ["look", "put[bad]", "put[ok]"] and fewer.fitted == {"put": []}
     # a stored step with a class this version lacks keeps its action as its abstract input
     assert fewer.abstract("put", {"qty": "negative"}) == "put"
+    more = InputAbstraction(DOCS, {"put": {"qty": ["one", "many", "zero", "negative", "huge"]}}, partition)
+    assert more.fitted == {"put": ["huge"]} and more.abstract("put", {"qty": "huge"}) == "put[huge]"
+    assert more.abstract("put", {"qty": "many"}) == "put[ok]"
+    clash = _ab().split("put", {"huge": {"qty": ["one", "many"]}, "bad": {"qty": ["zero", "negative"]}})
+    dropped = InputAbstraction(DOCS, {"put": {"qty": ["one", "many", "zero", "negative", "huge"]}}, clash)
+    assert dropped.dropped == ["put"] and "put" in dropped.symbols()

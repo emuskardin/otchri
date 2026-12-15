@@ -103,7 +103,8 @@ def register(t: Tools) -> None:
 
     @t.tool("Save a confirmed `finding` with replay evidence, a `note`, an open `question`, or a `retracted` "
             "entry. Pass `id` to update an existing entry. `candidate_id` fills in the word, jobs and runs of a "
-            "candidate (and its title, unless given); a `finding` needs a reproduced candidate. "
+            "candidate (and its title, unless given); a `finding` needs a reproduced candidate. With `id` too, the "
+            "candidate joins that finding, adding its jobs and runs (e.g. one bug seen at two abstraction levels). "
             "`kind='retracted'` with `candidate_id` (one ID or a list) dismisses the candidates, with `detail` as "
             "the reason, and retracts the findings already recorded from them; it adds no entry of its own.")
     def record_finding(title: str | None = None, detail: str = "", kind: str = "finding",
@@ -132,10 +133,13 @@ def register(t: Tools) -> None:
             if kind == "finding" and c["status"] not in (REPRODUCED, RECORDED):
                 raise ValueError(f"candidate {candidate_id} is {c['status']}: replay it with "
                                  f"run_word(candidate='{candidate_id}') first, or record it as a question")
-            title = title or c["title"]
-            inputs = inputs or c["expect"][0]["word"]
-            job_ids = job_ids or c["job_ids"]
-            run_ids = run_ids or c["run_ids"]
+            old = next((f for f in project.findings() if f["id"] == id), {}) if id is not None else {}
+            title = title or old.get("title") or c["title"]
+            detail = detail or old.get("detail", "")
+            inputs = inputs or old.get("inputs") or c["expect"][0]["word"]
+            # a candidate added to an existing finding adds its jobs and runs to the finding's
+            job_ids = job_ids or list(dict.fromkeys([*old.get("jobs", []), *c["job_ids"]]))
+            run_ids = run_ids or list(dict.fromkeys([*old.get("runs", []), *c["run_ids"]]))
         if not title:
             raise ValueError("record_finding needs a title or a candidate_id")
         entry = project.record_finding(title, detail, kind, finding_id=id, inputs=inputs, jobs=job_ids,

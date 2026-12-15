@@ -57,7 +57,8 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
     ])
 
     assert rejected.is_error
-    assert "requires the job's adapter, mapper, and input partition" in rejected.content[0].text
+    # the error names what differs and how to restore it
+    assert f"mapper: {job.id} used" in rejected.content[0].text and "set_mapper(path=" in rejected.content[0].text
     assert not preview.is_error, preview.content
     assert preview.structured_content["pumps"][0]["segment"] == ["inc"]
     assert project.store.counts()["queries"] == queries_before
@@ -350,16 +351,25 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     again = project.candidates.add("property", "again", seen["expect"], job_ids=[job_b], status="reproduced",
                                    run_ids=[1])
     assert again["id"] == never and again["job_ids"] == [job_a, job_b] and again["status"] == "reproduced"
-    # dismissing retracts what was recorded from a candidate, and adds no entry of its own
-    raw, dismissed, summary = call_tools(project, [
+    # the same word with other outputs, as at another abstraction level, is a new candidate that names the earlier
+    # one, and can join the earlier one's finding
+    finer = [dict(e, outputs=[f"{o} fine" for o in e["outputs"]]) for e in seen["expect"]]
+    other = project.candidates.add("property", "finer", finer, job_ids=["job_c"], status="reproduced", run_ids=[2])
+    assert other["id"] != never and other["same_word_as"] == [never]
+    raw, joined, dismissed, summary = call_tools(project, [
         ("run_word", {"candidate": never, "raw": True, "raw_limit": 3}),
-        ("record_finding", {"kind": "retracted", "candidate_id": [never, witness["candidate"]],
+        ("record_finding", {"candidate_id": other["id"], "id": finding["id"]}),
+        ("record_finding", {"kind": "retracted", "candidate_id": [never, witness["candidate"], other["id"]],
                             "detail": "allowed"}),
         ("project_summary", {}),
     ])
     replay_raw = raw.structured_content["runs"][0]["raw"]
     assert len(replay_raw) == len(seen["expect"][0]["word"]) and all(r["__truncated__"] for r in replay_raw)
-    assert dismissed.structured_content == {"dismissed": [never, witness["candidate"]],
+    assert joined.structured_content["title"] == finding["title"]
+    assert joined.structured_content["jobs"] == [job_a, job_b, "job_c"]
+    assert joined.structured_content["runs"] == [*finding["runs"], 2]
+    # dismissing retracts what was recorded from a candidate, and adds no entry of its own
+    assert dismissed.structured_content == {"dismissed": [never, witness["candidate"], other["id"]],
                                             "retracted_findings": [finding["id"]]}
     assert summary.structured_content["findings"] == [] and summary.structured_content["retracted_findings"] == 1
-    assert project.candidates.counts() == {"dismissed": 2}
+    assert project.candidates.counts() == {"dismissed": 3}

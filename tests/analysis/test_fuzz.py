@@ -78,6 +78,7 @@ def test_deviations_errors_and_class_confusion_from_every_state(accounts):
     # fuzzing login from s1 registers the same name in the access word, where it crashes
     assert set(crash["inputs"]) == {"register", "login"}
     assert crash["example"]["input_at_divergence"] == "register(name=alice~nul)"
+    assert crash["example"]["output_at_divergence"] == "crash"  # not the last output of the episode
     overflow = _group(report, "other_class", "qty", "int32_overflow")
     assert overflow["example"]["behaves_like"] == ["negative"] and overflow["states"] == ["s2"]
     assert {"zero", "int64_overflow"} <= set(overflow["fuzz"])
@@ -293,4 +294,6 @@ def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):
     (run,) = replayed.structured_content["runs"]
     assert replayed.structured_content["status"] == "reproduced" and run["matches"] and "crash" in run["observed"]
     assert any(s.get("values") == {"name": "alice\x00"} for s in project.store.run(run["run_id"])["steps"])
-    assert refused.is_error and "mapper" in refused.content[0].text
+    assert replayed.structured_content["title"].endswith("register(name=alice~nul): crash")
+    assert refused.is_error and f"mapper: {job.id} used" in refused.content[0].text
+    assert "set_mapper(path=" in refused.content[0].text

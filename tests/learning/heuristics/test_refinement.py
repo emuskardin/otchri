@@ -22,7 +22,7 @@ def test_concrete_classes_are_stored(vault):
                                      "close"}
 
 
-def test_conflict_names_the_input_then_split_learns_exactly(vault):
+def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     # Diagnose a coarse-input conflict, split by observed behaviors, and verify learning reuses the refined traces.
     jobs = JobRegistry(vault)
     status = _wait(jobs.start(walks_per_state=20, walk_len=6))
@@ -43,6 +43,13 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault):
 
     status = _wait(jobs.start(walks_per_state=20, walk_len=6))
     assert status["status"] == "done" and status["hypothesis_states"] == 2
+
+    # a version with one more class keeps the groups; the new class gets a group of its own
+    source = VAULT.replace('"wrong": "0000"}', '"wrong": "0000", "short": "12"}')
+    (tmp_path / "vault2.py").write_text(source)
+    loaded = vault.load_adapter(tmp_path / "vault2.py", same_as=vault.adapter_id)
+    assert loaded["input_groups"]["new_groups"] == {"open": ["open[short]"]}
+    assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_groups"]["inputs"])
     assert status["reused_from_store"] > 0
     assert "merge_candidates" not in status
 

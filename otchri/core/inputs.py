@@ -51,12 +51,17 @@ class InputAbstraction:
         self.docs = docs  # action -> doc
         self.params = params  # action -> {param: [class names]}, only actions that have parameters
         self.partition: dict[str, dict[str, list[Combo]]] = {}  # action -> {group: combos}
-        self.dropped: list[str] = []  # partitioned actions whose classes this adapter does not have (or not all)
+        self.dropped: list[str] = []  # partitioned actions whose groups do not fit this adapter's classes
+        self.fitted: dict[str, list[str]] = {}  # action -> groups made for classes the saved partition lacks
         for action, groups in (partition or {}).items():
             try:
                 self.partition[action] = self._groups(action, groups, self.all_combos(action))
             except ValueError:
-                self.dropped.append(action)
+                fitted = self._fit(action, groups)
+                if fitted is None:
+                    self.dropped.append(action)
+                else:
+                    self.partition[action], self.fitted[action] = fitted
         self._combos: dict[str, tuple[str, list[Combo]]] = {}  # abstract input -> (action, combos)
         self._symbol: dict[tuple[str, tuple], str] = {}  # (action, combo key) -> abstract input
         for action in docs:
@@ -176,6 +181,40 @@ class InputAbstraction:
             return self._with(action, {})
         name = name or "-".join(_label(t, cs) for t, (_, cs) in zip(texts, resolved, strict=True))
         return self._regroup(action, merged, self._groups(action, {name: merged}, merged))
+
+    def _fit(self, action: str, groups: Any) -> tuple[dict[str, list[Combo]], list[str]] | None:
+        """Fit groups saved under another adapter version to this one's classes: classes it no longer has leave
+        their group, and each class the groups do not cover gets a group of its own.
+
+        :param action: Adapter action name.
+        :param groups: Saved groups, by name, as lists of class combinations.
+        :return: The fitted groups and the names of the new ones, or None when they cannot be fitted.
+        """
+        ps = self.params.get(action, {})
+        if not ps or not isinstance(groups, dict) or not all(isinstance(g, list) for g in groups.values()):
+            return None
+        valid = {_key(c) for c in self.all_combos(action)}
+        out: dict[str, list[Combo]] = {}
+        seen: set[tuple] = set()
+        for name, combos in groups.items():
+            kept = []
+            for c in combos:
+                if isinstance(c, dict) and set(c) <= set(ps):
+                    full = self.complete(action, c)
+                    if _key(full) in valid and _key(full) not in seen:
+                        seen.add(_key(full))
+                        kept.append(full)
+            if kept:
+                out[name] = kept
+        new = []
+        for c in self.all_combos(action):
+            if _key(c) not in seen:
+                name = combo_name(c)
+                if name in out:
+                    return None
+                out[name] = [c]
+                new.append(name)
+        return (out, new) if len(out) > 1 else None
 
     def _regroup(self, action: str, taken: list[Combo], new: dict[str, list[Combo]]) -> dict[str, Any]:
         """Move selected combinations between groups and validate complete, disjoint coverage.

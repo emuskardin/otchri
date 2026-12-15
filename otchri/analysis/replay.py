@@ -154,7 +154,7 @@ def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str
     expect = [{"adapter_id": record["adapter_id"], "word": ex["word"][:len(sent)], "outputs": outputs,
                "steps": [[step["input"], step.get("params", {})] for step in sent],
                "values": [step.get("values") for step in sent], **({"error": True} if verdict == "error" else {})}]
-    effect = ex.get("error") or f"{ex.get('input_at_divergence')}: {ex.get('observed', ['?'])[-1]}"
+    effect = ex.get("error") or f"{ex.get('input_at_divergence')}: {ex.get('output_at_divergence', '?')}"
     title = f"fuzz {group['param']}={ex['value']!r} ({group['class']}): {effect}"[:200]
     status = REPRODUCED if ex.get("reproduced") else OPEN
     return project.candidates.add(f"fuzz:{verdict}", title, expect, job_ids=[job_id], status=status,

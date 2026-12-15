@@ -391,6 +391,13 @@ class Project:
             out = {"adapter_id": aid, "class": info["adapter"], "inputs": info["inputs"]}
             if info.get("params"):
                 out["params"] = info["params"]
+            ab = self.input_abstraction()
+            if ab.fitted or ab.dropped:
+                out["input_groups"] = {"inputs": sorted(ab.symbols())}
+                if ab.fitted:
+                    out["input_groups"]["new_groups"] = {a: [f"{a}[{g}]" for g in gs] for a, gs in ab.fitted.items()}
+                if ab.dropped:
+                    out["input_groups"]["coarse_again"] = ab.dropped  # its groups do not fit this version
             if same_as is not None:
                 result = self._inherit(aid, same_as, sample)
                 out["same_as"] = result

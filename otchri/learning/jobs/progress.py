@@ -92,7 +92,10 @@ class JobProgress:
             summary = f"loading the model of {self.params['verify']}"
         else:
             summary = "building the first hypothesis"
-        summary += f"; {real} queries ({out['queries_per_s']}/s), {duration(elapsed)}"
+        summary += f"; {real} quer{'y' if real == 1 else 'ies'} ({out['queries_per_s']}/s)"
+        if self.counts["reused"]:  # tests the stored traces answered: they count as checked, without a query
+            summary += f", {self.counts['reused']} answered by stored traces"
+        summary += f", {duration(elapsed)}"
         if self.workers > 1:
             out["workers"] = self.workers
             summary += f", {self.workers} workers"
@@ -204,6 +207,19 @@ class JobProgress:
             out["error"] = self.error
         return out
 
+    def _candidate_row(self, c: dict[str, Any]) -> dict[str, Any]:
+        """A candidate as the finished job lists it, with the decisions on earlier ones with the same word.
+
+        :param c: The candidate.
+        :return: Its ID, title and status, and ``same_word_as`` when it has such earlier candidates.
+        """
+        row = {"id": c["id"], "title": c["title"], "status": c["status"]}
+        if c.get("same_word_as"):
+            earlier = {e["id"]: e for e in self.project.candidates.all()}
+            row["same_word_as"] = {cid: f"recorded as {earlier[cid]['finding']}" if earlier[cid].get("finding")
+                                   else earlier[cid]["status"] for cid in c["same_word_as"] if cid in earlier}
+        return row
+
     def _after_learning(self, notes: dict[str, Any]) -> dict[str, Any]:
         """What a finished model offers to look at next, from the model and the project, without queries.
 
@@ -219,7 +235,7 @@ class JobProgress:
         own = [c for c in self.project.candidates.all() if self.id in c["job_ids"]]
         mine = [c for c in own if c["status"] in (candidates.OPEN, candidates.REPRODUCED)]
         if mine:
-            out["candidates"] = [{"id": c["id"], "title": c["title"], "status": c["status"]} for c in mine]
+            out["candidates"] = [self._candidate_row(c) for c in mine]
         decided = {c["id"]: f"recorded as {c['finding']}" if c["status"] == candidates.RECORDED else c["status"]
                    for c in own if c["status"] in (candidates.RECORDED, candidates.DISMISSED)}
         if decided:

@@ -10,6 +10,7 @@ from mcp.server.mcpserver import Context
 
 from otchri.learning.heuristics import growth
 from otchri.learning.jobs.job import LearningJob
+from otchri.learning.jobs.registry import differences
 from otchri.server.context import Tools
 
 # the nested start_learning options and the job parameters they set
@@ -172,10 +173,9 @@ def register(t: Tools) -> None:
         if not confirm:
             return {"pumps": growth.pumps(model, top=5, segments=[segment] if segment else None)}
         with project.target_access():
-            partition = project.store.get_meta("partition", {})
-            if (job.params["adapter_id"] != project.adapter_id or job.params["mapper_id"] != project.mapper_id
-                    or job.params.get("input_partition", partition) != partition
-                    or set(model["inputs"]) - project.inputs().keys()):
-                raise ValueError("live growth diagnosis requires the job's adapter, mapper, and input partition")
+            changed = differences(project, job)
+            if changed:
+                raise ValueError("live growth diagnosis needs the project to answer as it did for the job: "
+                                 + "; ".join(changed))
             runner = growth.project_runner(project, job.bounds)
             return growth.diagnose(model, runner, segment, prefix, max_queries)

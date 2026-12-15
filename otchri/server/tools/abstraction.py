@@ -35,7 +35,8 @@ def register(t: Tools) -> None:
             "returns or why it failed; loading an unchanged file again keeps its ID, so that also re-validates. "
             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
             "sample allows trace reuse under the current mapper, and raw-verified traces work with any mapper. "
-            "`raw_limit` caps the characters shown per validation observation (null: all).", target=True)
+            "Input groups carry over: a class the groups do not cover gets a group of its own (`input_groups` "
+            "says so). `raw_limit` caps the characters shown per validation observation (null: all).", target=True)
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20, validate: bool = True,
                      raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:

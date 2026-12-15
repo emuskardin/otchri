@@ -28,6 +28,7 @@ def test_a_refactor_inherits_the_traces_and_learning_reuses_them(project, tmp_pa
     again = _learn(project)
     assert again["status"] == "done" and again["hypothesis_states"] == first["hypothesis_states"]
     assert again["system_queries"] < first["system_queries"] / 2  # answered from the inherited traces
+    assert f"{again['reused_from_store']} answered by stored traces" in again["progress"]["summary"]
     versions = {a["id"]: a for a in project.adapters()}
     assert versions[res["adapter_id"]]["inherits"] == old and versions[res["adapter_id"]]["current"]
     assert versions[res["adapter_id"]]["traces"] > versions[res["adapter_id"]]["own_traces"]
