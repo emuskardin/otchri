@@ -21,9 +21,10 @@ from aalpy.automata import MealyState
 from otchri.analysis.model import _backtrack, _run, _state, model_from_dict
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds
 
-# "err_txn", "KeyError", "404 not_found", "409_conflict", "fail"; not "deferred"
-ERROR = (r"(?i)(?<![a-z])err|error|fail|denied|refused|rejected|invalid|forbidden|unauth|unsupported|timeout"
-         r"|not[ _]found|^[45]\d\d(?!\d)")
+# "err_txn", "KeyError", "404 not_found", "409_conflict", "fail"; not "deferred", and nothing that starts with a
+# success status: "200 rejected" names a state the request reached
+ERROR = (r"(?i)^(?![123]\d\d(?!\d)).*?(?:(?<![a-z])err|error|fail|denied|refused|rejected|invalid|forbidden"
+         r"|unauth|unsupported|timeout|not[ _]found|^[45]\d\d(?!\d))")
 ERROR_OUTPUTS_SHOWN = 12  # output symbols listed as errors, so a wrong pattern is easy to see
 
 

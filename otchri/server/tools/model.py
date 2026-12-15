@@ -84,7 +84,8 @@ def register(t: Tools) -> None:
             "'input / output': `never`: `target` never happens. `requires`: every `target` is preceded by "
             "`requires` since the last `reset`. `absent_after`: after `trigger`, `target` does not happen until "
             "`release`. A violation comes with the shortest witness word. "
-            "`suspicious`: without a property, inputs that answer with an error (`error` regex) yet change the "
+            "`suspicious`: without a property, inputs that answer with an error (`error` regex; default: error "
+            "words or a 4xx/5xx status, never an output that starts with a 1xx-3xx status) yet change the "
             "state, or that leave a different state when repeated; each entry is a question for the "
             "specification, with words to replay. `same_state`: do `history_a` and `history_b` (from `start`; [] "
             "is the state itself) reach the same state? e.g. ['login', 'logout'] vs [] asks whether logout ends "
@@ -148,11 +149,14 @@ def register(t: Tools) -> None:
             "reaches a state by its access word, sends one input with a value outside the declared classes "
             "(`mutations` of a class's value: empty, padded, long, unicode, nul, newline, special, path, null for "
             "strings; zero, negative, off by one, 32/64-bit overflow, fraction, string for numbers; or `values` "
-            "you give per parameter), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
+            "you give per parameter, sent from every state before any mutation; `mutations=[]` sends only "
+            "them), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
             "words). The value is used for the whole episode, access word included: every step using the same "
             "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Runs no "
             "class's prediction matches are deviations: a missing class or a bug. Results are grouped by "
-            "parameter class and effect. Fuzz runs are stored, never evidence. Continue with `start`.", target=True)
+            "parameter class and effect. A mapper that shows something derived from the value (its length, an "
+            "echo) makes every mutation a deviation: fuzz under a mapper without it. Fuzz runs are stored, never "
+            "evidence. Continue with `start`.", target=True)
     def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
                     mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
                     suffix: str | list[list[str]] = "w", start: int = 0, max_runs: int = 100,
@@ -163,7 +167,7 @@ def register(t: Tools) -> None:
         :param inputs: Model inputs or actions to fuzz; default every input with parameters.
         :param states: State IDs to fuzz from; default every state.
         :param mutations: Mutation names; default all; [] for only `values`.
-        :param values: Extra concrete values by parameter name.
+        :param values: Extra concrete values by parameter name, tested before the mutations.
         :param suffix: Words after the fuzzed step: 'w', 'none', or a list of input words.
         :param start: First test to run: `next_start` of the previous call.
         :param max_runs: Most runs in this call.

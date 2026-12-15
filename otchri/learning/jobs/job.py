@@ -473,6 +473,12 @@ class LearningJob(JobProgress):
                 self.report = self._report_conflict(stop.conflict)
             except Stop as interrupted:
                 stop = interrupted
+            else:
+                if stop.detail.get("stored"):
+                    self.report["before_first_query"] = (
+                        f"The stored traces already had {stop.detail['stored']} conflict(s) under this mapper and "
+                        "input groups (set_mapper and input_groups list them as `conflicts`), so learning sent no "
+                        "query. Change the abstraction as `next` says; the stored traces are re-abstracted.")
         if stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):

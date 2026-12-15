@@ -17,7 +17,7 @@ class Consistency(Check):
     def preflight(self, view: View) -> None:
         """Stop on a conflict in the stored evidence."""
         if view.conflicts:
-            raise Stop("conflict", conflict=view.conflicts[0])
+            raise Stop("conflict", {"stored": len(view.conflicts)}, conflict=view.conflicts[0])
 
     def on_run(self, seen: Seen) -> None:
         """Stop on a conflict the new run brought."""

@@ -24,7 +24,8 @@ def register(t: Tools) -> None:
             "observations with `raw=true` or before a mapper is loaded. `raw_limit=null` shows full observations. "
             "`candidate` instead replays a finding candidate (from check_model, fuzz_values, a property or a "
             "nondeterminism report): every run it expects, on the adapter version it names, with the same concrete "
-            "inputs each time, and sets it reproduced or not_reproduced.", target=True)
+            "inputs each time, and sets it reproduced or not_reproduced; `raw=true` adds each run's raw "
+            "observations.", target=True)
     def run_word(inputs: list[str] | None = None, raw: bool = False, raw_limit: RawLimit = DEFAULT_RAW_LIMIT,
                  candidate: str | None = None) -> dict[str, Any]:
         """Execute a word and store its concrete trace, or replay a candidate.
@@ -38,7 +39,10 @@ def register(t: Tools) -> None:
         if (inputs is None) == (candidate is None):
             raise ValueError("give exactly one of inputs or candidate")
         if candidate is not None:
-            return replay.replay(project, candidate)
+            res = replay.replay(project, candidate, raw=raw)
+            for run in res["runs"] if raw else ():
+                run["raw"] = [clip(r, raw_limit) for r in run["raw"]]
+            return res
         res = project.run_word(inputs)
         if project.mapper_id and not raw:
             try:
@@ -99,13 +103,14 @@ def register(t: Tools) -> None:
 
     @t.tool("Save a confirmed `finding` with replay evidence, a `note`, an open `question`, or a `retracted` "
             "entry. Pass `id` to update an existing entry. `candidate_id` fills in the word, jobs and runs of a "
-            "candidate (and its title, unless given); a `finding` needs a reproduced candidate. A candidate "
-            "recorded as `retracted` is dismissed.")
+            "candidate (and its title, unless given); a `finding` needs a reproduced candidate. "
+            "`kind='retracted'` with `candidate_id` (one ID or a list) dismisses the candidates, with `detail` as "
+            "the reason, and retracts the findings already recorded from them; it adds no entry of its own.")
     def record_finding(title: str | None = None, detail: str = "", kind: str = "finding",
                        inputs: list[str] | None = None, job_ids: list[str] | None = None,
                        run_ids: list[int] | None = None, id: str | None = None,  # noqa: A002
-                       candidate_id: str | None = None) -> dict[str, Any]:
-        """Create or update a finding in the project.
+                       candidate_id: str | list[str] | None = None) -> dict[str, Any]:
+        """Create or update a finding in the project, or dismiss candidates.
 
         :param title: Short finding name.
         :param detail: Explanation and evidence.
@@ -114,9 +119,13 @@ def register(t: Tools) -> None:
         :param job_ids: Supporting learning jobs.
         :param run_ids: Supporting concrete runs.
         :param id: Existing finding to update.
-        :param candidate_id: Candidate the entry is about.
-        :return: The saved finding.
+        :param candidate_id: Candidate the entry is about; for ``retracted``, one or more to dismiss.
+        :return: The saved finding, or the dismissed candidates and retracted findings.
         """
+        if kind == "retracted" and candidate_id is not None and id is None:
+            return dismiss([candidate_id] if isinstance(candidate_id, str) else candidate_id, detail)
+        if isinstance(candidate_id, list):
+            raise ValueError("a list of candidate_id is only for kind='retracted'")
         c = None
         if candidate_id is not None:
             c = project.candidates.get(candidate_id)
@@ -136,6 +145,29 @@ def register(t: Tools) -> None:
                                       finding=entry["id"])
             entry = entry | {"candidate": c["id"]}
         return entry
+
+    def dismiss(ids: list[str], reason: str) -> dict[str, Any]:
+        """Dismiss candidates, and retract the findings recorded from them.
+
+        :param ids: Candidate IDs.
+        :param reason: Why the behaviour is allowed or not a bug.
+        :return: The dismissed candidate IDs and the retracted finding IDs.
+        """
+        found = [project.candidates.get(cid) for cid in ids]  # every ID is checked before anything changes
+        retracted = []
+        for c in found:
+            if c.get("finding"):
+                old = next((f for f in project.findings() if f["id"] == c["finding"]), None)
+                if old is not None and old["kind"] != "retracted":
+                    project.record_finding(old["title"], reason or old.get("detail", ""), "retracted",
+                                           finding_id=old["id"], inputs=old.get("inputs"), jobs=old.get("jobs"),
+                                           runs=old.get("runs"))
+                    retracted.append(old["id"])
+            project.candidates.update(c["id"], status=DISMISSED, **({"reason": reason} if reason else {}))
+        out: dict[str, Any] = {"dismissed": [c["id"] for c in found]}
+        if retracted:
+            out["retracted_findings"] = retracted
+        return out
 
     def adapter_rows() -> list[dict[str, Any]]:
         """Every adapter version with its usable traces."""
@@ -171,6 +203,7 @@ def register(t: Tools) -> None:
             if a["current"]:
                 entry["current"] = True
         mid = project.mapper_id
+        findings = project.findings()
         job_lines = []
         for j in jobs.jobs.values():
             m = j.latest_model
@@ -183,8 +216,11 @@ def register(t: Tools) -> None:
             "mapper": {"id": mid, "path": project.store.mapper_origin(mid)} if mid else None,
             "inputs": sorted(project.inputs()) if project.adapter_id else [],
             "scenarios": len(project.store.get_meta("scenarios", [])),
-            "jobs": job_lines, "findings": project.findings(),
+            "jobs": job_lines, "findings": [f for f in findings if f["kind"] != "retracted"],
             "budget_used": project.store.counts()}
+        retracted = len(findings) - len(out["findings"])
+        if retracted:
+            out["retracted_findings"] = retracted
         candidates = project.candidates.counts()
         if candidates:
             out["candidates"] = candidates
@@ -199,8 +235,8 @@ def register(t: Tools) -> None:
                 "candidates": lambda: [shown(c) for c in project.candidates.all()]}
 
     @t.tool("Where the project stands; call it when resuming. Without `section`: the latest version of each "
-            "adapter, the mapper, inputs, scenario count, jobs from all sessions, findings, candidates per "
-            "status, and budget used. "
+            "adapter, the mapper, inputs, scenario count, jobs from all sessions, findings (retracted ones only "
+            "counted), candidates per status, and budget used. "
             "`section` gives one part in full: `adapters` (every version: file, config, inputs, own and usable "
             "traces, the version it inherits from, which is current), `jobs` (id, status, adapter, mapper, "
             "alphabet, states), `budget` (usage, limits, remaining), `findings`, `candidates` (finding "

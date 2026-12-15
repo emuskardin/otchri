@@ -89,6 +89,12 @@ def test_status_codes_are_errors(output):
     assert suspicious(model)["error_outputs"] == [output]
 
 
+def test_a_success_status_is_never_an_error():
+    # "200 rejected" names the state a request reached; without a status, "rejected" still reads as an error.
+    model = mealy("s0", [("s0", "a", "200 rejected", "s1"), ("s1", "a", "rejected", "s1")])
+    assert suspicious(model)["error_outputs"] == ["rejected"]
+
+
 def test_error_pattern_is_configurable_and_checked():
     # Recognize errors by a custom pattern, leave ordinary words alone by default, and reject a broken pattern.
     model = mealy("s0", [("s0", "a", "nope", "s1"), ("s1", "a", "deferred", "s1")])

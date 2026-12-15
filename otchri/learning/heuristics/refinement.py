@@ -93,8 +93,8 @@ def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[st
     :return: Volatile fields and run IDs, or the first execution error.
     """
     ab = project.input_abstraction()
-    steps = [ab.parse(a, project.rng) for a in inputs]
-    runs = [project.execute(steps, purpose="probe", abstraction=ab) for _ in range(max(2, repeats))]
+    sent = [ab.parse(a, project.rng) for a in inputs]  # drawn once: every repeat sends the same concrete inputs
+    runs = [project.execute(sent, purpose="probe", abstraction=ab) for _ in range(max(2, repeats))]
     failed = [r for r in runs if r["status"] != "complete"]
     if failed:
         return {"error": failed[0]["error"], "run_ids": [r["run_id"] for r in runs]}
@@ -105,7 +105,10 @@ def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[st
         for other in runs[1:]:
             for d in json_diff(first, other["steps"][i]["raw"]):
                 paths.setdefault(d["path"], [d["a"]]).append(d["b"])
-        steps.append({"step": i, "input": a, "volatile": {p: vals[:3] for p, vals in paths.items()}})
+        step = {"step": i, "input": a, "volatile": {p: vals[:3] for p, vals in paths.items()}}
+        if ab.params.get(sent[i][0]):
+            step["sent"] = concrete_name(*sent[i])  # the class drawn for an input that stands for several
+        steps.append(step)
     report: dict[str, Any] = {"run_ids": [r["run_id"] for r in runs], "steps": steps}
     if project.mapper_id:
         symbols = [project.map_raws([s["raw"] for s in r["steps"]]) for r in runs]

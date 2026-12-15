@@ -45,6 +45,8 @@ def test_mapper_reabstracts_stored_traces(shop_project, tmp_path):
     naive = shop_project.set_mapper(_mapper(tmp_path, "naive", NAIVE))
     assert naive["traces"] == 2 and naive["distinct_outputs"] == 6  # every response unique
     assert naive["conflicts"] == 1  # two identical runs disagree at their first step
+    stopped = _wait(JobRegistry(shop_project).start(**FAST))  # learning stops on them before its first query
+    assert "1 conflict(s)" in stopped["refinement_report"]["before_first_query"]
     good = shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
     assert good["distinct_outputs"] == 3 and good["conflicts"] == 0
     kinds = [e["kind"] for e in shop_project.store.events()]

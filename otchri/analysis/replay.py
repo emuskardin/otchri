@@ -31,7 +31,7 @@ def expected_run(adapter_id: str, word: list[str], outputs: list[str], **extra: 
     return out | extra
 
 
-def replay(project: Project, cid: str) -> dict[str, Any]:
+def replay(project: Project, cid: str, raw: bool = False) -> dict[str, Any]:
     """Run every expected run of a candidate and update its status.
 
     An open or not reproduced candidate becomes reproduced when every run gives the expected outputs (or fails,
@@ -39,6 +39,7 @@ def replay(project: Project, cid: str) -> dict[str, Any]:
 
     :param project: The project.
     :param cid: Candidate ID.
+    :param raw: Add each run's raw observations.
     :return: The candidate's status and each run's expected and observed outputs.
     """
     c = project.candidates.get(cid)
@@ -56,6 +57,8 @@ def replay(project: Project, cid: str) -> dict[str, Any]:
             matches = (res["error"] is not None) is bool(e.get("error")) and observed == e["outputs"]
             run = {"adapter_id": e["adapter_id"], "word": e["word"], "run_id": res["run_id"],
                    "expected": e["outputs"], "observed": observed, "matches": matches}
+            if raw:
+                run["raw"] = [step["raw"] for step in res["steps"]]
             if res["error"]:
                 run["error"] = res["error"].splitlines()[0][:300]
             runs.append(run)

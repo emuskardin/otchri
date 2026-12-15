@@ -90,10 +90,11 @@ def _show(value: Any, limit: int = 80) -> str:
 
     :param value: A JSON value.
     :param limit: Most characters.
-    :return: JSON spelling, cut with a length note.
+    :return: JSON spelling, cut with a note of the value's length.
     """
     text = json.dumps(value, ensure_ascii=False)
-    return text if len(text) <= limit else f"{text[:limit]}… ({len(text)} chars)"
+    size = len(value) if isinstance(value, str) else len(text)  # a string's own length, without the quotes
+    return text if len(text) <= limit else f"{text[:limit]}… ({size} chars)"
 
 
 @dataclass
@@ -129,8 +130,8 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
          ) -> tuple[list[_Test], dict[str, Any]]:
     """List the tests: every fuzz value of every parametrized input, from every state.
 
-    The order is diagonal (each round sends a different value from each state), so a budget that ends early still
-    covers many states and many values.
+    The given values come first, then the mutations. The order within each is diagonal (each round sends a
+    different value from each state), so a budget that ends early still covers many states and many values.
 
     :param model: Persisted model snapshot.
     :param ab: Input abstraction the model's inputs are spelled in.
@@ -169,6 +170,7 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
         return samples[key]
 
     specs: list[_Spec] = []
+    given: list[_Spec] = []  # the agent's own values: every state gets them before any mutation
     for symbol in model["inputs"]:
         action, combos = ab.resolve(symbol)
         if action not in ab.params or (inputs is not None and symbol not in inputs and action not in inputs):
@@ -204,7 +206,7 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
                         specs.append(_Spec(symbol, action, param, cls, dict(combo), kind, name))
             for value in (values or {}).get(param, []):
                 if _key(value) not in in_class:
-                    specs.append(_Spec(symbol, action, param, classes[0],
+                    given.append(_Spec(symbol, action, param, classes[0],
                                        dict(next(c for c in combos if c[param] == classes[0])), None, None, value))
     machine = model_from_dict(model)
     chosen = []
@@ -218,8 +220,8 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
         chosen.append(st)
     if states is not None and set(states) - {s["id"] for s in model["states"]}:
         raise ValueError(f"no states {sorted(set(states) - {s['id'] for s in model['states']})} in the model")
-    tests = [_Test(chosen[j]["id"], list(chosen[j]["access"]), specs[(d + j) % len(specs)])
-             for d in range(len(specs)) for j in range(len(chosen))]
+    tests = [_Test(chosen[j]["id"], list(chosen[j]["access"]), group[(d + j) % len(group)])
+             for group in (given, specs) for d in range(len(group)) for j in range(len(chosen))]
     return tests, notes
 
 

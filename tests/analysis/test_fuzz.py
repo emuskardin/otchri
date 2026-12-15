@@ -102,8 +102,12 @@ def test_one_fuzzed_value_for_the_whole_episode(accounts):
 
 
 def test_given_values_and_paging(accounts):
-    # Given values are tested alongside mutations; a small run budget pages through the same test order.
+    # Given values are tested from every state before any mutation; a small run budget pages through the same order.
     project, job = accounts
+    tests, _ = fuzzing.plan(job.model, project.input_abstraction(), project.sample_value, inputs=["buy[one]"],
+                            values={"qty": [2**40, 7]})
+    given = [t.spec.value for t in tests[:6]]
+    assert sorted(given) == [7, 7, 7, 2**40, 2**40, 2**40] and all(t.spec.mutation for t in tests[6:])
     first = fuzzing.fuzz(project, job.model, job_id=job.id, inputs=["buy[one]"], mutations=[],
                          values={"qty": [2**40, 7]}, suffix="none", max_runs=3, confirm=False)
     assert first["tests"] == 6 and first["runs"] == 3 and first["next_start"] == 3

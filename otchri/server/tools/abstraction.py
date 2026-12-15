@@ -9,6 +9,19 @@ from otchri.learning.heuristics.refinement import probe_params, volatility
 from otchri.server.context import DEFAULT_VALIDATE_RAW_LIMIT, RawLimit, Tools, clip, need
 
 
+def with_hint(summary: dict[str, Any]) -> dict[str, Any]:
+    """Say what stored conflicts mean for learning.
+
+    :param summary: A view summary.
+    :return: The summary, with ``next`` when the stored traces conflict.
+    """
+    if summary.get("conflicts"):
+        summary["next"] = ("The stored traces already conflict: learning an alphabet with these inputs stops before "
+                           "its first query. start_learning reports the first conflict's cause without querying, or "
+                           "refine the inputs (probe, input_groups) or the mapper now.")
+    return summary
+
+
 def register(t: Tools) -> None:
     """Register the abstraction tools.
 
@@ -62,7 +75,7 @@ def register(t: Tools) -> None:
         :param path: Python mapper file.
         :return: The new observation summary or mapper error.
         """
-        return project.set_mapper(path)
+        return with_hint(project.set_mapper(path))
 
     @t.tool("Group an action's parameter classes into abstract inputs. `split=input` splits it into named groups "
             "(`groups`: `{name: {param: [classes]}}` or `{name: [{param: class}, ...]}`; omit for one group per "
@@ -84,15 +97,21 @@ def register(t: Tools) -> None:
             raise ValueError("give exactly one of split or merge")
         ab = project.input_abstraction()
         if split is not None:
-            return project.set_partition(ab.split(split, groups), reason=f"split {split}")
-        return project.set_partition(ab.merge(merge, name), reason=f"merge {merge}")
+            out = project.set_partition(ab.split(split, groups), reason=f"split {split}")
+        else:
+            out = project.set_partition(ab.merge(merge, name), reason=f"merge {merge}")
+        if "view" in out:
+            out["view"] = with_hint(out["view"])
+        return out
 
     @t.tool("Probe the system to choose the abstraction. `volatility`: run the word `inputs` `repeats` times and "
             "report, per step, which raw fields change between identical runs (ids, tokens, timestamps, reworded "
             "messages): those must not reach the output symbols; with a mapper set, also says whether its symbols "
             "are stable. `params`: run `input` under each of its parameter classes, after each of `prefixes` and "
             "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
-            "input_groups(split=...). Inputs are abstract or concrete.", target=True)
+            "input_groups(split=...). Inputs are abstract or concrete; an input that stands for several classes "
+            "sends one of them at random (volatility draws once for all repeats and names it in `sent`), so spell "
+            "a concrete one such as `edit(text=short)` to choose.", target=True)
     def probe(kind: Literal["volatility", "params"], inputs: list[str] | None = None, repeats: int = 3,
               input: str | None = None, prefixes: list[list[str]] | None = None,  # noqa: A002
               suffixes: list[list[str]] | None = None) -> dict[str, Any]:

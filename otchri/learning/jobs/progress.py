@@ -88,6 +88,8 @@ class JobProgress:
             summary = f"round {self.round}: checking a growing input segment on the system"
         elif self.phase == "diagnose_conflict":
             summary = "replaying conflicting observations on the system"
+        elif self.params.get("verify"):
+            summary = f"loading the model of {self.params['verify']}"
         else:
             summary = "building the first hypothesis"
         summary += f"; {real} queries ({out['queries_per_s']}/s), {duration(elapsed)}"
@@ -206,17 +208,22 @@ class JobProgress:
         """What a finished model offers to look at next, from the model and the project, without queries.
 
         :param notes: The job's notes so far (merge candidates, property verdicts).
-        :return: ``suspicious`` counts per rule, the job's ``candidates`` still to decide, and ``next_tools``.
+        :return: ``suspicious`` counts per rule, the job's ``candidates`` still to decide, the ones decided before
+            (``seen_before``), and ``next_tools``.
         """
         out: dict[str, Any] = {}
         found = structure.suspicious(self.model, structure.ERROR, limit=len(self.model["inputs"]) * 2)
         rules = dict(Counter(e["rule"] for e in found["entries"]))
         if rules:
             out["suspicious"] = rules
-        mine = [c for c in self.project.candidates.all() if self.id in c["job_ids"]
-                and c["status"] in (candidates.OPEN, candidates.REPRODUCED)]
+        own = [c for c in self.project.candidates.all() if self.id in c["job_ids"]]
+        mine = [c for c in own if c["status"] in (candidates.OPEN, candidates.REPRODUCED)]
         if mine:
             out["candidates"] = [{"id": c["id"], "title": c["title"], "status": c["status"]} for c in mine]
+        decided = {c["id"]: f"recorded as {c['finding']}" if c["status"] == candidates.RECORDED else c["status"]
+                   for c in own if c["status"] in (candidates.RECORDED, candidates.DISMISSED)}
+        if decided:
+            out["seen_before"] = decided  # this job found them again; they keep their decision
         tools = []
         if rules:
             tools.append("check_model(kind='suspicious'): inputs that change the state although they answer with "

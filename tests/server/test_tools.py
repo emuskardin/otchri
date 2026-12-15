@@ -345,3 +345,21 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert finding["runs"] == [r["run_id"] for r in runs]
     status = {c["id"]: c["status"] for c in listed.structured_content["candidates"]}
     assert status == {never: "open", witness["candidate"]: "recorded"}
+    # the same behaviour flagged again, by another check and job, is the same candidate
+    seen = project.candidates.get(never)
+    again = project.candidates.add("property", "again", seen["expect"], job_ids=[job_b], status="reproduced",
+                                   run_ids=[1])
+    assert again["id"] == never and again["job_ids"] == [job_a, job_b] and again["status"] == "reproduced"
+    # dismissing retracts what was recorded from a candidate, and adds no entry of its own
+    raw, dismissed, summary = call_tools(project, [
+        ("run_word", {"candidate": never, "raw": True, "raw_limit": 3}),
+        ("record_finding", {"kind": "retracted", "candidate_id": [never, witness["candidate"]],
+                            "detail": "allowed"}),
+        ("project_summary", {}),
+    ])
+    replay_raw = raw.structured_content["runs"][0]["raw"]
+    assert len(replay_raw) == len(seen["expect"][0]["word"]) and all(r["__truncated__"] for r in replay_raw)
+    assert dismissed.structured_content == {"dismissed": [never, witness["candidate"]],
+                                            "retracted_findings": [finding["id"]]}
+    assert summary.structured_content["findings"] == [] and summary.structured_content["retracted_findings"] == 1
+    assert project.candidates.counts() == {"dismissed": 2}

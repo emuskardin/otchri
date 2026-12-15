@@ -8,6 +8,10 @@ candidate into a finding.
 
 Status: ``open`` → ``reproduced`` | ``not_reproduced`` → ``recorded`` | ``dismissed``. A replay that misses does not
 take back a reproduction: a rare race need not recur.
+
+A candidate is its behaviour: the runs it expects, with their adapter version, word, outputs and fuzz values.
+Whatever flags the same behaviour again, a later job's property or another check, adds its jobs and runs to the
+candidate already kept, which keeps its ID and its decision.
 """
 
 from __future__ import annotations
@@ -59,7 +63,10 @@ class Candidates:
 
     def add(self, source: str, title: str, expect: list[dict[str, Any]], *, job_ids: list[str],
             status: str = OPEN, run_ids: list[int] | None = None) -> dict[str, Any]:
-        """Add a candidate, or return the one already kept for the same source, jobs and runs.
+        """Add a candidate, or add the jobs and runs to the one kept for the same behaviour.
+
+        A behaviour seen again keeps its decision (recorded, dismissed); an open or not reproduced one becomes
+        reproduced when the system has now shown it.
 
         :param source: What flagged it (``check_model:never``, ``property``, ``fuzz``, ``nondeterminism``, ...).
         :param title: One line saying what it shows.
@@ -70,17 +77,28 @@ class Candidates:
         :return: The candidate.
         """
         expect = [e for e in expect if e["word"]]
-        key = json.dumps([source, sorted(job_ids), [[e["adapter_id"], e["word"], e["outputs"]] for e in expect]])
+        key = behaviour(expect)
         with self._lock:
             found = self.all()
             for c in found:
-                if c["key"] == key:
-                    return c
+                if behaviour(c["expect"]) != key:
+                    continue
+                more_jobs = [j for j in job_ids if j not in c["job_ids"]]
+                more_runs = [r for r in run_ids or [] if r not in c["run_ids"]]
+                shown_now = status == REPRODUCED and c["status"] in (OPEN, NOT_REPRODUCED)
+                if more_jobs or more_runs or shown_now:
+                    c["job_ids"] += more_jobs
+                    c["run_ids"] += more_runs
+                    if shown_now:
+                        c["status"] = REPRODUCED
+                    self.store.set_meta("candidates", found)
+                    self.store.log_event("candidate", {"id": c["id"], "job_ids": c["job_ids"],
+                                                       "run_ids": c["run_ids"], "status": c["status"]})
+                return c
             entry = {"id": f"c{len(found) + 1}", "source": source, "title": title, "status": status,
-                     "job_ids": list(job_ids), "expect": expect, "run_ids": list(run_ids or []), "replays": 0,
-                     "key": key}
+                     "job_ids": list(job_ids), "expect": expect, "run_ids": list(run_ids or []), "replays": 0}
             self.store.set_meta("candidates", [*found, entry])
-            self.store.log_event("candidate", {k: v for k, v in entry.items() if k != "key"})
+            self.store.log_event("candidate", entry)
         return entry
 
     def update(self, cid: str, **fields: Any) -> dict[str, Any]:
@@ -101,6 +119,13 @@ class Candidates:
             self.store.set_meta("candidates", found)
             self.store.log_event("candidate", {"id": cid, **fields})
         return entry
+
+
+def behaviour(expect: list[dict[str, Any]]) -> str:
+    """What makes two candidates the same: per expected run, adapter version, word, outputs, fuzz values and
+    whether it must fail. Concrete steps, drawn on the first replay, do not count."""
+    return json.dumps([[e["adapter_id"], e["word"], e["outputs"], e.get("values"), bool(e.get("error"))]
+                       for e in expect], sort_keys=True, default=str)
 
 
 def shown(c: dict[str, Any]) -> dict[str, Any]:

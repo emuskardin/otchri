@@ -254,6 +254,7 @@ def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
     assert report["mapper_stable"]
     classes = {project.store.run(r)["steps"][0]["params"]["code"] for r in report["run_ids"]}
     assert len(classes) == 1
+    assert report["steps"][0]["sent"] == f"open(code={classes.pop()})" and "sent" not in report["steps"][1]
 
 
 def test_volatility_reports_a_failing_run(project, tmp_path):
