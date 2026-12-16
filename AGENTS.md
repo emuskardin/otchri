@@ -145,6 +145,10 @@ answers without querying the system.
 - **Layout:** `tests/` mirrors the packages.
   - `tests/server` covers the MCP surface through the in-process client.
   - `tests/e2e/test_levels.py` runs the DocFlow demo end to end.
+  - `tests/e2e/test_mcp_workflows.py` chains fixed refinement, verification, and replay workflows through MCP.
+  - `tests/e2e/test_seeded_mcp.py` runs seeded tool sequences and uses AALpy to generate small Mealy targets for
+    KV and L#. An independent comparison walks reachable pairs of reference and learned states. Pytest case IDs
+    include the seeds, and failures include the MCP requests. Both suites use real adapter workers.
 - **DocFlow** (`demo/docflow`): one system at five abstraction levels with six planted bugs, scripted and
   deterministic, about 25 s. Run it with `.venv/bin/python -m demo.docflow.run --project DIR`.
 - **Blind runs:** a fresh agent with no context gets a demo task and reaches Otchri through an MCP client, working
@@ -170,6 +174,9 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
 - none
 
 **2026-12-16**
+- add: fixed MCP workflow tests and seeded tool sequences for KV and L#. Generated Mealy targets exercise both
+  learners and are checked against their reference tables independently of Otchri's model analysis
+  (`tests/e2e/test_mcp_workflows.py`, `tests/e2e/test_seeded_mcp.py`).
 - fix: bare `@action` registers a method with its name and docstring, just like `@action()`. The blind DocFlow
   Luna run loaded an adapter that silently omitted two bare-decorated methods (`adapter/__init__.py`).
 - fix: `input_groups` advertises an object keyed by group name and explains malformed group values. Two calls in

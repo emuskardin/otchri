@@ -1,7 +1,9 @@
+import json
 import socket
 import textwrap
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio
@@ -191,6 +193,69 @@ def call_tools(project, calls):
             return [await client.call_tool(name, args) for name, args in calls]
 
     return anyio.run(go)
+
+
+class WorkflowCalls:
+    """Run MCP calls and retain the requests for failure diagnostics."""
+
+    def __init__(self, client):
+        self.client = client
+        self.requests = []
+
+    async def __call__(self, tool, /, *, error=None, **arguments):
+        """Check a tool response and decode its JSON content.
+
+        :param tool: MCP tool name.
+        :param error: Expected error message substring, if any.
+        :param arguments: Tool arguments.
+        :return: JSON response from a successful call, or None for an expected error.
+        """
+        self.requests.append((tool, arguments))
+        result = await self.client.call_tool(tool, arguments)
+        if error is not None:
+            assert result.is_error, (tool, arguments, result)
+            assert error in result.content[0].text
+            return None
+        assert not result.is_error, (tool, arguments, result.content)
+        if result.structured_content is not None:
+            return result.structured_content
+        (content,) = result.content
+        assert content.type == "text", result.content
+        return json.loads(content.text)
+
+    async def wait(self, job_id):
+        """Poll until the job finishes, including calls that return on an intermediate report.
+
+        :param job_id: Job to poll.
+        :return: Detailed MCP status of the finished job.
+        """
+        with anyio.fail_after(15):
+            while True:
+                status = await self("job_status", job_id=job_id, wait_s=0.05, verbose=True)
+                if status["status"] != "running":
+                    return status
+
+
+@asynccontextmanager
+async def mcp_workflow(project, case):
+    """Open one MCP session and attach the call sequence to failures.
+
+    :param project: Project served by the MCP session.
+    :param case: Workflow name and seed, when applicable.
+    :return: Context yielding the workflow's tool caller.
+    """
+    from mcp import Client
+
+    from otchri.server.app import build_server
+
+    async with Client(build_server(project)) as client:
+        calls = WorkflowCalls(client)
+        try:
+            yield calls
+        except Exception as exc:
+            transcript = "\n".join(f"{i}. {tool} {args!r}" for i, (tool, args) in enumerate(calls.requests, 1))
+            exc.add_note(f"MCP case {case}\n{transcript}")
+            raise
 
 
 def wait_job(job, timeout: float = 300):
