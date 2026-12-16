@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout, MapperHost
+from otchri.adapter.host import ADAPTER_CODE, AdapterError, AdapterTimeout, MapperHost
 from otchri.core.candidates import NOT_REPRODUCED, OPEN, REPLAY_CONTEXT, REPRODUCED, require_comparable_runs
 from otchri.core.inputs import InputAbstraction
 from otchri.core.project import Project
@@ -230,6 +230,8 @@ def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str
     if record is None or "suffix_matches" in ex:  # several suffixes together make the deviation: no single run
         return None
     if verdict == "error" and record["error"] is None:  # the adapter ran successfully and the mapper failed
+        return None
+    if verdict == "error" and ADAPTER_CODE in record["error"]:  # the adapter, not the target, failed on the value
         return None
     steps = record["steps"]
     try:

@@ -1,5 +1,5 @@
-"""Equivalence checks (EQUIVALENCE, POST_EQUIVALENCE): properties, the equivalence tests and the stored traces,
-and the oracle AALpy calls to run them."""
+"""Equivalence checks (STORED, EQUIVALENCE): the stored traces, properties and the equivalence tests, and the
+oracle AALpy calls to run them."""
 
 from __future__ import annotations
 
@@ -129,15 +129,15 @@ class Equivalence(Check):
 
 
 class StoredTraces(Check):
-    """A hypothesis that passed must agree with every stored trace.
+    """A hypothesis must agree with every stored trace before it is tested on the system.
 
-    The learner asks only for the words it needs, so a stored trace can contradict a hypothesis unnoticed. The stored
-    traces come last: first, they would change the order of counterexamples, and repeating a job would draw new
-    random tests instead of finding the earlier ones in the store.
+    The learner asks only for the words it needs, so a stored trace (another job's, or a word the agent ran with
+    run_word) can contradict a hypothesis unnoticed. The comparison sends no query, so it comes first: a hypothesis it
+    refutes costs no equivalence test.
     """
 
     name = "stored_traces"
-    stages = frozenset({Stage.POST_EQUIVALENCE})
+    stages = frozenset({Stage.STORED})
     phase = "stored_traces"
 
     def __init__(self, refute: Callable[[Any], tuple[tuple[str, ...], int | None] | None]):

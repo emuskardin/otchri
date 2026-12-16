@@ -112,7 +112,9 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    the whole episode, including the access word: every step that uses the same class of that parameter gets it, so
    the system sees one entity, not `John` and later `John\n`. A divergence can show already in the access word.
    The job's bounds apply to every episode. `bounded_tests_skipped` counts tests whose fuzzed input was blocked.
-   For a mapper error in `errors`, inspect the raw run with `runs(run_id)` and adjust the mapper.
+   For a mapper error in `errors`, inspect the raw run with `runs(run_id)` and adjust the mapper. An error that says
+   "the adapter's own code raised" failed on a line of your adapter, not in the target, and has no candidate:
+   the adapter receives the fuzzed value exactly as it receives a class value, so make it send that value as it is.
    Results are grouped by parameter class and effect. A `new_output` deviation, such as a 500 or a crash, or an error
    where the target hangs or drops the connection, is a finding candidate (`candidate`): replay it with
    `run_word(candidate=...)`, which sends the same value again, before you record it. For fuzzing, drop size classes

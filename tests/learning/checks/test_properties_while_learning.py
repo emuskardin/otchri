@@ -12,7 +12,7 @@ from otchri.analysis.properties import check, parse
 from otchri.learning.checks.equivalence import Properties
 from otchri.learning.checks.pipeline import Stop
 from otchri.learning.jobs.job import LearningJob
-from otchri.learning.jobs.progress import LIKELY_FINAL_MIN_TESTS
+from otchri.learning.jobs.progress import DEFAULT_LIKELY_FINAL_MIN_TESTS
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system import oracles
 from otchri.learning.system.sul import ProjectSUL
@@ -34,7 +34,7 @@ def test_violations_are_confirmed_and_false_alarms_refine_the_model(project, tmp
     rounds = st["checks_per_round"]
     first, last = rounds[min(rounds)], rounds[max(rounds)]
     assert first["properties"].startswith("counterexample") and "equivalence_tests" not in first
-    assert list(last) == ["state_budget", "growth", "properties", "equivalence_tests", "stored_traces"]
+    assert list(last) == ["state_budget", "growth", "stored_traces", "properties", "equivalence_tests"]
     assert all(outcome.startswith("ok") for outcome in last.values())
     violated, holds, vacuous = st["properties"]
     assert holds == {"name": "one bye", "verdict": "holds"}
@@ -97,7 +97,7 @@ def test_a_blocked_input_cannot_violate_a_property_after_a_terminal_output(proje
 @pytest.mark.parametrize("phase", ["properties", "equivalence"])
 def test_a_timeout_distinguishes_property_replays_from_equivalence_tests(project, tmp_path, monkeypatch, phase):
     load_conn(project, tmp_path)
-    limit = LIKELY_FINAL_MIN_TESTS
+    limit = DEFAULT_LIKELY_FINAL_MIN_TESTS
     specs = [{"name": f"no greeting {i}", "kind": "never", "target": "^hello / HELLO"} for i in range(limit + 1)]
     if phase == "properties":
         run_exact = ProjectSUL.run_exact

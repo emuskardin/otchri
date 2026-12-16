@@ -12,7 +12,6 @@ from otchri.core.store import COMPLETE, INTERFERED
 from otchri.learning.heuristics.bounds import BOUNDED
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system import parallel
-from otchri.learning.system import sul as sul_module
 
 
 def _transitions(transitions):
@@ -51,11 +50,10 @@ def test_terminal_outputs_skip_dead_steps_and_learn_the_same_model(tmp_path):
     assert counts[True][1] > 0 and counts[True][0] < counts[False][0]
 
 
-def test_a_wrong_terminal_declaration_is_caught_while_learning(project, tmp_path, monkeypatch):
+def test_a_wrong_terminal_declaration_is_caught_while_learning(project, tmp_path):
     # Audit every terminal shortcut and verify that a live contradiction produces a refinement report.
-    monkeypatch.setattr(sul_module, "TERMINAL_CHECK_EVERY", 1)  # every query that reaches NO_CONN runs on
     _conn(project, tmp_path, reopens=True)
-    st = wait_job(JobRegistry(project).start(walks_per_state=20))
+    st = wait_job(JobRegistry(project).start(walks_per_state=20, terminal_audit_every=1))  # every NO_CONN runs on
     assert st["status"] == "needs_refinement"
     report = st["refinement_report"]
     assert report["kind"] == "terminal_violation" and report["terminal"] == "NO_CONN"
@@ -80,14 +78,13 @@ def test_a_terminal_violation_stops_before_learning(project, tmp_path, monkeypat
     assert len(probes) == (0 if stored else 1)
 
 
-def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, tmp_path, monkeypatch):
+def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, tmp_path):
     # Verify that an equivalence test audits a cached terminal shortcut and reports a reopening connection.
-    monkeypatch.setattr(sul_module, "TERMINAL_CHECK_EVERY", 1)
     _conn(project, tmp_path, reopens=True)
     project.run_word(["bye", "data"])
     word = ["bye", "data", "hello"]
     project.add_scenarios([{"inputs": word}])
-    st = wait_job(JobRegistry(project).start(oracle="scenarios"))
+    st = wait_job(JobRegistry(project).start(oracle="scenarios", terminal_audit_every=1))
     assert st["status"] == "needs_refinement"
     assert st["refinement_report"]["kind"] == "terminal_violation"
     assert st["refinement_report"]["inputs"] == word
@@ -232,7 +229,11 @@ def test_worker_setup_outputs_count_towards_the_budget_during_learning(project, 
     report = status["refinement_report"]
     assert report["kind"] == "output_variety" and report["distinct_outputs"] == 3
     assert report["bounded_output"] == BOUNDED
-    assert status["system_queries"] == status["system_runs_by_purpose"]["independence"]["queries"] > 0
+    assert status["system_runs_by_purpose"]["independence"]["queries"] > 0
+    # the stored isolation runs refute the first hypothesis, so learning queries too; it never sends inc, so the
+    # output that passes the budget came from the worker setup's runs
+    learning = [r for r in project.store.list_runs(limit=50) if r["purpose"] != "independence"]
+    assert all("inc" not in r["inputs"] for r in learning)
 
 
 def test_independence_replays_the_same_parameter_classes(project, tmp_path):

@@ -388,9 +388,9 @@ def test_job_status_identifies_verification_using_only_stored_evidence(project, 
     assert status["system_queries"] == 0 and status["system_runs_by_purpose"] == {}
     assert status["reused_from_store"] == 1 and status["synthetic_steps"] == 0
     assert [phase["phase"] for phase in status["phases"]] == [
-        "preflight", "load_model", "properties", "equivalence", "stored_traces",
+        "preflight", "load_model", "stored_traces", "properties", "equivalence",
     ]
-    oracle = status["phases"][3]
+    oracle = status["phases"][4]
     assert oracle["oracle_comparisons"] == oracle["oracle_passes"] == oracle["reused_from_store"] == 1
     restored = JobRegistry(project).get(verified.id)
     assert restored.brief()["verification"] == status["verification"]

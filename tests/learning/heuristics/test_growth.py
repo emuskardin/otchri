@@ -9,7 +9,6 @@ from aalpy.automata import MealyMachine, MealyState
 from conftest import load_counter, wait_job
 
 from otchri.analysis.model import model_to_dict
-from otchri.learning.checks.hypothesis import GROWTH_QUERIES
 from otchri.learning.heuristics import growth
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system.sul import ProjectSUL
@@ -315,7 +314,7 @@ def test_learning_stops_early_on_a_growing_counter(project, tmp_path):
     assert cached_queries > 0
     assert live_queries > 0
     assert diagnosis["queries"] == check["diagnostic_queries"] == live_queries + cached_queries
-    assert diagnosis["queries"] <= GROWTH_QUERIES
+    assert diagnosis["queries"] <= growth.DEFAULT_MAX_QUERIES
     runs = project.store.list_runs(limit=int(project.store.counts()["queries"]))
     diagnostic_runs = [run for run in runs if run.get("job_id") == job.id and run["purpose"] == "diagnose"]
     assert len(diagnostic_runs) == live_queries

@@ -479,3 +479,48 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert checked.structured_content["witness"] == prop.structured_content["witness"] | {"decision": "dismissed"}
     assert summary.structured_content["findings"] == [] and summary.structured_content["retracted_findings"] == 1
     assert project.candidates.counts() == {"dismissed": 3}
+
+
+def test_start_learning_names_conflicts_already_in_the_stored_traces(vault):
+    # Two stored runs of `open` with classes that answer differently conflict under the unsplit input: start_learning
+    # says so at once, and the job stops before its first query.
+    vault.run_word(["open(code=right)"])
+    vault.run_word(["open(code=wrong)"])
+    started, status = call_tools(vault, [("start_learning", {"alphabet": ["open", "take"]}),
+                                         ("job_status", {"wait_s": 30})])
+    assert started.structured_content["stored_conflicts"]["count"] == 1
+    assert "observations()" in started.structured_content["stored_conflicts"]["next"]
+    status = status.structured_content
+    assert status["status"] == "needs_refinement" and "before_first_query" in status["refinement_report"]
+
+
+def test_start_learning_says_nothing_of_conflicts_when_there_are_none(vault):
+    # Without stored conflicts the start result has no stored_conflicts field.
+    started, status = call_tools(vault, [("start_learning", {"alphabet": ["open", "take"],
+                                                             "oracle": {"walks_per_state": 0}}),
+                                         ("job_status", {"wait_s": 30})])
+    assert "stored_conflicts" not in started.structured_content
+    assert status.structured_content["status"] == "done"
+
+
+def test_start_learning_takes_the_check_thresholds_and_keeps_them_in_the_job(project, tmp_path):
+    # The counter check and terminal audit thresholds pass through `checks` into the job's saved parameters; a
+    # value out of range is refused with the option's name.
+    load_conn(project, tmp_path)
+    checks = {"counter_rounds": 2, "counter_queries": 50, "terminal_audit_every": 1}
+    limits = {"likely_final_factor": 3, "likely_final_min_tests": 5}
+    started, status, bad = call_tools(project, [
+        ("start_learning", {"checks": checks, "limits": limits, "oracle": {"walks_per_state": 0}}),
+        ("job_status", {"wait_s": 30, "verbose": True}),
+        ("start_learning", {"checks": {"counter_rounds": 1}})])
+    assert status.structured_content["status"] == "done"
+    assert checks.items() | limits.items() <= status.structured_content["params"].items()
+    assert bad.is_error and "counter_rounds must be at least 2" in bad.content[0].text
+
+
+def test_an_unknown_argument_names_the_argument_it_resembles(project):
+    # runs(raw=true) is refused, and the error points to raw_limit, the argument that controls raw output.
+    (refused,) = call_tools(project, [("runs", {"run_id": 1, "raw": True})])
+    assert refused.is_error
+    assert "runs has no argument ['raw']" in refused.content[0].text
+    assert "for 'raw', did you mean 'raw_limit'?" in refused.content[0].text

@@ -14,8 +14,8 @@ from otchri.learning.heuristics import growth
 from otchri.learning.system import oracles
 
 FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one feature at a time
-LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests than any earlier check needed...
-LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
+DEFAULT_LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests than any earlier check...
+DEFAULT_LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
 CHECK_ROUNDS_SHOWN = 5  # verbose job_status: the checks of this many latest rounds
 FINISHED = ("done", "time_limit", "verified")  # statuses with a model to work with
 PHASE_SUMMARIES = {"preflight": "checking stored evidence before learning or verification",
@@ -164,12 +164,13 @@ class JobProgress:
             out["time_left_s"] = max(0, round(limit - elapsed))
             summary += f", {duration(out['time_left_s'])} left"
         history = [{tuple(c["segment"]): c["tail"] for c in e.get("pumps", ())} for e in events]
-        counting = growth.counting(history, hypothesis.GROWTH_ROUNDS)
+        rounds = self.params.get("counter_rounds", hypothesis.DEFAULT_COUNTER_ROUNDS)
+        counting = growth.counting(history, rounds)
         if counting and not self.params.get("stop_on_counter", True):  # otherwise the growth check is on it
             seg, tails = counting[0]
             out["growth"] = {"segment": list(seg), "chain_tails": tails}
             out["warning"] = (
-                f"Repeating {list(seg)} reached more new states in each of the last {hypothesis.GROWTH_ROUNDS} "
+                f"Repeating {list(seg)} reached more new states in each of the last {rounds} "
                 f"hypotheses (chain tails {tails}): the model is counting it. Learning assumes the system, as your"
                 " abstraction shows it, is finite-state (regular). Behaviour that depends on an unbounded count "
                 "or nesting (items, lines, balanced add/remove, depth, a value one side falls behind by) has no "
@@ -351,14 +352,16 @@ class JobProgress:
             return out | {"likely_final": False, "note": "Time ran out while checking properties, before equivalence "
                           "testing of this hypothesis began."}
         tests = self._oracle_progress()
-        if self.phase not in ("equivalence", "stored_traces") or tests is None:
+        if self.phase != "equivalence" or tests is None:
             out["likely_final"] = False
             out["note"] = ("Time ran out before equivalence testing of this hypothesis began. Raise "
                            "limits.time_limit_s, use oracle.workers, or learn a smaller feature.")
             return out
         passed = tests["passed"]
         longest = max(self._cex_tests, default=0)
-        likely = passed >= max(LIKELY_FINAL_FACTOR * longest, LIKELY_FINAL_MIN_TESTS)
+        factor = self.params.get("likely_final_factor", DEFAULT_LIKELY_FINAL_FACTOR)
+        least = self.params.get("likely_final_min_tests", DEFAULT_LIKELY_FINAL_MIN_TESTS)
+        likely = passed >= max(factor * longest, least)
         stored = self.pipeline.stored_cex(model_from_dict(self._latest)) if likely else None
         out |= {"equivalence_tests": tests, "longest_earlier_search": longest, "likely_final": likely}
         if stored is not None:

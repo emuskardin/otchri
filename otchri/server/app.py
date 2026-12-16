@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import logging
 import sys
 from pathlib import Path
@@ -50,7 +51,10 @@ class StrictServer(MCPServer):
             known = schema.get("properties", {})
             unknown = sorted(set(arguments) - set(known))
             if unknown:  # dropped silently, a misspelled job_id would check another job's model
-                raise ToolError(f"{name} has no argument {unknown}; its arguments: {sorted(known)}")
+                near = {u: m for u in unknown if (m := [k for k in sorted(known) if k.startswith(u) or u.startswith(k)]
+                                                  or difflib.get_close_matches(u, known, n=1))}
+                hint = "".join(f"; for {u!r}, did you mean {' or '.join(map(repr, m))}?" for u, m in near.items())
+                raise ToolError(f"{name} has no argument {unknown}; its arguments: {sorted(known)}{hint}")
         return await super().call_tool(name, arguments, context)
 
 

@@ -20,7 +20,10 @@ def register(t: Tools) -> None:
     """
     project, jobs = t.project, t.jobs
 
-    @t.tool("Run abstract or concrete inputs from reset and store the trace. Returns mapped outputs, or raw "
+    @t.tool("Run abstract or concrete inputs from reset and store the trace. An abstract input (`edit`, or "
+            "`edit[group]` after input_groups) picks one of its parameter classes at random on each call; a concrete "
+            "input `edit(text=short, rev=old)` fixes them, and a parameter left out takes its first class. "
+            "Returns mapped outputs, or raw "
             "observations with `raw=true` or before a mapper is loaded. `raw_limit=null` shows full observations. "
             "`candidate` instead replays a finding candidate (from check_model, fuzz_values, a property or a "
             "nondeterminism report): every expected run uses its saved adapter, mapper, and input groups, with the "
@@ -30,7 +33,7 @@ def register(t: Tools) -> None:
                  candidate: str | None = None) -> dict[str, Any]:
         """Execute a word and store its concrete trace, or replay a candidate.
 
-        :param inputs: Abstract or concrete input spellings.
+        :param inputs: Abstract inputs (a class drawn at random) or concrete spellings ``action(param=class)``.
         :param raw: Return raw observations instead of symbols.
         :param raw_limit: Preview characters per raw observation, or None for the full value.
         :param candidate: Candidate to replay instead of a word.
@@ -58,9 +61,9 @@ def register(t: Tools) -> None:
             step["raw"] = clip(step["raw"], raw_limit)
         return res
 
-    @t.tool("Stored runs. With `run_id`: that run with its raw observations (`raw_limit` caps the characters per "
-            "observation, null: all). Without: the most recent runs, newest first, by default only the current "
-            "adapter's.")
+    @t.tool("Stored runs. With `run_id`: that run, always with its raw observations and any error message "
+            "(`raw_limit` caps the characters per observation, null: all). Without: the most recent runs, newest "
+            "first, by default only the current adapter's.")
     def runs(run_id: int | None = None, limit: int = 20, current_adapter_only: bool = True,
              raw_limit: RawLimit = DEFAULT_RAW_LIMIT) -> dict[str, Any]:
         """Read one stored run, or list recent ones.

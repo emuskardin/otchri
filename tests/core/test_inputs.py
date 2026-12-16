@@ -32,7 +32,7 @@ def test_abstraction_symbols_and_concrete_words():
     assert split.parse("open(code=right)", random.Random(0)) == ("open", {"code": "right"})
     with pytest.raises(ValueError, match="no class"):
         split.parse("open(code=maybe)", random.Random(0))
-    with pytest.raises(ValueError, match="cover exactly"):
+    with pytest.raises(ValueError, match="must be in exactly one group"):
         ab.split("open", {"r": {"code": ["right"]}})
     with pytest.raises(ValueError, match="both"):
         ab.split("open", {"r": {"code": ["right"]}, "all": {}})
@@ -173,3 +173,22 @@ def test_a_partition_is_fitted_to_another_adapter_version():
     clash = _ab().split("put", {"huge": {"qty": ["one", "many"]}, "bad": {"qty": ["zero", "negative"]}})
     dropped = InputAbstraction(DOCS, {"put": {"qty": ["one", "many", "zero", "negative", "huge"]}}, clash)
     assert dropped.dropped == ["put"] and "put" in dropped.symbols()
+
+
+def test_a_group_listing_partial_combinations_is_explained():
+    # A list of combinations that leaves out a parameter covers only that parameter's first class: the error names
+    # the combinations no group has and says to give the group as an object instead.
+    ab = InputAbstraction({"edit": ""}, {"edit": {"text": ["short", "empty"], "rev": ["current", "older"]}})
+    groups = {"send": [{"text": "short"}], "empty": [{"text": "empty"}]}
+    with pytest.raises(ValueError) as err:
+        ab.split("edit", groups)
+    message = str(err.value)
+    assert "no group has 2 combination(s)" in message and "{'rev': 'older', 'text': 'empty'}" in message
+    assert "group 'send' left out ['rev']" in message and "{'text': [...], 'rev': [...]}" in message
+    assert "not among them" not in message  # nothing extra was given: no empty list
+
+
+def test_a_class_in_brackets_before_a_split_names_the_concrete_spelling():
+    # Before put is split, put[zero] is not an input: the error spells the concrete input with that class.
+    with pytest.raises(ValueError, match=r"unknown input 'put\[zero\]'.*spell it put\(qty=zero\)"):
+        _ab().resolve("put[zero]")

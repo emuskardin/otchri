@@ -5,8 +5,8 @@ A job runs its checks at fixed stages of the learning loop:
   PREFLIGHT         once, on the stored evidence, before the first query
   ON_RUN            on every answer the job had not seen: a new run, or a bounded answer built from stored runs
   ON_HYPOTHESIS     on every hypothesis, from the model alone (a check may confirm on the system before stopping)
-  EQUIVALENCE       on every hypothesis, on the system: the first counterexample ends the stage
-  POST_EQUIVALENCE  on a hypothesis that passed, against the stored traces, without queries
+  STORED            on every hypothesis, against the stored traces, without queries: the cheapest refutation first
+  EQUIVALENCE       on a hypothesis the stored traces agree with, on the system: the first counterexample ends it
   FINAL             what job_status shows from the job's model and events (also for jobs of earlier sessions)
 
 A check either lets learning go on, returns a counterexample (equivalence stages), or raises ``Stop`` with the
@@ -32,7 +32,7 @@ class Stage(StrEnum):
     ON_RUN = "on_run"
     ON_HYPOTHESIS = "on_hypothesis"
     EQUIVALENCE = "equivalence"
-    POST_EQUIVALENCE = "post_equivalence"
+    STORED = "stored"
 
 
 class Stop(Exception):  # noqa: N818 - control flow, not an error
@@ -145,13 +145,13 @@ class CheckPipeline:
             self._traced(check, check.on_hypothesis, model, chains)
 
     def find_cex(self, hypothesis, set_phase: Callable[[str], None] = lambda _: None) -> Counterexample | None:
-        """Run the EQUIVALENCE checks, then the POST_EQUIVALENCE ones, up to the first counterexample.
+        """Run the STORED checks, then the EQUIVALENCE ones, up to the first counterexample.
 
         :param hypothesis: AALpy hypothesis.
         :param set_phase: Receives the phase of each check that has one, before it runs.
         :return: The counterexample, or None when the hypothesis passed every check.
         """
-        for stage in (Stage.EQUIVALENCE, Stage.POST_EQUIVALENCE):
+        for stage in (Stage.STORED, Stage.EQUIVALENCE):
             for check in self.at(stage):
                 if check.phase:
                     set_phase(check.phase)
@@ -163,13 +163,14 @@ class CheckPipeline:
         return None
 
     def stored_cex(self, hypothesis) -> Counterexample | None:
-        """Run the POST_EQUIVALENCE checks alone, outside a round and without ``recheck``: they read stored
-        evidence only, so this sends no query (for a report after the time limit).
+        """Run the STORED checks alone, outside a round and without ``recheck``: they read stored evidence only,
+        so this sends no query. For the report after a time limit: parallel tests cut off by it were run and stored
+        but not compared, and may contradict the hypothesis the STORED checks passed.
 
         :param hypothesis: AALpy hypothesis.
         :return: The first counterexample, or None.
         """
-        for check in self.at(Stage.POST_EQUIVALENCE):
+        for check in self.at(Stage.STORED):
             cex = check.find_cex(hypothesis)
             if cex is not None:
                 return cex

@@ -19,6 +19,10 @@ flowchart TD
     Analysis -->|"verify an eligible model"| Job
 ```
 
+`start_learning(adapters=[...])` runs one job per adapter in sequence, each loaded like `load_adapter`, and stops
+at the first job that ends other than `done` or `time_limit`. `stop_job` ends a job or batch as `stopped`. When
+the project budget (`set_budget`) is used up, the job ends as `stopped` too.
+
 A stopped or refuted job can still have an inspectable hypothesis. `job_status.model_status` distinguishes
 inspection from eligibility as a verification source and completion of the configured checks. A timeout can make a
 snapshot eligible when enough oracle comparisons passed and the observation tree agrees with it. Its checks are
@@ -52,13 +56,15 @@ the adapter it replaces. An existing version in an older project takes its initi
 legacy partition, fitted to that version's inputs.
 `set_mapper` and `input_groups` re-abstract eligible stored observations without querying the SUL. Pass
 `probe(kind='params')`'s `suggested_groups` directly to `input_groups(split=..., groups=...)`. A malformed
-group request returns a validation error before it changes the partition. Successful validation and probing runs
+group request returns a validation error before it changes the partition. `input_groups(merge=...)` joins groups
+again, for example those a finished job lists in `merge_candidates` because they behaved alike. Successful validation and probing runs
 can seed the job. Raw observations and failed runs remain available for inspection.
 
 ## During a job
 
 `start_learning(verify=...)` uses the saved model's alphabet and bounds. Omit `checks.bounds` when verifying.
-A different bound requires a new learning job.
+A different bound requires a new learning job. When the stored traces already conflict under the current mapper
+and groups, `start_learning` says so in `stored_conflicts`: the job starts but stops at preflight.
 
 ```mermaid
 flowchart TD
@@ -70,19 +76,19 @@ flowchart TD
     Mode -->|"verify"| Load["Load the saved model"]
     Build --> Hypothesis["Inspect hypothesis and check the state budget"]
     Hypothesis -->|"growing chain qualifies"| Growth["Diagnose growth using stored answers and live queries"]
-    Hypothesis -->|"continue"| Properties["Check configured properties"]
-    Growth -->|"continue"| Properties
-    Load --> Properties
+    Hypothesis -->|"continue"| Stored["Compare with the job's observation tree"]
+    Growth -->|"continue"| Stored
+    Load --> Stored
+    Stored -->|"no trace disagrees"| Properties["Check configured properties"]
     Properties -->|"no model disagreement"| Oracle["Run configured equivalence tests"]
-    Oracle -->|"no counterexample"| Stored["Compare with the job's observation tree"]
-    Properties -->|"witness disagrees"| Recheck["Send again with other parameter classes"]
+    Stored -->|"trace disagrees"| Recheck["Send again with other parameter classes"]
+    Properties -->|"witness disagrees"| Recheck
     Oracle -->|"test disagrees"| Recheck
-    Stored -->|"trace disagrees"| Recheck
     Recheck -->|"no conflict"| Counterexample{"Counterexample"}
     Recheck -.->|"replay run"| OnRun
     Counterexample -->|"learn"| Build
     Counterexample -->|"verify"| Refuted["refuted"]
-    Stored -->|"all configured checks pass"| Done["done or verified"]
+    Oracle -->|"all configured checks pass"| Done["done or verified"]
     Preflight -->|"conflict"| Diagnose["Diagnose the conflict, with live replay when needed"]
     Growth -->|"counter or nesting confirmed"| Report["Refinement report"]
     Diagnose --> Report
@@ -112,13 +118,13 @@ flowchart TD
 | Worker isolation | When more than one worker is requested | Start workers and reuse a compatible isolation result or compare sequential and concurrent runs. Each sequential run enters the job's evidence through the on-run checks as it is made, so a conflict stops the job before the concurrent runs. Concurrent runs that match are accepted for later jobs. On isolation failure, fall back to one worker and keep the sequential evidence. |
 | Membership | When KV or L# builds or refines a hypothesis | Ordinary membership queries can use AALpy's cache and the observation tree. Adaptive queries can use the tree or reset and run live. Bounds and terminal declarations may supply synthetic outputs. |
 | On run | During membership, worker isolation, and checks that obtain new observations | Check consistency, terminal declarations, and output variety as runs enter the tree. Some cached bounded answers also go through the output-budget check. |
-| Hypothesis and growth | On each new learned hypothesis | Snapshot the model and inspect its state count and growing chains. The state budget is checked before optional growth confirmation, which can reuse traces or query the SUL. |
-| Properties | Before the equivalence tests, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch is a counterexample. Agreement confirms the violation and checking continues. |
-| Equivalence | After property checks | Compare scenario or random-W outputs using cached or live answers. Combined mode runs scenarios, scenario-seeded walks, then random-W. Live work can run in parallel. Comparisons consume results in test order. |
-| Stored traces | After the oracle returns without a counterexample | Compare the hypothesis with the observation tree, without queries. A disagreement supplies a counterexample. |
+| Hypothesis and growth | On each new learned hypothesis | Snapshot the model and inspect its state count and growing chains. The state budget is checked before optional growth confirmation, which can reuse traces or query the SUL. A chain must grow over `checks.counter_rounds` hypotheses in a row (default 3); its confirmation runs at most `checks.counter_queries` words (default 300, as in `diagnose_growth`). |
+| Stored traces | First, on each hypothesis or loaded model | Compare it with the observation tree, without queries. A disagreement supplies a counterexample, so no test is spent on what the store already contradicts. |
+| Properties | After the stored traces, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch is a counterexample. Agreement confirms the violation and checking continues. |
+| Equivalence | After property checks | Compare scenario or random-W outputs using cached or live answers. Combined mode runs scenarios, scenario-seeded walks, then random-W. Live work can run in parallel. Comparisons consume results in test order. Random-W reaches each state by its shortest access word and uses a characterization set computed in that order, with walks seeded per access word and walk, so the same hypothesis gets the same tests whatever path learning took and a repeated job reuses stored answers. |
 | Conflict diagnosis | When evidence contains a conflict | Classify differences in input classes or, when needed, replay the concrete inputs from reset. A parallel conflict can trigger sequential confirmation. These live runs count even if preflight found the conflict. |
 
-Every counterexample, from a property witness, an equivalence test or the stored traces, is sent once more before
+Every counterexample, from the stored traces, a property witness or an equivalence test, is sent once more before
 it reaches the learner: each input that stands for several parameter classes gets another class than the run that
 answered it, and the replay runs the whole word, past a terminal output too. Inputs the bounds block are not sent.
 A conflict stops the job with a refinement report. The counterexample still reaches the learner or refutes a
@@ -132,8 +138,12 @@ prefix and synthesize the rest. AALpy's own membership cache can answer calls be
 The `model_status.oracle_comparisons` fields show completed and passed oracle comparisons for the latest snapshot
 and an approximate plan. A completed comparison either matches the entire test or finds a differing prefix.
 Parallel work can finish even when an earlier test interrupts the batch. Results beyond that interruption do not
-count as passed comparisons. The timeout heuristic uses the passed comparisons and runs the stored-traces check on the latest hypothesis,
-without queries and outside any phase. The deadline is checked at query and step boundaries.
+count as passed comparisons. At a time limit the latest hypothesis is likely final when it passed at least
+`limits.likely_final_factor` (default 2) times the tests any earlier round needed for its counterexample, and at
+least `limits.likely_final_min_tests` (default 20). It is then compared with the stored traces once more, without
+queries and outside any phase, since parallel tests cut off by the limit are stored but were never compared. The
+deadline is checked at query and step boundaries. One in `checks.terminal_audit_every` queries cut at a terminal
+output (default 20) runs to the end to check the terminal declaration.
 
 `job_status(verbose=true)` also shows `system_runs_by_purpose` and the check outcomes for recent rounds in
 `checks_per_round`. Use `job_status(include_phases=true)` to also see the timing and costs of completed phases
@@ -161,6 +171,7 @@ flowchart TD
     Replay -->|"reproduced"| Record
     Replay -->|"not reproduced"| Candidate
     Candidate -->|"unresolved"| Question["Record a question"]
+    Candidate -->|"not a bug"| Dismiss["record_finding kind=retracted"]
 ```
 
 Model inspection tools work with any saved snapshot, including a provisional hypothesis. `check_model` reads the
@@ -173,9 +184,12 @@ with `confirm=false` inspects the hypothesis alone.
 
 `fuzz_values` applies the saved bounds to the access word, fuzzed input, and suffix. `bounded_tests_skipped`
 counts tests whose fuzzed input would be blocked. Predictions use the inputs that reached the system. A mapper
-error appears in `errors` with run IDs for inspecting raw observations before adjusting the mapper.
+error appears in `errors` with run IDs for inspecting raw observations before adjusting the mapper. An error
+Python raised on a line of the adapter file (not a `raise` or `assert` the adapter wrote) says "the adapter's own
+code raised" and gets no candidate: the adapter, not the target, failed on the value.
 
 A confirmed property violation or nondeterministic outcome can already be reproduced by the time the job reports
 it. Fuzzing can also reproduce a candidate during confirmation. Replay uses each expected run's saved adapter,
 mapper, input groups, and concrete values where available. A reproduced candidate can be recorded directly. An
-unresolved candidate can be recorded as a question.
+unresolved candidate can be recorded as a question, and one that is not a bug dismissed with
+`record_finding(kind='retracted', candidate_id=...)`.

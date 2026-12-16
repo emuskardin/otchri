@@ -43,6 +43,43 @@ def _aalpy_random(rng: random.Random) -> Iterator[None]:
             random.setstate(previous)
 
 
+def _shortest_paths(hypothesis: MealyMachine) -> dict:
+    """Each state's shortest input word from the initial state (AALpy's breadth-first search, in alphabet order).
+
+    :param hypothesis: AALpy hypothesis.
+    :return: Word by state.
+    """
+    return {state: tuple(hypothesis.get_shortest_path(hypothesis.initial_state, state)) for state in hypothesis.states}
+
+
+@contextmanager
+def _independent_of_learner(hypothesis: MealyMachine) -> Iterator[None]:
+    """Give random-W what does not depend on how the learner reached the hypothesis, and restore the learner's after.
+
+    The learner's access words and the order of its states depend on the counterexamples it got, and AALpy's
+    characterizing suffixes depend on that order. A job repeated on stored evidence reaches the same hypothesis by
+    other counterexamples, so it would test other words. Instead each state's access word is its shortest path, and
+    the suffixes are computed with the states in that order (sorted; the alphabet when none is found).
+
+    :param hypothesis: AALpy hypothesis about to be tested.
+    :return: Context during which random-W generates its tests.
+    """
+    paths = _shortest_paths(hypothesis)
+    learner = ({state: state.prefix for state in hypothesis.states}, hypothesis.states, hypothesis.characterization_set)
+    try:
+        for state, prefix in paths.items():
+            state.prefix = prefix
+        hypothesis.states = sorted(learner[1], key=lambda state: (len(paths[state]), paths[state]))
+        suffixes = hypothesis.compute_characterization_set() or [(a,) for a in hypothesis.get_input_alphabet()]
+        hypothesis.states = learner[1]
+        hypothesis.characterization_set = sorted(suffixes)
+        yield
+    finally:
+        for state, prefix in learner[0].items():
+            state.prefix = prefix
+        hypothesis.states, hypothesis.characterization_set = learner[1], learner[2]
+
+
 class _FoundCounterexample(Exception):
     """Stop AALpy's generation when an executed test refutes the hypothesis."""
 
@@ -93,15 +130,24 @@ class _BatchedTestCases(AutomatonSUL):
 
 
 class _WalkBudget(dict[tuple, int]):
-    """Track AALpy's per-prefix charges in generation order so a skipped batch tail can be refunded."""
+    """Track AALpy's per-prefix charges in generation order so a skipped batch tail can be refunded.
 
-    def __init__(self) -> None:
+    AALpy charges an access word just before it draws that walk. The budget then seeds the generator from the job's
+    seed, the access word and the walk's number, so the walk is the same word whichever hypotheses came before: a
+    job repeated on stored evidence that reaches its hypotheses by other counterexamples still finds its tests in
+    the store.
+    """
+
+    def __init__(self, seed: int) -> None:
+        """:param seed: Seed shared by every walk of the job."""
         super().__init__()
+        self.seed = seed
         self.charged: list[tuple] = []
 
     def __setitem__(self, prefix: tuple, count: int) -> None:
         if count > self.get(prefix, 0):
             self.charged.append(prefix)
+            random.seed(f"{self.seed}:{prefix!r}:{count}")  # inside _aalpy_random: the job's generator
         super().__setitem__(prefix, count)
 
     def finish_batch(self, skipped: int) -> None:
@@ -127,7 +173,7 @@ class RandomW(Oracle):
         """
         super().__init__(alphabet, sul)
         self.native = RandomWMethodEqOracle(alphabet, sul, walks_per_state, walk_len)
-        self._budget = self.native.freq_dict = _WalkBudget()
+        self._budget = self.native.freq_dict = _WalkBudget(rng.getrandbits(64))
         self.rng = rng
         self.source = "random_w"
 
@@ -139,13 +185,8 @@ class RandomW(Oracle):
         :param hypothesis: AALpy hypothesis about to be checked.
         :return: Walks left over all its states.
         """
-        total = 0
-        for state in hypothesis.states:
-            prefix = state.prefix
-            if prefix is None:  # as AALpy finds it
-                prefix = hypothesis.get_shortest_path(hypothesis.initial_state, state)
-            total += max(0, self.native.walks_per_state - self._budget.get(prefix, 0))
-        return total
+        return sum(max(0, self.native.walks_per_state - self._budget.get(prefix, 0))
+                   for prefix in _shortest_paths(hypothesis).values())
 
     def find_cex(self, hypothesis: MealyMachine) -> tuple | None:
         """Check the hypothesis with the remaining random-W tests.
@@ -171,10 +212,11 @@ class RandomW(Oracle):
             recording = _BatchedTestCases(hypothesis, len(self.sul.hosts), check)
             self.native.sul = recording
             try:
-                generation.enter_context(_aalpy_random(self.rng))
-                # Both cursors use the hypothesis. Only the live or cached batch can refute it.
-                self.native.find_cex(hypothesis)
-                recording.flush()
+                with _independent_of_learner(hypothesis):
+                    generation.enter_context(_aalpy_random(self.rng))
+                    # Both cursors use the hypothesis. Only the live or cached batch can refute it.
+                    self.native.find_cex(hypothesis)
+                    recording.flush()
             except _FoundCounterexample as cex:
                 return cex.args[0]
             finally:

@@ -414,3 +414,38 @@ def test_fuzz_preserves_the_report_when_the_mapper_rejects_a_value(echo, tmp_pat
     (run_id,) = group["example"]["run_ids"]
     run = echo.store.run(run_id)
     assert run["status"] == "fuzz" and run["steps"][0]["raw"] == {"value": "broken"}
+
+
+def test_a_failure_of_the_adapters_own_code_is_no_candidate(project, tmp_path):
+    # A fuzzed value the adapter's arithmetic cannot take (Python raises on the adapter's line) is reported as the
+    # adapter's own failure without a candidate; an error the adapter raises on purpose, its way of reporting a
+    # target that dropped the connection, stays a candidate.
+    adapter = tmp_path / "counter.py"
+    adapter.write_text(textwrap.dedent("""
+        from otchri.adapter import Adapter, action
+
+        class Counter(Adapter):
+            def reset(self):
+                pass
+
+            @action(params={"step": {"one": 1}})
+            def add(self, step):
+                if step == "drop":
+                    raise ConnectionError("the target dropped the connection")
+                return {"n": step + 1}
+    """))
+    project.load_adapter(adapter)
+    (tmp_path / "mapper.py").write_text("def abstract(raw): return 'ok'\n")
+    project.set_mapper(tmp_path / "mapper.py")
+    job = JobRegistry(project).start(walks_per_state=0)
+    assert wait_job(job)["status"] == "done"
+
+    (result,) = call_tools(project, [("fuzz_values", {"job_id": job.id, "mutations": [],
+                                                      "values": {"step": ["x", "drop"]}, "suffix": "none"})])
+    errors = {g["example"]["value"]: g for g in result.structured_content["errors"]}
+    own = errors['"x"']
+    assert own["example"]["error"].startswith("step 0 (add): the adapter's own code raised TypeError")
+    assert "candidate" not in own
+    dropped = errors['"drop"']
+    assert dropped["example"]["error"] == "step 0 (add): ConnectionError: the target dropped the connection"
+    assert "candidate" in dropped

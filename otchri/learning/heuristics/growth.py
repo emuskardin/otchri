@@ -31,6 +31,7 @@ from otchri.learning.heuristics.bounds import Bounds
 
 MAX_SEGMENT = 8  # longest arbitrary substring sampled from the deepest access words
 DEEPEST = 10  # access words the candidate segments are taken from
+DEFAULT_MAX_QUERIES = 300  # words a counter confirmation may run: diagnose_growth's and a job's default
 SUSPECT = 5  # a chain whose tail (new states before it loops) is at least this long is a counter candidate
 MAX_K = 40  # most repetitions tried on the system
 
@@ -369,7 +370,7 @@ def counting_fields(raws: list[Any], symbols: list[str], top: int = 6) -> dict[s
 
 def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], list[Any]] | None],
              segment: list[str] | None = None, prefix: list[str] | None = None,
-             max_queries: int = 300) -> dict[str, Any]:
+             max_queries: int = DEFAULT_MAX_QUERIES) -> dict[str, Any]:
     """Confirm a counter candidate on the system and name what it counts.
 
     :param model: Serialized hypothesis.

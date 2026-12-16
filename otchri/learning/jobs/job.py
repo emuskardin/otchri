@@ -41,7 +41,7 @@ from otchri.learning.heuristics.bounds import Bounds
 from otchri.learning.heuristics.refinement import conflict_report, terminal_report, unbounded_report, variety_report
 from otchri.learning.jobs.progress import JobProgress, event_cause
 from otchri.learning.system import oracles, parallel
-from otchri.learning.system.sul import ProjectSUL, check_running
+from otchri.learning.system.sul import DEFAULT_TERMINAL_AUDIT_EVERY, ProjectSUL, check_running
 
 ALGORITHMS = {"kv": run_KV, "lsharp": run_Lsharp}
 DEFAULT_MAX_STATES = 200  # stops a model that keeps growing; counters and stacks stop earlier (pump chains)
@@ -56,17 +56,21 @@ PHASE_COUNTERS = {"reused_from_store": "reused", "synthetic_steps": "synthetic_s
 
 class LearningJob(JobProgress):
     def __init__(self, project: Project, params: dict[str, Any], scenarios: list[Scenario] | None = None,
-                 checked: dict[str, Any] | None = None):
+                 checked: dict[str, Any] | None = None, view: View | None = None):
         """Create a learning job and its background thread.
 
         :param project: Project that supplies target access and evidence.
         :param params: Validated learning options and adapter and mapper IDs.
         :param scenarios: Concrete restrictions for scenarios in this live job.
         :param checked: For a verify job (``params["verify"]``): the model it checks.
+        :param view: The stored evidence under the job's alphabet and bounds, read when the job was started; by
+                     default the job reads it when it runs.
         :return: None.
         """
         self.id = "job_" + uuid.uuid4().hex[:8]
         self.project, self.params, self.checked = project, params, checked
+        self._view = view
+        self.stored_conflicts = 0  # conflicts in the stored evidence when the job was started
         self.scenarios = scenarios or []
         self.status = "running"
         self.events: list[dict[str, Any]] = []
@@ -304,7 +308,7 @@ class LearningJob(JobProgress):
         event = {"type": "counterexample", "round": self.round, "cex": list(cex.word), "oracle": cex.source}
         if cex.run_id is not None:
             event["run_id"] = cex.run_id
-        if self.phase in ("equivalence", "stored_traces") and self._eq_base is not None:
+        if self.phase == "equivalence" and self._eq_base is not None:
             self._cex_tests.append(self.counts["compared"] - self._eq_base[0])
         self._emit(event)
         if not self.params.get("verify"):
@@ -430,14 +434,16 @@ class LearningJob(JobProgress):
         """
         p, params = self.project, self.params
         self._set_phase("preflight")
-        view = self._learning_view()
+        view, self._view = self._view or self._learning_view(), None
         self.abstraction = view.abstraction
         terminal = p.terminal_outputs()
         self.pipeline.add(*evidence.evidence_checks(view, params["max_outputs"], terminal, self.bounds))
         self.pipeline.preflight(view)
         sul = self._sul = ProjectSUL(p, view, self.stop_event, params["max_outputs"],
                                      random.Random(params["seed"]), self.counts, terminal, job_id=self.id,
-                                     bounds=self.bounds, pipeline=self.pipeline)
+                                     bounds=self.bounds, pipeline=self.pipeline,
+                                     terminal_audit_every=params.get("terminal_audit_every",
+                                                                     DEFAULT_TERMINAL_AUDIT_EVERY))
         sul.deadline = self.deadline
         if params.get("workers", 1) > 1:
             self._set_phase("worker_isolation")
@@ -451,16 +457,17 @@ class LearningJob(JobProgress):
         return sul, inner
 
     def _add_equivalence_checks(self, sul: ProjectSUL, inner: Oracle) -> None:
-        """Add the EQUIVALENCE and POST_EQUIVALENCE checks: properties, the equivalence tests, the stored traces.
+        """Add the STORED and EQUIVALENCE checks: the stored traces, properties, the equivalence tests.
 
         :param sul: The system adapter.
         :param inner: The equivalence oracle.
         :return: None.
         """
+        self.pipeline.add(equivalence.StoredTraces(sul.refute))
         if self.params.get("properties"):
             self.pipeline.add(equivalence.Properties(sul.run_exact, self.bounds, self.params["properties"],
-                                                self._on_violation))
-        self.pipeline.add(equivalence.Equivalence(inner), equivalence.StoredTraces(sul.refute))
+                                                     self._on_violation))
+        self.pipeline.add(equivalence.Equivalence(inner))
 
     def _learn(self) -> str:
         """Learn a model with AALpy and persist it.
@@ -472,7 +479,10 @@ class LearningJob(JobProgress):
         if params["max_states"] is not None:
             self.pipeline.add(hypothesis.StateBudget(params["max_states"]))
         if params.get("stop_on_counter", True):
-            self.pipeline.add(hypothesis.Growth(sul.observe, self._diagnosing, self._on_growth_check))
+            self.pipeline.add(hypothesis.Growth(
+                sul.observe, self._diagnosing, self._on_growth_check,
+                rounds=params.get("counter_rounds", hypothesis.DEFAULT_COUNTER_ROUNDS),
+                max_queries=params.get("counter_queries", growth.DEFAULT_MAX_QUERIES)))
         self._add_equivalence_checks(sul, inner)
         oracle = equivalence.CheckingOracle(self.pipeline, params["alphabet"], inner, on_cex=self._on_counterexample,
                                        set_phase=self._set_phase, set_purpose=lambda p: setattr(sul, "purpose", p))

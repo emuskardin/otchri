@@ -11,7 +11,6 @@ from conftest import load_conn as _conn
 
 from otchri.core.project import BudgetExceeded, Run
 from otchri.learning.checks.pipeline import Stop
-from otchri.learning.jobs import progress
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system import parallel
@@ -104,7 +103,6 @@ def test_timeout_counts_only_the_compared_prefix_of_a_parallel_batch(project, tm
     assert all(project.view().tree.lookup(word) is None for word in (interrupted, later))
     project.add_scenarios([{"inputs": list(word)} for word in (cached, interrupted, later)])
     monkeypatch.setattr(parallel, "check", lambda *args, **kwargs: {"ok": True, "workers": 3})
-    monkeypatch.setattr(progress, "LIKELY_FINAL_MIN_TESTS", 2)
     execute = ProjectSUL.execute
 
     def run_until_timeout(sul, word, host=None, *args, **kwargs):
@@ -116,7 +114,7 @@ def test_timeout_counts_only_the_compared_prefix_of_a_parallel_batch(project, tm
         return execute(sul, word, host, *args, **kwargs)
 
     monkeypatch.setattr(ProjectSUL, "execute", run_until_timeout)
-    job = jobs.start(verify=source.id, workers=3, oracle="scenarios", time_limit_s=30)
+    job = jobs.start(verify=source.id, workers=3, oracle="scenarios", time_limit_s=30, likely_final_min_tests=2)
     status = wait_job(job)
 
     assert status["status"] == "time_limit", status
@@ -154,7 +152,7 @@ def test_planned_tests_reflect_the_selected_oracle(project, oracle, planned):
 def test_planned_tests_leave_out_walks_earlier_rounds_ran(project, tmp_path):
     # Random-W refutes two hypotheses; walks already run from an access word are not repeated, nor planned.
     _conn(project, tmp_path)
-    status = wait_job(JobRegistry(project).start(walks_per_state=20))
+    status = wait_job(JobRegistry(project).start(walks_per_state=20, seed=4))  # a seed with two refutations
     assert status["counterexamples_by_oracle"] == {"random_w": 2} and status["hypothesis_states"] == 3
     tests = status["model_status"]["oracle_comparisons"]
     assert tests["completed"] == tests["passed"] == tests["planned"] < 20 * 3
@@ -194,16 +192,14 @@ def test_random_w_keeps_skipped_walks_available_for_the_next_hypothesis(project,
         return expected
 
     monkeypatch.setattr(sul, "execute", execute)
-    oracle = RandomW(alphabet, sul, walks_per_state=1, walk_len=1, rng=random.Random(0))
+    oracle = RandomW(alphabet, sul, walks_per_state=1, walk_len=1, rng=random.Random(9))  # bye, hello in batch 1
 
     def hypothesis(closed_hello):
-        model = MealyMachine.from_state_setup({
+        return MealyMachine.from_state_setup({
             "initial": {"hello": ("HELLO", "greeted"), "bye": ("BYE", "closed")},
             "greeted": {"hello": ("HELLO", "greeted"), "bye": ("BYE", "closed")},
             "closed": {"hello": (closed_hello, "closed"), "bye": ("NO_CONN", "closed")},
         })
-        model.characterization_set = [("hello",)]
-        return model
 
     with ThreadPoolExecutor(max_workers=3) as sul.pool:
         assert oracle.find_cex(hypothesis("wrong")) == ("bye", "hello")

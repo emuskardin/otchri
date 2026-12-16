@@ -650,8 +650,11 @@ def _next(report: dict[str, Any]) -> str:
                      "new_output is an output the model never showed, often an error the target should not give.")
     if report.get("errors"):
         parts.append("Read errors with runs(run_id). For a mapper error, check the raw observation and adjust "
-                     "the mapper. An adapter that cannot send the value is the adapter's limit. A target that "
-                     "hangs, drops the connection, or crashes is a finding candidate.")
+                     "the mapper. An error that says \"the adapter's own code raised\" failed on a line of your "
+                     "adapter, not in the target, and has no candidate: make the adapter send the value as it is "
+                     "(a class value is passed to the action unchanged, and so is its mutation). An adapter that "
+                     "cannot send the value is the adapter's limit. A target that hangs, drops the connection, or "
+                     "crashes is a finding candidate.")
     if report.get("other_class"):
         parts.append("other_class: the system treated the value like another class (behaves_like), one group per "
                      "mutation. That is right when the value belongs there (a long mutation like the long class) and "

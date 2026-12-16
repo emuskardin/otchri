@@ -10,6 +10,8 @@ import threading
 from pathlib import Path
 from typing import IO, Any
 
+ADAPTER_CODE = "the adapter's own code raised "  # starts the message of a failure on a line of the adapter file
+
 
 class AdapterError(RuntimeError):
     """Worker communication or plugin execution failed."""
@@ -179,7 +181,8 @@ class AdapterHost:
             raise AdapterError(f"adapter worker exited during {req['op']!r}; see {self.log_path}")
         resp = json.loads(line)
         if not resp["ok"]:
-            raise AdapterError(resp["error"], resp.get("traceback", ""))
+            raise AdapterError((ADAPTER_CODE if resp.get("adapter_code") else "") + resp["error"],
+                               resp.get("traceback", ""))
         return resp["result"]
 
     def _load_request(self) -> dict[str, Any]:

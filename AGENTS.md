@@ -171,16 +171,56 @@ Newest first. One entry per bug found, fix, or feature added, changed or removed
 the affected tool or module. Move an open bug to the dated list when it is fixed.
 
 **Open**
-- none
+- bug: the `output_variety` cause guess calls a budget overrun `outputs_too_fine` on a small sample. The test
+  `singletons >= max(2, distinct // 5)` fires when 3 of 13 symbols were seen once after 47 queries, although the
+  outputs repeat. `test_state_budget` pins `seed=2` around it (`learning/heuristics/refinement.py`).
 
 **2026-12-16**
+- fix: an exception Python raises on a line of the adapter file, not a `raise` or `assert` the adapter wrote, is
+  named "the adapter's own code raised ..." (worker flag `adapter_code`), and `fuzz_values` gives it no candidate.
+  - Bug found in the blind DocFlow run (Haiku 9): an adapter that added a revision offset to the last revision
+    failed on fuzzed strings (`TypeError: int + str`), and the two errors became candidates the agent dismissed by
+    hand (`adapter/worker.py`, `adapter/host.py`, `analysis/replay.py`, `analysis/fuzz.py`).
+- fix: the `input_groups` coverage error says which combinations no group has, leaves out an empty "not among
+  them" list, and explains that a combination in a list takes the first class of each parameter it leaves out,
+  with the object form to use instead.
+  - Bug found in the blind DocFlow run (Haiku 9): the message ended "not part of it []", and the agent wrote out
+    every class by hand (`core/inputs.py`).
+- fix: the `run_word` description gives the concrete spelling `edit(text=short, rev=old)` and says an abstract
+  input draws a class at random on each call. An unknown `edit[short]` before a split names the concrete spelling
+  with that class.
+  - Bug found in the blind DocFlow run (Haiku 9): the spelling appeared only in validation output, and two
+    identical calls gave different revisions (`server/tools/evidence.py`, `core/inputs.py`).
+- fix: a refused argument names the argument it resembles (`raw` → `raw_limit`), and the `runs` description says
+  a run always comes with its raw observations and error message.
+  - Bug found in the blind DocFlow run (Haiku 9): `runs(run_id, raw=true)` was refused and the agent fell back on
+    `run_word(raw=true)` (`server/app.py`, `server/tools/evidence.py`).
+- change: the stored traces are compared with each hypothesis first, before properties and equivalence tests
+  (stage `STORED`, replacing `POST_EQUIVALENCE`), so no test is spent on a model the store already contradicts. The
+  time-limit report keeps its own stored check, since parallel tests cut off by the limit are stored but never
+  compared. DocFlow learning queries fell from 3297 to 3102 over the five levels, with the same states and all six
+  bugs (`learning/checks/pipeline.py`, `checks/equivalence.py`, `jobs/job.py`).
+- fix: random-W gives the same tests to the same hypothesis whatever path learning took. It reaches each state by
+  its shortest access word, computes the characterization set with the states in that order, and seeds each walk
+  by access word and walk number. Before, the learner's access words and state order decided the tests, so after
+  the stage change a repeated job ran 41 live queries instead of reusing the store; it now runs 1
+  (`learning/system/oracles.py`).
+- add: `start_learning` returns `stored_conflicts` (count and `next`) when the stored traces already conflict under
+  the current mapper and groups; the job still starts and stops at preflight. The view the job checks is read once,
+  at start (`server/tools/learning.py`, `jobs/registry.py`, `jobs/job.py`).
+- change: the fixed thresholds of a job are parameters with defaults, saved in the job's params:
+  `checks.counter_rounds` (3), `checks.counter_queries` (300, before 150 in a job and 300 in `diagnose_growth`; now
+  one default, `growth.DEFAULT_MAX_QUERIES`), `checks.terminal_audit_every` (20), `limits.likely_final_factor` (2)
+  and `limits.likely_final_min_tests` (20) (`checks/hypothesis.py`, `system/sul.py`, `jobs/progress.py`).
+- add: docs/learning-workflow.md covers batches, `stop_job`, the project budget, `input_groups(merge=...)` and
+  dismissing a candidate.
 - change: every counterexample is sent again with other parameter classes in one place, the pipeline's
   `recheck` hook (`ProjectSUL.recheck`), before the learner sees it.
   - Before, `check_batch` (live and cached tests) and `StoredTraces` each did it, and property counterexamples
     skipped it.
   - A cached answer whose word has a step the bounds block is rechecked now, matching the stored run on the steps
     sent. The replay runs past a terminal output.
-  - POST_EQUIVALENCE checks no longer query, as the stage says
+  - Stored-trace checks no longer query, as their stage says
     (`learning/checks/pipeline.py`, `checks/equivalence.py`, `system/sul.py`).
 - change: worker isolation hands each run made one at a time to `ProjectSUL.admit`, so the run goes through the
   on-run checks as it is made. The job no longer rebuilds the view and runs preflight a second time after the
@@ -189,7 +229,7 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
     conflict was already in the stored traces (`before_first_query`).
   - `seeded_traces` counts only the traces stored before the job (`system/parallel.py`, `jobs/job.py`).
 - change: the time-limit report compares the latest hypothesis with the stored traces through the pipeline's
-  POST_EQUIVALENCE stage (`CheckPipeline.stored_cex`), instead of calling `ProjectSUL.refute` itself and switching
+  STORED stage (`CheckPipeline.stored_cex`), instead of calling `ProjectSUL.refute` itself and switching
   the job to a `stored_traces` phase while it builds the report (`jobs/progress.py`).
 - add: fixed MCP workflow tests and seeded tool sequences for KV and L#. Generated Mealy targets exercise both
   learners and are checked against their reference tables independently of Otchri's model analysis

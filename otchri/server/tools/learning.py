@@ -8,16 +8,22 @@ from typing import Any
 import anyio
 from mcp.server.mcpserver import Context
 
+from otchri.learning.checks.hypothesis import DEFAULT_COUNTER_ROUNDS
 from otchri.learning.heuristics import growth
 from otchri.learning.jobs.job import DEFAULT_MAX_OUTPUTS, DEFAULT_MAX_STATES, LearningJob
+from otchri.learning.jobs.progress import DEFAULT_LIKELY_FINAL_FACTOR, DEFAULT_LIKELY_FINAL_MIN_TESTS
 from otchri.learning.jobs.registry import differences
+from otchri.learning.system.sul import DEFAULT_TERMINAL_AUDIT_EVERY
 from otchri.server.context import Tools
 
 # the nested start_learning options and the job parameters they set
 OPTIONS = {"oracle": {"kind": "oracle", "walks_per_state": "walks_per_state", "walk_len": "walk_len",
                       "walks_per_scenario": "walks_per_scenario", "workers": "workers", "seed": "seed"},
-           "limits": {"max_states": "max_states", "max_outputs": "max_outputs", "time_limit_s": "time_limit_s"},
-           "checks": {"properties": "properties", "bounds": "bounds", "stop_on_counter": "stop_on_counter"}}
+           "limits": {"max_states": "max_states", "max_outputs": "max_outputs", "time_limit_s": "time_limit_s",
+                      "likely_final_factor": "likely_final_factor", "likely_final_min_tests": "likely_final_min_tests"},
+           "checks": {"properties": "properties", "bounds": "bounds", "stop_on_counter": "stop_on_counter",
+                      "counter_rounds": "counter_rounds", "counter_queries": "counter_queries",
+                      "terminal_audit_every": "terminal_audit_every"}}
 
 
 def register(t: Tools) -> None:
@@ -35,15 +41,23 @@ def register(t: Tools) -> None:
             "parallel equivalence tests after worker isolation checks. `limits` accepts `max_states`, `max_outputs`, "
             f"and `time_limit_s`. `max_states` defaults to {DEFAULT_MAX_STATES} and can be null for no state cap; "
             f"`max_outputs` (distinct output symbols) defaults to {DEFAULT_MAX_OUTPUTS}. `time_limit_s` stops "
-            "the job and reports whether the latest hypothesis is likely final. `checks={properties, bounds, "
-            "stop_on_counter}`: `properties=[{name, kind, target, ...}]` take check_model's arguments. Each witness "
+            "the job and reports whether the latest hypothesis is likely final: it passed at least "
+            f"`likely_final_factor` (default {DEFAULT_LIKELY_FINAL_FACTOR}) times the tests any earlier round needed "
+            f"for its counterexample, and at least `likely_final_min_tests` (default {DEFAULT_LIKELY_FINAL_MIN_TESTS})."
+            " `checks={properties, bounds, stop_on_counter, counter_rounds, counter_queries, terminal_audit_every}`: "
+            "`properties=[{name, kind, target, ...}]` take check_model's arguments. Each witness "
             "is compared with exact stored evidence or a live run. "
             "`bounds=[{up, down, max}]` skips `up` past `max` and supplies `(bounded)` or the terminal output. "
             "`stop_on_counter` (default true) stops with an `unbounded_state` report when the system counts or "
-            "nests without bound. `adapters=[{path, config, same_as}]` learns a batch in sequence. "
+            "nests without bound: a pump chain that grew over `counter_rounds` hypotheses in a row (default "
+            f"{DEFAULT_COUNTER_ROUNDS}) is checked with at most `counter_queries` words (default "
+            f"{growth.DEFAULT_MAX_QUERIES}). `terminal_audit_every` (default {DEFAULT_TERMINAL_AUDIT_EVERY}): one in "
+            "this many queries cut at a terminal output runs to the end. "
+            "`adapters=[{path, config, same_as}]` learns a batch in sequence. "
             "`verify=job_id` runs job setup and checks that job's saved model with its saved bounds. "
             "Leave `checks.bounds` out when verifying. A passing check ends `verified`. A "
-            "counterexample ends `refuted` and is available for the next job.")
+            "counterexample ends `refuted` and is available for the next job. `stored_conflicts` in the result "
+            "means the stored traces already conflict: the job stops before its first query.")
     def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
                        oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,
                        checks: dict[str, Any] | None = None, adapters: list[dict[str, Any]] | None = None,
@@ -73,7 +87,15 @@ def register(t: Tools) -> None:
         if adapters is not None:
             return jobs.start_batch(adapters, **kw).brief()
         job = jobs.start(**kw)
-        return job.brief() | {"oracle": job.params["oracle"]}
+        out = job.brief() | {"oracle": job.params["oracle"]}
+        if job.stored_conflicts:
+            out["stored_conflicts"] = {
+                "count": job.stored_conflicts,
+                "next": "The stored traces already conflict under this mapper and input groups, so the job stops "
+                        "before its first query with a conflict report (replaying the runs first when they used the "
+                        "same concrete inputs). observations() lists the conflicts; change the mapper (set_mapper) "
+                        "or the input groups (input_groups) first, unless you want that replay."}
+        return out
 
     @t.tool("Read progress, warnings, reports, and merge candidates for a job or batch. Defaults "
             "to the latest. `wait_s` caps the wait for completion, a new warning, or a newly "
@@ -161,7 +183,7 @@ def register(t: Tools) -> None:
             "to inspect the hypothesis alone.")
     def diagnose_growth(job_id: str | None = None, segment: list[str] | None = None,
                         prefix: list[str] | None = None, confirm: bool = True,
-                        max_queries: int = 300) -> dict[str, Any]:
+                        max_queries: int = growth.DEFAULT_MAX_QUERIES) -> dict[str, Any]:
         """Find, confirm and explain a counter behind a growing hypothesis.
 
         :param job_id: Learning job ID.

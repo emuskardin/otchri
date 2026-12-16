@@ -26,7 +26,7 @@ from otchri.learning.checks import evidence
 from otchri.learning.checks.pipeline import CheckPipeline, Seen, Stop
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds, not_taken, taken
 
-TERMINAL_CHECK_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
+DEFAULT_TERMINAL_AUDIT_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
 log = logging.getLogger("otchri")
 
 
@@ -62,7 +62,8 @@ class ProjectSUL(SUL):
 
     def __init__(self, project: Project, view: View, stop: threading.Event, max_outputs: int,
                  rng: random.Random, counts: dict[str, int], terminal: frozenset[str] = frozenset(), *,
-                 job_id: str | None = None, bounds: Bounds | None = None, pipeline: CheckPipeline | None = None):
+                 job_id: str | None = None, bounds: Bounds | None = None, pipeline: CheckPipeline | None = None,
+                 terminal_audit_every: int = DEFAULT_TERMINAL_AUDIT_EVERY):
         """Seed AALpy's system adapter from the current observation view.
 
         :param project: Project that runs experiments.
@@ -75,6 +76,7 @@ class ProjectSUL(SUL):
         :param job_id: Learning job that scheduled the queries, if any.
         :param bounds: Inputs not taken past a depth (answered BOUNDED without reaching the system), if any.
         :param pipeline: The job's checks, whose ON_RUN stage sees every new answer; by default the evidence checks.
+        :param terminal_audit_every: One in this many queries stopped at a terminal output runs to the end.
         :return: None.
         """
         super().__init__()
@@ -90,6 +92,7 @@ class ProjectSUL(SUL):
         self.pool: ThreadPoolExecutor | None = None
         self._lock = threading.Lock()  # tree, counts, ON_RUN checks: shared by the parallel workers
         self._cut = 0  # queries stopped at a terminal output
+        self.terminal_audit_every = terminal_audit_every
         self._parallel_runs: set[int] = set()  # runs made next to other workers, which may yet prove to interfere
         self._last_run: int | None = None  # the latest recorded run
         self.deadline: float | None = None  # time.time() after which no new query starts
@@ -321,7 +324,7 @@ class ProjectSUL(SUL):
         :return: Whether this terminal shortcut should be verified live.
         """
         self._cut += 1
-        return (self._cut - 1) % TERMINAL_CHECK_EVERY == 0
+        return (self._cut - 1) % self.terminal_audit_every == 0
 
     def _check_can_start(self) -> None:
         """Raise Stop when the job has been cancelled or its time limit has elapsed.

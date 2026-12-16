@@ -88,7 +88,11 @@ class InputAbstraction:
             return text, self.all_combos(text)
         m = _CONCRETE.match(text)
         if not m:
-            raise ValueError(f"unknown input {text!r}; the alphabet is {sorted(self._combos)}")
+            action, _, inner = text.partition("[")
+            named = {p: inner.rstrip("]") for p, cs in self.params.get(action, {}).items() if inner.rstrip("]") in cs}
+            example = (f"; to choose classes without groups, spell it "
+                       f"{concrete_name(action, self.complete(action, named))}" if action in self.params else "")
+            raise ValueError(f"unknown input {text!r}; the alphabet is {sorted(self._combos)}{example}")
         action = m.group(1)
         if action not in self.docs:
             raise ValueError(f"unknown action {action!r}; actions: {sorted(self.docs)}")
@@ -280,10 +284,24 @@ class InputAbstraction:
                 seen[k] = name
         want = {_key(c) for c in cover}
         if set(seen) != want:
-            missing = [dict(k) for k in want - set(seen)]
-            extra = [dict(k) for k in set(seen) - want]
-            raise ValueError(f"groups must cover exactly the classes being split; missing {missing[:5]}, "
-                             f"not part of it {extra[:5]}")
+            missing = sorted((dict(k) for k in want - set(seen)), key=str)
+            extra = sorted((dict(k) for k in set(seen) - want), key=str)
+            parts = []
+            if missing:
+                parts.append(f"no group has {len(missing)} combination(s) of the classes being split: {missing}")
+            if extra:
+                parts.append(f"{len(extra)} combination(s) are not among them: {extra}")
+            ps = self.params.get(action, {})
+            left_out = {name: sorted(set(ps) - set(c)) for name, spec in groups.items() if isinstance(spec, list)
+                        for c in spec if set(ps) - set(c)}
+            hint = ""
+            if left_out:
+                name, params = next(iter(left_out.items()))
+                hint = (f". A combination in a list names one class of every parameter: group {name!r} left out "
+                        f"{params}, which take their first class. For every class of a parameter, give the group as "
+                        f"an object, such as {{{', '.join(repr(q) + ': [...]' for q in ps)}}}")
+            raise ValueError("every combination of the classes being split must be in exactly one group: "
+                             + "; ".join(parts) + hint)
         return out
 
     def _expand(self, action: str, name: str, spec: Any) -> list[Combo]:

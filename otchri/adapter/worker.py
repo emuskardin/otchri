@@ -10,7 +10,7 @@ Adapter workers: {"op": "load", "path": ..., "config": {...}, "worker": i} | {"o
 Mapper workers:  {"op": "load_mapper", "path": ...} | {"op": "map", "raws": [...]}  -> one symbol (str) per raw
 Both:            {"op": "ping"} | {"op": "shutdown"}
 Responses: {"ok": true, "result": ...} | {"ok": false, "kind": "adapter_error"|"protocol_error", "error": ...,
-           "traceback": ...}
+           "traceback": ..., "adapter_code": true when Python itself raised it on a line of the adapter file}
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ class _State:
     adapter: Adapter | None = None
     actions: dict[str, dict[str, str]] = {}
     mapper: Any = None
+    path: str | None = None  # the adapter file, to tell its own failures from the target's
 
 
 def _import(path: str, name: str):
@@ -101,6 +102,7 @@ def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
     :param worker: Zero-based worker index.
     :return: Adapter class name, inputs, and parameter classes.
     """
+    _State.path = path
     module = _import(path, "otchri_user_adapter")
     classes = [
         obj for obj in vars(module).values()
@@ -180,6 +182,24 @@ def _handle(req: dict[str, Any]) -> Any:
     raise ValueError(f"unknown op {op!r}")
 
 
+def _raised_by_adapter_code(exc: BaseException) -> bool:
+    """Whether Python itself raised the exception on a line of the adapter file, as for ``1 + "x"``.
+
+    An exception from the target, a library, or a ``raise`` or ``assert`` the adapter wrote (its way to report a
+    target that failed) is not.
+
+    :param exc: The exception an adapter call raised.
+    :return: True for a failure of the adapter's own code.
+    """
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames or _State.path is None:
+        return False
+    last = frames[-1]
+    if os.path.realpath(last.filename) != os.path.realpath(_State.path):
+        return False
+    return not (last.line or "").lstrip().startswith(("raise", "assert"))
+
+
 def main() -> None:
     """Serve the line protocol and redirect plugin stdout to stderr.
 
@@ -209,6 +229,8 @@ def main() -> None:
             except Exception as exc:  # noqa: BLE001 - every adapter failure is reported, never fatal
                 resp = {"ok": False, "kind": "adapter_error", "error": f"{type(exc).__name__}: {exc}",
                         "traceback": traceback.format_exc(limit=8)}
+                if _raised_by_adapter_code(exc):
+                    resp["adapter_code"] = True
         proto.write(json.dumps(resp) + "\n")
 
 

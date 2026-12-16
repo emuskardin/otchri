@@ -9,8 +9,7 @@ from typing import Any
 from otchri.learning.checks.pipeline import Check, Stage, Stop
 from otchri.learning.heuristics import growth
 
-GROWTH_ROUNDS = 3  # hypotheses in a row over which a pump chain must keep growing before it is checked
-GROWTH_QUERIES = 150  # most words a check of a growing pump chain runs on the system
+DEFAULT_COUNTER_ROUNDS = 3  # hypotheses in a row over which a pump chain must keep growing before it is checked
 
 
 class StateBudget(Check):
@@ -38,28 +37,33 @@ class Growth(Check):
     stages = frozenset({Stage.ON_HYPOTHESIS})
 
     def __init__(self, observe: Callable[[list[str]], tuple[list[str], list[Any]]],
-                 diagnosing: Callable[[], AbstractContextManager], report: Callable[[dict[str, Any]], None]):
+                 diagnosing: Callable[[], AbstractContextManager], report: Callable[[dict[str, Any]], None], *,
+                 rounds: int = DEFAULT_COUNTER_ROUNDS, max_queries: int = growth.DEFAULT_MAX_QUERIES):
         """Check counting segments on the system.
 
         :param observe: Answers a word through the job's cache (the words checked are evidence for learning too),
                         with the raw observation after each input.
         :param diagnosing: Context the job is in while a segment is checked.
         :param report: Receives each check's segment, tail, cause and query count.
+        :param rounds: Hypotheses in a row over which a pump chain must grow before it is checked.
+        :param max_queries: Most words one check runs on the system.
         :return: None.
         """
         self.observe, self.diagnosing, self.report = observe, diagnosing, report
+        self.rounds, self.max_queries = rounds, max_queries
         self._tails: list[dict[tuple[str, ...], int]] = []
         self._cleared: dict[tuple[str, ...], int] = {}  # segments the system did not confirm, at their tail then
 
     def on_hypothesis(self, model: dict[str, Any], chains: list[dict[str, Any]] | None) -> None:
         """Check the segment whose pump chain grew in each of the last rounds. Raises Stop("unbounded_state")."""
-        self._tails = [*self._tails[-(GROWTH_ROUNDS - 1):], {tuple(c["segment"]): c["tail"] for c in chains or ()}]
-        for seg, tails in growth.counting(self._tails, GROWTH_ROUNDS):
+        keep = self.rounds - 1  # earlier rounds kept next to this one
+        self._tails = [*(self._tails[-keep:] if keep else []), {tuple(c["segment"]): c["tail"] for c in chains or ()}]
+        for seg, tails in growth.counting(self._tails, self.rounds):
             tail = tails[-1]
             if seg in self._cleared and tail < self._cleared[seg] + growth.SUSPECT:
                 continue  # checked already, and the system did not confirm it
             with self.diagnosing():
-                diagnosis = growth.diagnose(model, self.observe, segment=list(seg), max_queries=GROWTH_QUERIES)
+                diagnosis = growth.diagnose(model, self.observe, segment=list(seg), max_queries=self.max_queries)
             self.report({"segment": list(seg), "tail": tail, "cause": diagnosis["cause"],
                          "diagnostic_queries": diagnosis.get("queries", 0)})
             if diagnosis["cause"] in ("counter", "nesting"):

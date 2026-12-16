@@ -11,10 +11,14 @@ from otchri.analysis.model import labels_for_snapshot
 from otchri.analysis.properties import parse as parse_properties
 from otchri.core.inputs import InputAbstraction, unknown_inputs
 from otchri.core.project import Project
+from otchri.learning.checks.hypothesis import DEFAULT_COUNTER_ROUNDS
+from otchri.learning.heuristics import growth
 from otchri.learning.heuristics.bounds import Bounds
 from otchri.learning.jobs.batch import AdapterBatch
 from otchri.learning.jobs.job import ALGORITHMS, DEFAULT_MAX_OUTPUTS, DEFAULT_MAX_STATES, LearningJob
+from otchri.learning.jobs.progress import DEFAULT_LIKELY_FINAL_FACTOR, DEFAULT_LIKELY_FINAL_MIN_TESTS
 from otchri.learning.system import oracles, parallel
+from otchri.learning.system.sul import DEFAULT_TERMINAL_AUDIT_EVERY
 
 log = logging.getLogger("otchri")
 
@@ -136,7 +140,11 @@ class JobRegistry:
                seed: int = 1, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False,
                walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
                bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True,
-               properties: list[dict[str, Any]] | None = None, verify: str | None = None) -> LearningJob:
+               properties: list[dict[str, Any]] | None = None, verify: str | None = None,
+               counter_rounds: int = DEFAULT_COUNTER_ROUNDS, counter_queries: int = growth.DEFAULT_MAX_QUERIES,
+               terminal_audit_every: int = DEFAULT_TERMINAL_AUDIT_EVERY,
+               likely_final_factor: float = DEFAULT_LIKELY_FINAL_FACTOR,
+               likely_final_min_tests: int = DEFAULT_LIKELY_FINAL_MIN_TESTS) -> LearningJob:
         """Resolve the current learning configuration and launch a job.
 
         :param algorithm: AALpy learning algorithm.
@@ -155,6 +163,12 @@ class JobRegistry:
         :param stop_on_counter: Stop when a growing pump chain is confirmed on the system as a counter or a stack.
         :param properties: Safety properties to check on every hypothesis (see otchri.analysis.properties.parse).
         :param verify: A finished job whose model to check instead of learning one (its alphabet and bounds).
+        :param counter_rounds: Hypotheses in a row over which a pump chain must grow before it is checked.
+        :param counter_queries: Most words one check of a growing pump chain runs.
+        :param terminal_audit_every: One in this many queries cut at a terminal output runs to the end.
+        :param likely_final_factor: At a time limit, the latest hypothesis is likely final if it passed this many
+                                    times the tests any earlier round needed...
+        :param likely_final_min_tests: ...and at least this many.
         :return: The started background job.
         """
         self.project._require_mapper()
@@ -172,8 +186,8 @@ class JobRegistry:
         unknown = [a for a in alphabet if a not in inputs]
         if unknown:
             raise ValueError(unknown_inputs(unknown, inputs))
-        if bounds:
-            Bounds(bounds, alphabet)  # validate before the job starts
+        prefix_length = Bounds(bounds, alphabet).prefix_length if bounds else None  # validated before the job starts
+        view = self.project.view(alphabet, prefix_length=prefix_length)
         scenarios = [s["test"] for s in self.project.scenarios(for_learning=True)
                      if all(a in alphabet for a in s["inputs"])]
         if oracle == "auto":
@@ -186,6 +200,10 @@ class JobRegistry:
                                  "walks_per_scenario": walks_per_scenario,
                                  "walk_len": walk_len, "max_states": max_states, "max_outputs": max_outputs,
                                  "seed": seed, "workers": workers, "time_limit_s": time_limit_s,
+                                 "counter_rounds": counter_rounds, "counter_queries": counter_queries,
+                                 "terminal_audit_every": terminal_audit_every,
+                                 "likely_final_factor": likely_final_factor,
+                                 "likely_final_min_tests": likely_final_min_tests,
                                  **({"bounds": bounds} if bounds else {}),
                                  **({} if stop_on_counter else {"stop_on_counter": False}),
                                  **({"properties": parse_properties(properties)} if properties else {}),
@@ -194,7 +212,8 @@ class JobRegistry:
                                  "mapper_id": self.project.mapper_id,
                                  # the groups as fitted to this adapter version, not as saved for an earlier one
                                  "input_partition": self.project.input_abstraction().partition}, scenarios,
-                  checked=checked)
+                  checked=checked, view=view)
+        job.stored_conflicts = len(view.conflicts)
         if owns_target:
             self.project.claim_target(job.id, job.stop_event.set)
         try:
@@ -262,7 +281,11 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
                   walk_len: int = oracles.DEFAULT_WALK_LEN,
                   walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
                   max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = DEFAULT_MAX_OUTPUTS,
-                  properties: list[dict[str, Any]] | None = None, **_: Any) -> None:
+                  properties: list[dict[str, Any]] | None = None, counter_rounds: int = DEFAULT_COUNTER_ROUNDS,
+                  counter_queries: int = growth.DEFAULT_MAX_QUERIES,
+                  terminal_audit_every: int = DEFAULT_TERMINAL_AUDIT_EVERY,
+                  likely_final_factor: float = DEFAULT_LIKELY_FINAL_FACTOR,
+                  likely_final_min_tests: int = DEFAULT_LIKELY_FINAL_MIN_TESTS, **_: Any) -> None:
     """Reject invalid learning options before starting a job.
 
     :param algorithm: AALpy learning algorithm.
@@ -275,6 +298,11 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
     :param max_states: Maximum allowed hypothesis states, or None for no limit.
     :param max_outputs: Maximum allowed distinct output symbols.
     :param properties: Safety properties to check while learning, if any.
+    :param counter_rounds: Hypotheses in a row over which a pump chain must grow before it is checked.
+    :param counter_queries: Most words one check of a growing pump chain runs.
+    :param terminal_audit_every: One in this many queries cut at a terminal output runs to the end.
+    :param likely_final_factor: Multiple of the longest earlier test count a likely final hypothesis passed.
+    :param likely_final_min_tests: Fewest tests a likely final hypothesis passed.
     :param _: Additional options validated during job creation.
     :return: None.
     """
@@ -289,7 +317,11 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
         raise ValueError("time_limit_s must be positive (or left out for no limit)")
     for key, value, least in (("walks_per_state", walks_per_state, 0), ("walk_len", walk_len, 1),
                               ("walks_per_scenario", walks_per_scenario, 0),
-                              ("max_states", max_states, 1), ("max_outputs", max_outputs, 1)):
+                              ("max_states", max_states, 1), ("max_outputs", max_outputs, 1),
+                              ("counter_rounds", counter_rounds, 2), ("counter_queries", counter_queries, 1),
+                              ("terminal_audit_every", terminal_audit_every, 1),
+                              ("likely_final_factor", likely_final_factor, 0),
+                              ("likely_final_min_tests", likely_final_min_tests, 0)):
         if value is None and key == "max_states":
             continue  # no state cap
         if value < least:
