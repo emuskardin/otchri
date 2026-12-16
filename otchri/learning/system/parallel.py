@@ -10,7 +10,8 @@ Two checks guard this:
 1. Before a job uses N workers, ``check`` runs a set of words one at a time (the reference), then on all workers
    at once in lockstep. The workers reset and take each step together. The final round repeats the same word on all
    workers. Every concurrent run must match the reference for the same concrete steps. Failed checks fall back to
-   one worker.
+   one worker. Each run made one at a time is handed to ``admit`` as soon as it is made, so it enters the job's
+   evidence through the job's checks of new runs.
 2. During the job, ``confirm`` re-runs a conflict that involves a parallel run twice, on one worker. If the two
    replays agree and reproduce the other side of the conflict, the job marks all its parallel runs interfered and
    reports the evidence.
@@ -138,7 +139,8 @@ def _words(view: View, alphabet: list[str], n: int, walk_len: int, rng: random.R
 
 def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list[str], walk_len: int,
           seed: int, check_running: Callable[[], None] | None = None, *, job_id: str | None = None,
-          bounds: Bounds | None = None) -> dict[str, Any]:
+          bounds: Bounds | None = None,
+          admit: Callable[[tuple, list[str], int], None] = lambda inputs, outputs, run_id: None) -> dict[str, Any]:
     """Compare isolated execution with concurrent execution of the same concrete steps.
 
     :param project: Project that runs and records the experiments.
@@ -150,6 +152,8 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     :param check_running: Optional callback that raises when execution should stop.
     :param job_id: Job that scheduled the comparison, if any.
     :param bounds: Limits on the inputs the job can send to the system.
+    :param admit: Receives the abstract inputs, outputs and run ID of each run made one at a time, when it is made;
+                  may raise (the job's checks of new runs stop on a conflict).
     :return: Independence result with any observed discrepancies or errors.
     """
     n, rng, ab = len(hosts), random.Random(seed), view.abstraction
@@ -158,7 +162,10 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     if bounds:
         words = [bounds.split(word)[0] for word in words]
     steps = {word: [ab.parse(a, rng) for a in word] for word in dict.fromkeys(words)}
-    reference = {w: _sequential(project, chosen, check_running, job_id=job_id)[1] for w, chosen in steps.items()}
+    reference = {}
+    for w, chosen in steps.items():
+        run_id, reference[w] = _sequential(project, chosen, check_running, job_id=job_id)
+        admit(w, reference[w], run_id)
     rounds = [[words[(r * n + i) % len(words)] for i in range(n)] for r in range(-(-len(words) // n))]
     rounds.append([max(words, key=len)] * n)  # all workers on the same word: collisions on names, files, accounts
     runs: list[int] = []
@@ -191,7 +198,9 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
     for d in differences[:3]:
         record = project.store.run(d["run_id"])
         chosen = [(s["input"], s.get("params", {})) for s in record["steps"][:len(d["inputs"])]]
-        d["alone_again"] = _sequential(project, chosen, check_running, job_id=job_id)[1][-1]
+        run_id, again = _sequential(project, chosen, check_running, job_id=job_id)
+        d["alone_again"] = again[-1]
+        admit(tuple(d["inputs"]), again, run_id)
     out.update(differences=differences[:3], different_runs=len(differences), errors=errors[:3])
     out["explanation"] = (
         "Run at the same time, the workers did not answer as they do one at a time, so they share something: a "

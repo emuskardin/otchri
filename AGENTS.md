@@ -174,6 +174,23 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
 - none
 
 **2026-12-16**
+- change: every counterexample is sent again with other parameter classes in one place, the pipeline's
+  `recheck` hook (`ProjectSUL.recheck`), before the learner sees it.
+  - Before, `check_batch` (live and cached tests) and `StoredTraces` each did it, and property counterexamples
+    skipped it.
+  - A cached answer whose word has a step the bounds block is rechecked now, matching the stored run on the steps
+    sent. The replay runs past a terminal output.
+  - POST_EQUIVALENCE checks no longer query, as the stage says
+    (`learning/checks/pipeline.py`, `checks/equivalence.py`, `system/sul.py`).
+- change: worker isolation hands each run made one at a time to `ProjectSUL.admit`, so the run goes through the
+  on-run checks as it is made. The job no longer rebuilds the view and runs preflight a second time after the
+  isolation probes.
+  - A conflict with stored evidence now stops the job before the concurrent rounds, and no longer claims the
+    conflict was already in the stored traces (`before_first_query`).
+  - `seeded_traces` counts only the traces stored before the job (`system/parallel.py`, `jobs/job.py`).
+- change: the time-limit report compares the latest hypothesis with the stored traces through the pipeline's
+  POST_EQUIVALENCE stage (`CheckPipeline.stored_cex`), instead of calling `ProjectSUL.refute` itself and switching
+  the job to a `stored_traces` phase while it builds the report (`jobs/progress.py`).
 - add: fixed MCP workflow tests and seeded tool sequences for KV and L#. Generated Mealy targets exercise both
   learners and are checked against their reference tables independently of Otchri's model analysis
   (`tests/e2e/test_mcp_workflows.py`, `tests/e2e/test_seeded_mcp.py`).

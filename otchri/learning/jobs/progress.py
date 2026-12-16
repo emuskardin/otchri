@@ -359,13 +359,10 @@ class JobProgress:
         passed = tests["passed"]
         longest = max(self._cex_tests, default=0)
         likely = passed >= max(LIKELY_FINAL_FACTOR * longest, LIKELY_FINAL_MIN_TESTS)
-        stored = None
-        if likely and self._sul is not None:
-            self._set_phase("stored_traces")
-            stored = self._sul.refute(model_from_dict(self._latest))
+        stored = self.pipeline.stored_cex(model_from_dict(self._latest)) if likely else None
         out |= {"equivalence_tests": tests, "longest_earlier_search": longest, "likely_final": likely}
         if stored is not None:
-            word, run_id = stored
+            word, run_id = stored.word, stored.run_id
             return out | {"likely_final": False, "contradicting_run": run_id, "contradicting_word": list(word),
                           "note": f"Time ran out while checking the {out['hypothesis_states']}-state hypothesis, and "
                                   f"stored run {run_id} contradicts it. Learn again with a longer time limit."}

@@ -255,6 +255,59 @@ def test_independence_replays_the_same_parameter_classes(project, tmp_path):
         hosts[1].close()
 
 
+def test_independence_hands_each_run_made_alone_to_admit(project, tmp_path):
+    # The isolation check gives every run it made one at a time to `admit`, with its abstract inputs and outputs,
+    # so a job adds it to its evidence through the on-run checks.
+    load_counter(project, tmp_path)
+    admitted = []
+    hosts = project.worker_hosts(2)
+    try:
+        result = parallel.check(project, project.view(), hosts, ["inc", "dec"], 3, seed=1,
+                                admit=lambda *run: admitted.append(run))
+    finally:
+        hosts[1].close()
+    assert result["ok"], result
+    assert admitted and len(admitted) == len({inputs for inputs, _, _ in admitted})
+    for inputs, outputs, run_id in admitted:
+        stored = project.store.run(run_id)
+        assert stored["purpose"] == "independence" and "worker" not in stored
+        assert tuple(stored["inputs"]) == inputs and len(outputs) == len(inputs)
+
+
+FLIP = textwrap.dedent("""
+    from otchri.adapter import Adapter, action
+
+    class Flip(Adapter):
+        calls = 0
+
+        def reset(self):
+            pass
+
+        @action()
+        def ping(self):
+            Flip.calls += 1
+            return "even" if Flip.calls % 2 == 0 else "odd"
+""")
+
+
+def test_isolation_run_that_conflicts_stops_before_the_concurrent_runs(project, tmp_path, monkeypatch):
+    # A run the isolation check makes alone goes through the job's on-run checks at once: one that contradicts the
+    # stored evidence stops the job with a conflict before any concurrent round, and the report does not claim the
+    # conflict was in the stored traces before the job.
+    (tmp_path / "flip.py").write_text(FLIP)
+    (tmp_path / "mapper.py").write_text("def abstract(raw): return raw\n")
+    project.load_adapter(tmp_path / "flip.py")  # validation stores ping / odd
+    project.set_mapper(tmp_path / "mapper.py")
+    monkeypatch.setattr(parallel, "_words", lambda *args: [("ping",), ("ping", "ping")])
+    job = JobRegistry(project).start(workers=2, walks_per_state=0)
+    status = wait_job(job)
+    assert status["status"] == "needs_refinement", status
+    assert status["refinement_report"]["kind"] in ("conflict", "nondeterministic")
+    assert "before_first_query" not in status["refinement_report"]
+    runs = [r for r in project.store.list_runs(limit=100) if r.get("job_id") == job.id]
+    assert not any("worker" in r for r in runs if r["purpose"] == "independence")
+
+
 def test_shared_state_fails_the_independence_check_and_learns_on_one_worker(project, tmp_path):
     # Share worker state and verify isolation fails, affected traces are excluded, and serial learning succeeds.
     _vault(project, tmp_path, shared=True)

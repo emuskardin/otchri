@@ -106,7 +106,9 @@ class LearningJob(JobProgress):
         self.bounds = Bounds(specs, params.get("alphabet")) if specs else None  # validated when the job started
         # the job's checks; _learn adds them (otchri.learning.checks), each round's record becomes a `checks` event
         self.pipeline = CheckPipeline(queries=self._recorded_queries,
-                                 on_round=lambda ran: self._emit({"type": "checks", "round": self.round, "ran": ran}))
+                                      on_round=lambda ran: self._emit({"type": "checks", "round": self.round,
+                                                                       "ran": ran}),
+                                      recheck=lambda cex: self._sul.recheck(cex.word, cex.run_id))
 
     @classmethod
     def restore(cls, project: Project, job_id: str, events: list[dict[str, Any]]) -> LearningJob:
@@ -309,12 +311,13 @@ class LearningJob(JobProgress):
             self._set_phase("membership")
 
     # -- parallel workers -------------------------------------------------------------------------------------------
-    def _start_workers(self, view: View, sul: ProjectSUL) -> bool:
-        """Start additional workers and verify isolation before using them.
+    def _start_workers(self, view: View, sul: ProjectSUL) -> None:
+        """Start additional workers and verify isolation before using them. The isolation check's runs made one at
+        a time enter the job's evidence through ``sul.admit`` (the ON_RUN checks) as they are made.
 
         :param view: Observation view used to choose independence tests.
         :param sul: System adapter that will use the worker pool.
-        :return: Whether isolation probes ran and may have added evidence.
+        :return: None.
         """
         p, n = self.project, self.params.get("workers", 1)
         known = p.store.get_meta("independence", {}).get(p.adapter_id)
@@ -324,7 +327,7 @@ class LearningJob(JobProgress):
             self.independence = {"ok": False, "workers": n, "errors": [f"starting the workers: {exc}"],
                                  "next": "Give each worker its own resources (self.worker), or use workers=1."}
             self._emit({"type": "independence", **self.independence, "result": self.independence})
-            return False
+            return
         sul.hosts = hosts
         scope = self._independence_scope()
         reuse_isolation = known and known["ok"] and known["workers"] >= n and known.get("scope") == scope
@@ -334,7 +337,7 @@ class LearningJob(JobProgress):
             self._emit({"type": "independence_check", "workers": n})
             self.independence = parallel.check(p, view, hosts, self.params["alphabet"], self.params["walk_len"],
                                                self.params["seed"], sul._check_can_start, job_id=self.id,
-                                               bounds=self.bounds)
+                                               bounds=self.bounds, admit=sul.admit)
             self._remember_independence(self.independence)
         self._emit({"type": "independence", **self.independence, "result": self.independence})
         if not self.independence["ok"]:
@@ -342,7 +345,6 @@ class LearningJob(JobProgress):
         else:
             self.workers = n
             sul.pool = ThreadPoolExecutor(max_workers=n, thread_name_prefix=self.id)
-        return not reuse_isolation
 
     def _stop_workers(self, sul: ProjectSUL) -> None:
         """Shut down the pool and close the additional worker processes.
@@ -422,7 +424,7 @@ class LearningJob(JobProgress):
                     self.project.release_target(self.id)
 
     def _setup(self) -> tuple[ProjectSUL, Oracle]:
-        """Check stored evidence before and after any isolation probes, then build the equivalence oracle.
+        """Check the stored evidence, start any workers, then build the equivalence oracle.
 
         :return: The system adapter and the equivalence oracle.
         """
@@ -439,12 +441,7 @@ class LearningJob(JobProgress):
         sul.deadline = self.deadline
         if params.get("workers", 1) > 1:
             self._set_phase("worker_isolation")
-            if self._start_workers(view, sul):
-                self._set_phase("preflight")
-                # Isolation probes store sequential runs even when the concurrent runs are discarded.
-                view = self._learning_view()
-                self.pipeline.preflight(view)
-                sul.tree = view.tree
+            self._start_workers(view, sul)
         inner = oracles.build(params["oracle"], params["alphabet"], sul, scenarios=self.scenarios,
                               walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
                               walks_per_scenario=params.get("walks_per_scenario", oracles.DEFAULT_WALKS_PER_SCENARIO),
@@ -463,7 +460,7 @@ class LearningJob(JobProgress):
         if self.params.get("properties"):
             self.pipeline.add(equivalence.Properties(sul.run_exact, self.bounds, self.params["properties"],
                                                 self._on_violation))
-        self.pipeline.add(equivalence.Equivalence(inner), equivalence.StoredTraces(sul.refute, sul.recheck_classes))
+        self.pipeline.add(equivalence.Equivalence(inner), equivalence.StoredTraces(sul.refute))
 
     def _learn(self) -> str:
         """Learn a model with AALpy and persist it.

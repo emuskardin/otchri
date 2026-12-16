@@ -11,14 +11,17 @@ from conftest import VAULT, call_tools, load_counter
 from conftest import wait_job as _wait
 
 from otchri.adapter.host import AdapterError
+from otchri.analysis.properties import parse
 from otchri.core.inputs import InputAbstraction, Scenario
 from otchri.core.project import AbstractRun, View
 from otchri.core.store import COMPLETE, Trace
-from otchri.learning.checks.equivalence import StoredTraces
-from otchri.learning.checks.pipeline import Stop
+from otchri.learning.checks.equivalence import Equivalence, Properties, StoredTraces
+from otchri.learning.checks.pipeline import CheckPipeline, Stop
+from otchri.learning.heuristics.bounds import BOUNDED, Bounds
 from otchri.learning.heuristics.refinement import json_diff, probe_params, symbol_diff, variety_report, volatility
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
+from otchri.learning.system.oracles import ScenarioOracle
 from otchri.learning.system.sul import ProjectSUL
 
 
@@ -83,27 +86,53 @@ def _vault_sul(vault):
 ALWAYS_OK = MealyMachine.from_state_setup({"s0": {a: ("ok", "s0") for a in ("open", "take", "close")}})
 
 
-@pytest.mark.parametrize("source", ["live", "stored", "stored_traces"])
+def _rechecking(sul, check):
+    """A pipeline of one check whose counterexamples go through the SUL's recheck, as in a job."""
+    return CheckPipeline([check], recheck=lambda cex: sul.recheck(cex.word, cex.run_id))
+
+
+@pytest.mark.parametrize("source", ["live", "stored", "stored_traces", "property"])
 def test_a_counterexample_is_sent_again_with_other_classes(vault, source):
     # A counterexample through an input that stands for several classes is sent once more with the other classes.
     # When they behave differently that is a conflict naming the input, whatever the learner: L# seldom repeats a
     # word, so without this every class drawn is a fact to explain and the model grows. The counterexample may come
-    # from a live test, a stored answer to a test, or the final comparison with the stored traces.
+    # from a live test, a stored answer to a test, the comparison with the stored traces, or a property witness.
     if source != "live":
         vault.run_word(["open(code=wrong)", "take"])
     sul = _vault_sul(vault)
+    alphabet = ["open", "take", "close"]
+    check = {
+        "live": lambda: Equivalence(ScenarioOracle(alphabet, sul, [
+            Scenario(("open", "take"), {0: (("open", {"code": "wrong"}),)})])),
+        "stored": lambda: Equivalence(ScenarioOracle(alphabet, sul, [["open", "take"]])),
+        "stored_traces": lambda: StoredTraces(sul.refute),
+        "property": lambda: Properties(sul.run_exact, None, parse([{"kind": "never", "target": "^open / ok"}]),
+                                       lambda *violation: None),
+    }[source]()
     with pytest.raises(Stop) as stop:
-        if source == "live":
-            sul.check_batch([Scenario(("open", "take"), {0: (("open", {"code": "wrong"}),)})], ALWAYS_OK)
-        elif source == "stored":
-            sul.check_batch([("open", "take")], ALWAYS_OK)
-        else:
-            StoredTraces(sul.refute, sul.recheck_classes).find_cex(ALWAYS_OK)
+        _rechecking(sul, check).find_cex(ALWAYS_OK)
     conflict = stop.value.conflict
     assert stop.value.kind == "conflict" and conflict.inputs == ("open",)
     assert {conflict.known, conflict.observed} == {"ok", "no"}
     codes = {vault.store.run(r)["steps"][0]["params"]["code"] for r in (conflict.known_run, conflict.observed_run)}
     assert "wrong" in codes and codes & {"right", "right_spaced"}
+
+
+def test_a_counterexample_with_a_blocked_step_is_sent_again(vault):
+    # A stored answer to a test whose word has a step the bounds block is sent again with other classes too: the
+    # blocked step is not sent, the others are matched with the stored run that answered them.
+    vault.run_word(["close", "open(code=wrong)"])
+    bounds = Bounds([{"up": ["close"], "max": 1}], ["open", "take", "close"])
+    job = LearningJob(vault, {})
+    sul = ProjectSUL(vault, vault.view(prefix_length=bounds.prefix_length), job.stop_event, 10, random.Random(0),
+                     job.counts, bounds=bounds)
+    hypothesis = MealyMachine.from_state_setup({
+        "s0": {"open": ("ok", "s0"), "take": ("ok", "s0"), "close": ("ok", "s1")},
+        "s1": {"open": ("ok", "s1"), "take": ("ok", "s1"), "close": (BOUNDED, "s1")}})
+    check = Equivalence(ScenarioOracle(["open", "take", "close"], sul, [["close", "close", "open"]]))
+    with pytest.raises(Stop) as stop:
+        _rechecking(sul, check).find_cex(hypothesis)
+    assert stop.value.kind == "conflict" and stop.value.conflict.inputs == ("close", "open")
 
 
 def test_a_counterexample_whose_classes_agree_is_returned(vault):
@@ -114,10 +143,15 @@ def test_a_counterexample_whose_classes_agree_is_returned(vault):
     closed = MealyMachine.from_state_setup({"s0": {"open[right]": ("ok", "s0"), "open[wrong]": ("no", "s0"),
                                                    "take": ("no", "s0"), "close": ("ok", "s0")}})
     sul = _vault_sul(vault)
-    assert sul.check_batch([("open[right]", "take")], closed)[0] == (("open[right]", "take"),) * 2
+    alphabet = ["open[right]", "open[wrong]", "take", "close"]
+
+    def first_cex(word):
+        return _rechecking(sul, Equivalence(ScenarioOracle(alphabet, sul, [word]))).find_cex(closed)
+
+    assert first_cex(["open[right]", "take"]).word == ("open[right]", "take")
     runs = vault.store.list_runs(limit=10)
     assert len(runs) == 2 and {tuple(r["inputs"]) for r in runs} == {("open", "take")}
-    assert sul.check_batch([("open[wrong]", "open[right]", "take")], closed)[0] is not None
+    assert first_cex(["open[wrong]", "open[right]", "take"]) is not None
     assert len(vault.store.list_runs(limit=10)) == 4  # the word has open[right] again: sent once more
 
 

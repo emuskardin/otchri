@@ -61,8 +61,6 @@ class CheckingOracle(Oracle):
         return cex.word
 
 
-
-
 class Properties(Check):
     """Check the properties on each hypothesis before its equivalence tests.
 
@@ -105,7 +103,7 @@ class Properties(Check):
             outputs, run_id = self.run_exact(word, expected=expected)
             for i, (actual, predicted) in enumerate(zip(outputs, expected, strict=True)):
                 if actual != predicted:
-                    return Counterexample(word[:i + 1], f"property: {name}")
+                    return Counterexample(word[:i + 1], f"property: {name}", run_id)
             self.on_violation(name, word, outputs, run_id)
             self._confirmed.add(name)
         return None
@@ -142,11 +140,9 @@ class StoredTraces(Check):
     stages = frozenset({Stage.POST_EQUIVALENCE})
     phase = "stored_traces"
 
-    def __init__(self, refute: Callable[[Any], tuple[tuple[str, ...], int | None] | None],
-                 recheck: Callable[[tuple, int | None], None] = lambda word, run_id: None):
-        """:param refute: Finds a shortest stored word the hypothesis gets wrong (``ProjectSUL.refute``).
-        :param recheck: Sends that word again with other parameter classes (``ProjectSUL.recheck_classes``)."""
-        self.refute, self.recheck = refute, recheck
+    def __init__(self, refute: Callable[[Any], tuple[tuple[str, ...], int | None] | None]):
+        """:param refute: Finds a shortest stored word the hypothesis gets wrong (``ProjectSUL.refute``)."""
+        self.refute = refute
 
     def find_cex(self, hypothesis) -> Counterexample | None:
         """Compare the hypothesis with the stored traces."""
@@ -154,5 +150,4 @@ class StoredTraces(Check):
         if stored is None:
             return None
         word, run_id = stored
-        self.recheck(tuple(word), run_id)
         return Counterexample(tuple(word), "stored trace", run_id)

@@ -10,8 +10,10 @@ A job runs its checks at fixed stages of the learning loop:
   FINAL             what job_status shows from the job's model and events (also for jobs of earlier sessions)
 
 A check either lets learning go on, returns a counterexample (equivalence stages), or raises ``Stop`` with the
-evidence for a report. Checks of one stage run in the order they were added. The pipeline records what each check
-of a round did and emits it as one ``checks`` event per round.
+evidence for a report. Checks of one stage run in the order they were added; in EQUIVALENCE the properties come
+first. Every counterexample, whichever check found it, goes through ``recheck`` before the learner sees it: the job
+sends it again with other parameter classes, which can turn it into a conflict. The pipeline records what each
+check of a round did and emits it as one ``checks`` event per round.
 """
 
 from __future__ import annotations
@@ -93,17 +95,21 @@ class CheckPipeline:
     """A job's checks, run stage by stage, with a record of what each did in the current round."""
 
     def __init__(self, checks: Iterable[Check] = (), *, queries: Callable[[], int] = lambda: 0,
-                 on_round: Callable[[dict[str, Any]], None] | None = None):
+                 on_round: Callable[[dict[str, Any]], None] | None = None,
+                 recheck: Callable[[Counterexample], None] = lambda cex: None):
         """Collect checks.
 
         :param checks: Checks in the order they run within a stage.
         :param queries: Reads the job's count of system queries, to charge each check what it ran.
         :param on_round: Receives ``{check name: {outcome, queries}}`` at the end of each round.
+        :param recheck: Receives each counterexample before it is returned; may raise Stop (a conflict). Its queries
+                        are charged to the check that found the counterexample.
         :return: None.
         """
         self.checks = list(checks)
         self.queries = queries
         self.on_round = on_round
+        self.recheck = recheck
         self.trace: dict[str, dict[str, Any]] = {}
 
     def add(self, *checks: Check) -> None:
@@ -149,12 +155,37 @@ class CheckPipeline:
             for check in self.at(stage):
                 if check.phase:
                     set_phase(check.phase)
-                cex = self._traced(check, check.find_cex, hypothesis)
+                cex = self._traced(check, self._rechecked, check, hypothesis)
                 if cex is not None:
                     self._end_round()
                     return cex
         self._end_round()
         return None
+
+    def stored_cex(self, hypothesis) -> Counterexample | None:
+        """Run the POST_EQUIVALENCE checks alone, outside a round and without ``recheck``: they read stored
+        evidence only, so this sends no query (for a report after the time limit).
+
+        :param hypothesis: AALpy hypothesis.
+        :return: The first counterexample, or None.
+        """
+        for check in self.at(Stage.POST_EQUIVALENCE):
+            cex = check.find_cex(hypothesis)
+            if cex is not None:
+                return cex
+        return None
+
+    def _rechecked(self, check: Check, hypothesis) -> Counterexample | None:
+        """Run one equivalence check and pass its counterexample through ``recheck``.
+
+        :param check: The check.
+        :param hypothesis: AALpy hypothesis.
+        :return: The counterexample, or None.
+        """
+        cex = check.find_cex(hypothesis)
+        if cex is not None:
+            self.recheck(cex)
+        return cex
 
     def _traced(self, check: Check, method: Callable[..., Any], *args: Any) -> Any:
         """Run one check's method and record its outcome and the queries it ran.

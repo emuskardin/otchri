@@ -408,11 +408,36 @@ class ProjectSUL(SUL):
             self.counts["queries"] += 1
             self.counts["steps"] += len(symbols)
             self._count_synthetic(sum(mask or ()))
-            self.project.remember_symbols(self.mapper_id, run_id, symbols)
-            if parallel:
-                self._parallel_runs.add(run_id)
-            conflicts = self.tree.insert(inputs, symbols, run_id, replace_runs=() if parallel else self._parallel_runs)
-            self.checks.on_run(Seen(tuple(inputs), symbols, observed_outputs, run_id, conflicts))
+            self._insert(tuple(inputs), symbols, observed_outputs, run_id, parallel)
+
+    def admit(self, inputs: tuple, symbols: list[str], run_id: int) -> None:
+        """Add a run made outside this SUL, one at a time (worker isolation's reference runs), to the job's
+        evidence. It goes through the ON_RUN checks like the SUL's own runs, but is not counted as SUL work.
+
+        :param inputs: Abstract inputs that reached the system.
+        :param symbols: Their output symbols.
+        :param run_id: Persistent ID of the run.
+        :return: None; raises Stop when a check stops on the run.
+        """
+        with self._lock:
+            self._insert(tuple(inputs), list(symbols), symbols, run_id, parallel=False)
+
+    def _insert(self, inputs: tuple, symbols: list[str], observed_outputs: Iterable[str], run_id: int,
+                parallel: bool) -> None:
+        """Put a run into the observation tree and run the ON_RUN checks on it. Call with the lock held.
+
+        :param inputs: Abstract inputs that reached the system.
+        :param symbols: Their output symbols.
+        :param observed_outputs: Every output answered, the bounded ones included.
+        :param run_id: Persistent ID of the run.
+        :param parallel: Whether other workers were active during the run.
+        :return: None.
+        """
+        self.project.remember_symbols(self.mapper_id, run_id, symbols)
+        if parallel:
+            self._parallel_runs.add(run_id)
+        conflicts = self.tree.insert(inputs, symbols, run_id, replace_runs=() if parallel else self._parallel_runs)
+        self.checks.on_run(Seen(inputs, symbols, observed_outputs, run_id, conflicts))
 
     # -- equivalence tests ---------------------------------------------------------------------------------------
     def first_cex(self, tests: Iterable[tuple | Scenario], hypothesis) -> tuple[tuple, tuple] | None:
@@ -447,14 +472,12 @@ class ProjectSUL(SUL):
                 break  # only earlier tests can produce the first counterexample
         results: list[list[str] | Exception | None] = [test.cached for test in tests]
         pending = [(i, test) for i, test in enumerate(tests) if test.cached is None]
-        sent: dict[int, list[tuple[str, Combo]]] = {}  # the parameter classes each live test drew
         if self.pool is not None and len(pending) > 1:
             # A batch fits in the pool. Pick parameter classes in test order before submitting each word.
             futures = {}
             for (i, test), host in zip(pending, self.hosts, strict=False):
-                sent[i] = self._test_steps(test)
-                futures[i] = self.pool.submit(self.execute, test.word, host, test.expected, sent[i], parallel=True,
-                                              audit_terminal=test.audit_terminal)
+                futures[i] = self.pool.submit(self.execute, test.word, host, test.expected, self._test_steps(test),
+                                              parallel=True, audit_terminal=test.audit_terminal)
             wait(list(futures.values()))
             for i, future in futures.items():
                 try:
@@ -466,12 +489,11 @@ class ProjectSUL(SUL):
             if refinements:
                 # Resolve conflicting parallel evidence before acting on another worker's refinement.
                 raise next((stop for stop in refinements if stop.kind == "conflict"), refinements[0])
-        for n, (test, observed) in enumerate(zip(tests, results, strict=True)):
+        for test, observed in zip(tests, results, strict=True):
             if isinstance(observed, Exception):
                 raise observed
             if observed is None:
-                sent[n] = self._test_steps(test)
-                observed = self.execute(test.word, expected=test.expected, steps=sent[n],
+                observed = self.execute(test.word, expected=test.expected, steps=self._test_steps(test),
                                         audit_terminal=test.audit_terminal)
             elif test.cached is not None:
                 with self._lock:
@@ -479,53 +501,48 @@ class ProjectSUL(SUL):
             for i, (actual, predicted) in enumerate(zip(observed, test.expected, strict=False)):
                 if actual != predicted:
                     self.counts["compared"] = self.counts.get("compared", 0) + 1
-                    if n in sent:
-                        self._replay_other_classes(test.word[:i + 1], sent[n][:i + 1], test.audit_terminal)
-                    elif not (self.bounds and any(self.bounds.mask(test.word[:i + 1]))):
-                        self.recheck_classes(test.word[:i + 1], self._stored_run(test.word[:i + 1])[0])
                     return (test.word, test.word[:i + 1]), len(batch) - len(tests)
             if len(observed) != len(test.expected):
                 raise RuntimeError("equivalence test ended without a complete answer or a counterexample")
             self.counts.update(compared=self.counts.get("compared", 0) + 1, passed=self.counts.get("passed", 0) + 1)
         return None, 0
 
-    def recheck_classes(self, word: tuple, run_id: int | None) -> None:
-        """Send a counterexample from stored evidence again with other parameter classes
-        (``_replay_other_classes``).
+    def recheck(self, word: tuple, run_id: int | None = None) -> None:
+        """Send a counterexample again with other parameter classes wherever an input stands for several.
 
-        :param word: The counterexample up to its first wrong output.
-        :param run_id: The stored run that answered it; nothing is sent unless it covers the whole word.
-        :return: None; a conflict stops the job (``Stop``).
-        """
-        record = self.project.store.run(run_id) if run_id is not None else None
-        if record is None or len(record["steps"]) < len(word):
-            return
-        steps = [(st["input"], self.abstraction.complete(st["input"], st.get("params", {})))
-                 for st in record["steps"][:len(word)]]
-        self._replay_other_classes(tuple(word), steps, audit_terminal=False)
-
-    def _replay_other_classes(self, word: tuple, steps: list[tuple[str, Combo]], audit_terminal: bool) -> None:
-        """Send a live counterexample again with other parameter classes wherever an input stands for several.
-
-        Each step of such an input draws one of its classes. When they behave differently, every draw becomes a
-        fact the learner has to explain, and the model grows: the conflict shows only when the same word is
-        answered twice, which L# seldom asks. One replay per counterexample turns that into a conflict report
+        Each step of such an input drew one of its classes. When they behave differently, every draw becomes a fact
+        the learner has to explain, and the model grows: the conflict shows only when the same word is answered
+        twice, which L# seldom asks. One replay per counterexample turns that into a conflict report
         (``parameter_classes_differ``); when the classes behave alike here, the replay agrees and adds evidence.
+        The replay runs the whole word, past a terminal output too. Inputs the bounds block are not sent.
 
         :param word: The counterexample up to its first wrong output.
-        :param steps: The classes its run drew.
-        :param audit_terminal: Whether to continue past a declared terminal output.
+        :param run_id: The run that answered it; by default the stored run behind the word. Nothing is sent unless
+                       that run covers every input that reaches the system.
         :return: None; a conflict stops the job (``Stop``).
         """
+        real, mask = self.bounds.split(word) if self.bounds else (tuple(word), None)
+        if run_id is None:
+            run_id, _ = self._stored_run(real)
+        record = self.project.store.run(run_id) if run_id is not None else None
+        if record is None or len(record["steps"]) < len(real):
+            return
+        stored = iter(record["steps"])
         other, changed = [], False
-        for symbol, (action, combo) in zip(word, steps, strict=True):
-            alternatives = [c for c in self.abstraction.resolve(symbol)[1] if c != combo]
+        for symbol, blocked in zip(word, mask or [False] * len(word), strict=True):
+            action, combos = self.abstraction.resolve(symbol)
+            if blocked:  # never sent: any class will do
+                other.append((action, dict(combos[0])))
+                continue
+            step = next(stored)
+            combo = self.abstraction.complete(step["input"], step.get("params", {}))
+            alternatives = [c for c in combos if c != combo]
             changed = changed or bool(alternatives)
             other.append((action, dict(self.rng.choice(alternatives))) if alternatives else (action, combo))
         if changed:
             # The disagreement already answers the equivalence check even if a replay no longer fits the budget.
             with suppress(BudgetExceeded):
-                self.execute(word, steps=other, audit_terminal=audit_terminal)
+                self.execute(tuple(word), steps=other, audit_terminal=True)
 
     def _prepare_test(self, original: tuple | Scenario, hypothesis) -> _EquivalenceTest:
         """Resolve constraints and predict the outputs of the corresponding abstract word.

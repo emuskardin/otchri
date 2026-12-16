@@ -6,7 +6,6 @@ import pytest
 from conftest import COUNTER_ADAPTER, FIXTURES, MAPPER, load_counter, wait_job
 
 from otchri.analysis import model as analysis
-from otchri.core.store import COMPLETE
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system.sul import ProjectSUL
@@ -108,7 +107,7 @@ def test_bounded_learning_reuses_safe_prefix_and_limits_all_live_runs(counter, a
     job_runs = [run for run in runs if run.get("job_id") == job.id]
     assert job_runs
     probes = [run for run in job_runs if run["purpose"] == "independence"]
-    assert started["seeded_traces"] == 1 + sum(run["status"] == COMPLETE for run in probes)
+    assert started["seeded_traces"] == 1  # stored before the job; isolation runs enter through the on-run checks
     if workers > 1:
         assert {run["worker"] for run in probes if "worker" in run} == {0, 1}
     for run in job_runs:

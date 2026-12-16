@@ -54,7 +54,7 @@ def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path, m
     assert job._sul is None
     assert st["model_status"]["inspectable"] and st["model_status"]["eligible_for_verification"]
     assert not st["model_status"]["checks_completed"]
-    assert st["phases"][-1]["phase"] == "stored_traces"  # the timeout still ran the final stored evidence check
+    assert st["phases"][-1]["phase"] == "equivalence"  # the report compares with the stored traces outside a phase
 
 
 def test_a_check_on_a_cut_short_model_names_it_provisional(project, tmp_path, monkeypatch):

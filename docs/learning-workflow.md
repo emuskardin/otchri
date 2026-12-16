@@ -64,10 +64,8 @@ A different bound requires a new learning job.
 flowchart TD
     Start["Start learning or verify a saved model"] --> Preflight["Preflight the stored evidence"]
     Preflight -->|"worker setup requested"| Isolation["Start workers and check or reuse isolation"]
-    Isolation -->|"isolation probes ran, including one-worker fallback"| Refresh["Refresh eligible evidence and rerun preflight"]
-    Isolation -->|"no probes ran"| Mode{"Job mode"}
+    Isolation -->|"workers ready, or one-worker fallback"| Mode{"Job mode"}
     Preflight -->|"one worker"| Mode
-    Refresh --> Mode
     Mode -->|"learn"| Build["Membership queries build or refine a hypothesis"]
     Mode -->|"verify"| Load["Load the saved model"]
     Build --> Hypothesis["Inspect hypothesis and check the state budget"]
@@ -77,14 +75,15 @@ flowchart TD
     Load --> Properties
     Properties -->|"no model disagreement"| Oracle["Run configured equivalence tests"]
     Oracle -->|"no counterexample"| Stored["Compare with the job's observation tree"]
-    Properties -->|"witness disagrees"| Counterexample{"Counterexample"}
-    Oracle -->|"test disagrees"| Counterexample
-    Stored -->|"trace disagrees"| Counterexample
+    Properties -->|"witness disagrees"| Recheck["Send again with other parameter classes"]
+    Oracle -->|"test disagrees"| Recheck
+    Stored -->|"trace disagrees"| Recheck
+    Recheck -->|"no conflict"| Counterexample{"Counterexample"}
+    Recheck -.->|"replay run"| OnRun
     Counterexample -->|"learn"| Build
     Counterexample -->|"verify"| Refuted["refuted"]
     Stored -->|"all configured checks pass"| Done["done or verified"]
     Preflight -->|"conflict"| Diagnose["Diagnose the conflict, with live replay when needed"]
-    Refresh -->|"conflict"| Diagnose
     Growth -->|"counter or nesting confirmed"| Report["Refinement report"]
     Diagnose --> Report
 
@@ -100,28 +99,30 @@ flowchart TD
     Growth -.-> Query
     Properties -.-> Query
     Oracle -.-> Query
+    Isolation -.->|"runs made one at a time"| OnRun
     OnRun -->|"conflict"| Diagnose
     OnRun -->|"terminal or output-budget violation"| Report
     Preflight -->|"terminal or output-budget violation"| Report
-    Refresh -->|"terminal or output-budget violation"| Report
     Hypothesis -->|"state limit exceeded"| Report
 ```
 
 | Stage | When | Evidence and result |
 |---|---|---|
-| Preflight | At startup and again after isolation probes | Project stored traces to the alphabet and bounds, then check consistency, terminal declarations, and output variety. A conflict can lead to live diagnosis before the learner's first membership query. |
-| Worker isolation | When more than one worker is requested | Start workers and reuse a compatible isolation result or compare sequential and concurrent runs. Admit eligible probes into the job's evidence. On isolation failure, fall back to one worker and retain eligible sequential evidence. |
+| Preflight | Once, at startup | Project stored traces to the alphabet and bounds, then check consistency, terminal declarations, and output variety. A conflict can lead to live diagnosis before the learner's first membership query. |
+| Worker isolation | When more than one worker is requested | Start workers and reuse a compatible isolation result or compare sequential and concurrent runs. Each sequential run enters the job's evidence through the on-run checks as it is made, so a conflict stops the job before the concurrent runs. Concurrent runs that match are accepted for later jobs. On isolation failure, fall back to one worker and keep the sequential evidence. |
 | Membership | When KV or L# builds or refines a hypothesis | Ordinary membership queries can use AALpy's cache and the observation tree. Adaptive queries can use the tree or reset and run live. Bounds and terminal declarations may supply synthetic outputs. |
-| On run | During membership and checks that obtain new observations | Check consistency, terminal declarations, and output variety as runs enter the tree. Some cached bounded answers also go through the output-budget check. |
+| On run | During membership, worker isolation, and checks that obtain new observations | Check consistency, terminal declarations, and output variety as runs enter the tree. Some cached bounded answers also go through the output-budget check. |
 | Hypothesis and growth | On each new learned hypothesis | Snapshot the model and inspect its state count and growing chains. The state budget is checked before optional growth confirmation, which can reuse traces or query the SUL. |
-| Properties | Before the equivalence tests, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch refutes the model. Agreement confirms the violation and checking continues. |
+| Properties | Before the equivalence tests, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch is a counterexample. Agreement confirms the violation and checking continues. |
 | Equivalence | After property checks | Compare scenario or random-W outputs using cached or live answers. Combined mode runs scenarios, scenario-seeded walks, then random-W. Live work can run in parallel. Comparisons consume results in test order. |
-| Stored traces | After the oracle returns without a counterexample | Compare the hypothesis with the observation tree. A disagreement supplies a counterexample. |
+| Stored traces | After the oracle returns without a counterexample | Compare the hypothesis with the observation tree, without queries. A disagreement supplies a counterexample. |
 | Conflict diagnosis | When evidence contains a conflict | Classify differences in input classes or, when needed, replay the concrete inputs from reset. A parallel conflict can trigger sequential confirmation. These live runs count even if preflight found the conflict. |
 
-For an oracle or stored-trace counterexample that uses mixed parameter classes, Otchri can replay the word with
-other classes to check for a conflict. The counterexample still reaches the learner or refutes a verification
-model if the project budget prevents that replay from finishing.
+Every counterexample, from a property witness, an equivalence test or the stored traces, is sent once more before
+it reaches the learner: each input that stands for several parameter classes gets another class than the run that
+answered it, and the replay runs the whole word, past a terminal output too. Inputs the bounds block are not sent.
+A conflict stops the job with a refinement report. The counterexample still reaches the learner or refutes a
+verification model if the project budget prevents that replay from finishing.
 
 `job_status` counts persisted live runs in `system_queries`, including isolation and diagnostic queries, failed
 resets, and interrupted runs that had already started. `reused_from_store` counts used observation-tree answers.
@@ -131,8 +132,8 @@ prefix and synthesize the rest. AALpy's own membership cache can answer calls be
 The `model_status.oracle_comparisons` fields show completed and passed oracle comparisons for the latest snapshot
 and an approximate plan. A completed comparison either matches the entire test or finds a differing prefix.
 Parallel work can finish even when an earlier test interrupts the batch. Results beyond that interruption do not
-count as passed comparisons. The timeout heuristic uses the passed comparisons and checks the current tree for a
-contradiction. The deadline is checked at query and step boundaries.
+count as passed comparisons. The timeout heuristic uses the passed comparisons and runs the stored-traces check on the latest hypothesis,
+without queries and outside any phase. The deadline is checked at query and step boundaries.
 
 `job_status(verbose=true)` also shows `system_runs_by_purpose` and the check outcomes for recent rounds in
 `checks_per_round`. Use `job_status(include_phases=true)` to also see the timing and costs of completed phases

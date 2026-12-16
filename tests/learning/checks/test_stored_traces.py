@@ -8,7 +8,6 @@ from otchri.core.obstree import ObservationTree
 from otchri.learning.checks.pipeline import Stop
 from otchri.learning.jobs import progress as status
 from otchri.learning.jobs.registry import JobRegistry
-from otchri.learning.system.sul import ProjectSUL
 
 SMALL = {"walks_per_state": 1, "walk_len": 2, "stop_on_counter": False}  # too few tests to find the counter's cap
 
@@ -58,13 +57,13 @@ def test_time_limit_does_not_call_a_contradicted_model_final(project, tmp_path, 
     run_id = project.run_word(["inc"] * 10 + ["dec"] * 9)["run_id"]
     monkeypatch.setattr(status, "LIKELY_FINAL_MIN_TESTS", 0)
     monkeypatch.setattr(status, "LIKELY_FINAL_FACTOR", 0)
-    refute = ProjectSUL.refute
+    refute = ObservationTree.refute
 
-    def out_of_time(self, hypothesis):
-        monkeypatch.setattr(ProjectSUL, "refute", refute)
+    def out_of_time(self, initial_state):
+        monkeypatch.setattr(ObservationTree, "refute", refute)
         raise Stop("time_limit")
 
-    monkeypatch.setattr(ProjectSUL, "refute", out_of_time)
+    monkeypatch.setattr(ObservationTree, "refute", out_of_time)
     job = JobRegistry(project).start(**SMALL)
     report = wait_job(job)["time_limit"]
     assert not report["likely_final"] and report["contradicting_run"] == run_id
