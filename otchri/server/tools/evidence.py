@@ -108,7 +108,8 @@ def register(t: Tools) -> None:
             "runs) is kept, and a finding cannot become a note or question (record those without `id`; "
             "`kind='retracted'` withdraws it). `candidate_id` fills in the word, jobs and runs of a "
             "candidate (and its title, unless given); a `finding` needs a reproduced candidate. With `id` too, the "
-            "candidate joins that finding, adding its jobs and runs and appending any new `detail`. "
+            "candidate joins that finding, adding its jobs and runs and appending any new `detail`; a retracted "
+            "entry it joins becomes a finding again unless `kind` says otherwise. "
             "`kind='retracted'` with `candidate_id` (one ID or a list) dismisses the candidates, with `detail` as "
             "the reason, and retracts the findings already recorded from them; it adds no entry of its own.")
     def record_finding(title: str | None = None, detail: str = "", kind: str | None = None,

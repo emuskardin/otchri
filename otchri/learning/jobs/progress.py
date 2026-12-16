@@ -71,6 +71,23 @@ class JobProgress:
         """Whether the job offers a saved model that can be used as a verification source."""
         return self.status in FINISHED and self.model is not None
 
+    @property
+    def checks_completed(self) -> bool:
+        """Whether the job's model passed every configured check; any other model is provisional."""
+        return self.status in ("done", "verified")
+
+    def provisional(self) -> dict[str, Any] | None:
+        """Describe the job's model for a tool that reads it, when the job did not finish its checks.
+
+        :return: Job ID, status and, after a time limit, ``likely_final``; None when the checks completed.
+        """
+        if self.checks_completed:
+            return None
+        mark: dict[str, Any] = {"job_id": self.id, "status": self.status}
+        if "likely_final" in (self.report or {}):
+            mark["likely_final"] = self.report["likely_final"]
+        return mark
+
     def _oracle_progress(self) -> dict[str, int] | None:
         """The latest hypothesis's completed comparisons, including any counterexample."""
         if self._eq_base is None:
@@ -237,7 +254,7 @@ class JobProgress:
         """
         out: dict[str, Any] = {"model_status": {"inspectable": self.latest_model is not None,
                                                "eligible_for_verification": self.verification_ready,
-                                               "checks_completed": self.status in ("done", "verified"),
+                                               "checks_completed": self.checks_completed,
                                                "oracle_comparisons": self._oracle_progress()}}
         if self.params.get("verify"):
             out["verification"] = {"source_job": self.params["verify"],

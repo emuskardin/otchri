@@ -6,8 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from aalpy.automata import MealyMachine
+from conftest import call_tools, wait_job
 from conftest import load_conn as _conn
-from conftest import wait_job
 
 from otchri.core.project import BudgetExceeded, Run
 from otchri.learning.checks.pipeline import Stop
@@ -55,6 +55,22 @@ def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path, m
     assert st["model_status"]["inspectable"] and st["model_status"]["eligible_for_verification"]
     assert not st["model_status"]["checks_completed"]
     assert st["phases"][-1]["phase"] == "stored_traces"  # the timeout still ran the final stored evidence check
+
+
+def test_a_check_on_a_cut_short_model_names_it_provisional(project, tmp_path, monkeypatch):
+    # Compare a model cut short by the time limit with a finished one, and verify only the cut one is named.
+    _conn(project, tmp_path, terminal=False)
+    full = JobRegistry(project).start(walks_per_state=20, seed=3)
+    done = wait_job(full)
+    _expire_after_equivalence_tests(monkeypatch, 30, states=done["hypothesis_states"])
+    cut = JobRegistry(project).start(walks_per_state=30, seed=3, time_limit_s=30)
+    assert wait_job(cut, timeout=60)["status"] == "time_limit"
+    compared, checked = call_tools(project, [
+        ("check_model", {"kind": "equivalent", "job_id": full.id, "other_job": cut.id}),
+        ("check_model", {"kind": "never", "job_id": full.id, "target": "nothing matches this"})])
+    assert compared.structured_content["provisional"] == [{"job_id": cut.id, "status": "time_limit",
+                                                           "likely_final": True}]
+    assert "provisional" not in checked.structured_content
 
 
 def test_time_running_out_while_refining_is_not_final(project, tmp_path, monkeypatch):

@@ -10,6 +10,8 @@ from typing import Any
 from aalpy.automata import Dfa, DfaState, MealyMachine, MealyState
 from aalpy.utils import bisimilar
 
+from otchri.core.inputs import unknown_inputs
+
 
 def model_to_dict(mealy: MealyMachine) -> dict[str, Any]:
     """Snapshot a hypothesis with stable breadth-first state IDs.
@@ -212,53 +214,135 @@ def to_dot(model: dict[str, Any], *, self_loops: bool = True) -> str:
     return "\n".join(out)
 
 
-def differences(a: dict[str, Any], b: dict[str, Any], *, start_a: str | None = None, start_b: str | None = None,
-                limit: int = 10) -> dict[str, Any]:
-    """Group first output differences on the shared alphabet.
+Pair = tuple[MealyState, MealyState]
 
-    Each group's witness matches on every step before its final input. A group (an input and the two outputs) can
-    occur in several pairs of states: ``contexts`` counts them and ``also`` gives the shortest word to the others,
-    since the same outputs after other inputs can have another cause (an insert committed at once from the start,
-    and also inside a transaction).
+
+def _step(pair: Pair, x: str) -> Pair:
+    """Both models' states after one shared input."""
+    return pair[0].transitions[x], pair[1].transitions[x]
+
+
+def _differs(pair: Pair, x: str) -> bool:
+    """Whether both models answer an input differently in a pair of states."""
+    return pair[0].output_fun[x] != pair[1].output_fun[x]
+
+
+def _known(origin: Pair, words: list[list[str]], inputs: list[str]) -> tuple[dict, list[dict[str, Any]]]:
+    """Index explained differences by the pair of states and the input where each word's last input differs.
+
+    :param origin: Both start states.
+    :param words: Words over the shared inputs, each ending with a difference.
+    :param inputs: The shared inputs.
+    :return: The differences to pass through, keyed by pair and input, and the words that end with no difference.
+    """
+    passed, unused = {}, []
+    for word in words:
+        if not word:
+            raise ValueError("known: an empty word ends with no input; give words such as [['login']]")
+        if unknown := [x for x in word if x not in inputs]:
+            raise ValueError(f"known {word}: {unknown_inputs(unknown, inputs)}")
+        pair = origin
+        for x in word[:-1]:
+            pair = _step(pair, x)
+        if _differs(pair, word[-1]):
+            passed[pair, word[-1]] = word
+        else:
+            unused.append({"word": word, "reason": f"both answer {pair[0].output_fun[word[-1]]!r}: no difference"})
+    return passed, unused
+
+
+def _first_difference(origin: Pair, word: list[str], passed: dict) -> list[str]:
+    """The shortest prefix of a word that ends with a difference not passed through."""
+    pair = origin
+    for i, x in enumerate(word):
+        if _differs(pair, x) and (pair, x) not in passed:
+            return word[:i + 1]
+        pair = _step(pair, x)
+    return word
+
+
+def differences(a: dict[str, Any], b: dict[str, Any], *, start_a: str | None = None, start_b: str | None = None,
+                limit: int = 10, known: list[list[str]] | None = None) -> dict[str, Any]:
+    """Find the pairs of states where two models first answer inputs differently.
+
+    A breadth-first search runs both models on the same words and goes on wherever they answer alike. A pair of
+    states where some inputs answer differently is one context: the shortest word that reaches it, and every input
+    that differs there with both outputs. Contexts follow the states, not the spelling of the outputs, so one output
+    pair in several contexts shows in each. The search does not go past a difference unless a ``known`` word ends
+    with it: the caller has explained that difference, so what lies behind it is compared too.
 
     :param a: First persisted model snapshot.
     :param b: Second persisted model snapshot.
     :param start_a: Starting state ID in the first model, or None for its initial state.
     :param start_b: Starting state ID in the second model, or None for its initial state.
-    :param limit: Maximum number of witness groups to include, and of further words (``also``) per group.
-    :return: Equivalence on shared inputs, alphabet differences, and shortest witnesses by group.
+    :param limit: Most contexts to include, shortest word first.
+    :param known: Words over the shared inputs whose last input answers differently, for a reason already explained.
+    :return: Equivalence on shared inputs, alphabet differences, totals, the contexts, and any known word not used.
     """
     in_a, in_b = set(a["inputs"]), set(b["inputs"])
     inputs = [x for x in a["inputs"] if x in in_b]
     ma = model_from_dict(a)
     mb = ma if a is b else model_from_dict(b)
     origin = (_state(ma, start_a), _state(mb, start_b))
-    prev = {origin: None}
-    queue, found = deque([origin]), {}
-
-    while queue:
+    passed, unused = _known(origin, known or [], inputs)
+    prev, queue, contexts = {origin: None}, deque([origin]), []
+    while queue:  # each pair is reached once, by a shortest word
         pair = queue.popleft()
+        differ = [x for x in inputs if _differs(pair, x) and (pair, x) not in passed]
+        if differ:
+            contexts.append((pair, differ))
         for x in inputs:
-            sa, sb = pair
-            if sa.output_fun[x] != sb.output_fun[x]:  # each pair is reached once, by a shortest word
-                found.setdefault((x, sa.output_fun[x], sb.output_fun[x]), []).append(_backtrack(prev, pair) + [x])
-                continue  # behaviour already differs here; what follows is not informative
-            nxt = (sa.transitions[x], sb.transitions[x])
-            if nxt not in prev:
+            if x in differ:
+                continue  # behaviour already differs here; what follows is not compared
+            if (nxt := _step(pair, x)) not in prev:
                 prev[nxt] = (pair, x)
                 queue.append(nxt)
-    groups = sorted(found.items(), key=lambda kv: (len(kv[1][0]), kv[1][0]))
     out = []
-    for k, (w, *more) in groups[:limit]:
-        group = {"word": w, "input": k[0], "output_a": k[1], "output_b": k[2],
-                 "outputs_a": ma.compute_output_seq(origin[0], w), "outputs_b": mb.compute_output_seq(origin[1], w)}
-        if more:
-            group["contexts"], group["also"] = 1 + len(more), more[:limit]
-        out.append(group)
-    return {"equivalent": not found, "shared_inputs": inputs,
-            "only_in_a": [x for x in a["inputs"] if x not in inputs],
-            "only_in_b": [x for x in b["inputs"] if x not in in_a],
-            "difference_kinds": len(found), "differences": out}
+    for pair, differ in contexts[:limit]:
+        word = _backtrack(prev, pair)
+        oa, ob = ma.compute_output_seq(origin[0], word), mb.compute_output_seq(origin[1], word)
+        context = {"word": word, "state_a": pair[0].state_id, "state_b": pair[1].state_id}
+        if oa == ob:
+            context["outputs"] = oa
+        else:
+            context["outputs_a"], context["outputs_b"] = oa, ob
+        context["differ"] = [{"input": x, "output_a": pair[0].output_fun[x], "output_b": pair[1].output_fun[x]}
+                             for x in differ]
+        out.append(context)
+    behind = [{"word": word, "reason": f"{_first_difference(origin, word, passed)} differs first: add it to known"}
+              for (pair, _), word in passed.items() if pair not in prev]
+    crossed = len(passed) - len(behind)  # known differences the search reached: the models still differ
+    res = {"equivalent": not contexts and not crossed, "shared_inputs": inputs,
+           "only_in_a": [x for x in a["inputs"] if x not in inputs],
+           "only_in_b": [x for x in b["inputs"] if x not in in_a],
+           "contexts_total": len(contexts), "differences_total": sum(len(d) for _, d in contexts), "contexts": out}
+    if unused + behind:
+        res["known_unused"] = unused + behind
+    return res
+
+
+def _witness(word: list[str], outputs_a: list[str], outputs_b: list[str]) -> dict[str, Any]:
+    """A word on which two models answer differently at its last input.
+
+    :param word: The word.
+    :param outputs_a: The first model's outputs on it.
+    :param outputs_b: The second model's outputs on it.
+    :return: The word, its last input and outputs, and both output sequences.
+    """
+    return {"word": word, "input": word[-1], "output_a": outputs_a[-1], "output_b": outputs_b[-1],
+            "outputs_a": outputs_a, "outputs_b": outputs_b}
+
+
+def witness(context: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """One differing input of a context as a word to replay, with both models' outputs.
+
+    :param context: A ``differences`` context.
+    :param entry: One of its ``differ`` entries.
+    :return: The word, its last input and outputs, and both output sequences.
+    """
+    shared = context.get("outputs")
+    return _witness(context["word"] + [entry["input"]], context.get("outputs_a", shared) + [entry["output_a"]],
+                    context.get("outputs_b", shared) + [entry["output_b"]])
 
 
 def distinguish(model: dict[str, Any], start_a: str, start_b: str, limit: int) -> dict[str, Any]:
@@ -272,17 +356,15 @@ def distinguish(model: dict[str, Any], start_a: str, start_b: str, limit: int) -
     """
     if limit not in (0, 1):
         result = differences(model, model, start_a=start_a, start_b=start_b, limit=limit)
-        return {"equivalent": result["equivalent"], "differences": result["differences"]}
+        found = [witness(context, entry) for context in result["contexts"] for entry in context["differ"]]
+        return {"equivalent": result["equivalent"], "differences": found[:limit]}
     machine = model_from_dict(model)
     a, b = _state(machine, start_a), _state(machine, start_b)
     word = bisimilar(MealyMachine(a, machine.states), MealyMachine(b, machine.states), return_cex=True)
     witnesses = []
     if word is not None and limit:
         word = list(word)
-        outputs_a = machine.compute_output_seq(a, word)
-        outputs_b = machine.compute_output_seq(b, word)
-        witnesses.append({"word": word, "input": word[-1], "output_a": outputs_a[-1], "output_b": outputs_b[-1],
-                          "outputs_a": outputs_a, "outputs_b": outputs_b})
+        witnesses.append(_witness(word, machine.compute_output_seq(a, word), machine.compute_output_seq(b, word)))
     return {"equivalent": word is None, "differences": witnesses}
 
 

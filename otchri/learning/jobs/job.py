@@ -45,6 +45,7 @@ from otchri.learning.system.sul import ProjectSUL, check_running
 
 ALGORITHMS = {"kv": run_KV, "lsharp": run_Lsharp}
 DEFAULT_MAX_STATES = 200  # stops a model that keeps growing; counters and stacks stop earlier (pump chains)
+DEFAULT_MAX_OUTPUTS = 40  # stops a mapper that lets per-request values into the symbols
 # the status a job ends with, by the type of its last event (a job with none of these was cut off by the session's end)
 END_STATUS = {"final": "done", "time_limit": "time_limit", "refinement": "needs_refinement", "stopped": "stopped",
               "failed": "failed", "verified": "verified", "refuted": "refuted"}
@@ -536,7 +537,7 @@ class LearningJob(JobProgress):
         if stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):
-            self.report = variety_report(self._learning_view(), stop.kind, stop.detail)
+            self.report = variety_report(self._learning_view(), stop.kind, stop.detail, p.map_raws)
         elif stop.kind == "unbounded_state":
             self.report = unbounded_report(stop.detail)
         elif stop.kind == "time_limit":

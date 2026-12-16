@@ -1,6 +1,7 @@
 """Refinement: raw differences and noise between runs, and input refinement (an abstract input that hides
 parameter classes with different behaviour is detected by a conflict, probed, split, and learned exactly)."""
 
+import json
 import random
 import threading
 
@@ -9,10 +10,13 @@ from aalpy.automata import MealyMachine
 from conftest import VAULT, call_tools, load_counter
 from conftest import wait_job as _wait
 
-from otchri.core.inputs import Scenario
+from otchri.adapter.host import AdapterError
+from otchri.core.inputs import InputAbstraction, Scenario
+from otchri.core.project import AbstractRun, View
+from otchri.core.store import COMPLETE, Trace
 from otchri.learning.checks.equivalence import StoredTraces
 from otchri.learning.checks.pipeline import Stop
-from otchri.learning.heuristics.refinement import json_diff, probe_params, volatility
+from otchri.learning.heuristics.refinement import json_diff, probe_params, symbol_diff, variety_report, volatility
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system.sul import ProjectSUL
@@ -317,6 +321,72 @@ def test_json_diff():
     a = {"status": 200, "body": {"id": "x1", "items": [1, 2], "same": True}}
     b = {"status": 200, "body": {"id": "x2", "items": [1, 3], "extra": 1, "same": True}}
     assert {d["path"] for d in json_diff(a, b)} == {"body.id", "body.items[1]", "body.extra"}
+
+
+def _state_mapper(raws):
+    return [r["body"]["state"] for r in raws]
+
+
+def test_a_raw_diff_shows_the_fields_that_decide_the_symbol():
+    # Two observations differ in an id, a debug dump and the state the mapper reads: only the state is shown.
+    a = {"status": 200, "body": {"id": 1, "state": "open"}, "dbg": {"peers": [1, 2], "t": 5}}
+    b = {"status": 200, "body": {"id": 2, "state": "closed"}, "dbg": {"peers": [2, 2], "t": 9}}
+    assert symbol_diff(_state_mapper, a, b) == {"raw_diff": [{"path": "body.state", "a": "open", "b": "closed"}],
+                                                "changes_mapper_ignores": 3}
+
+
+def test_a_field_that_decides_only_in_the_second_observation_is_shown():
+    # The mapper reads the detail only when the status is ok: changing it in the error observation changes nothing,
+    # changing it in the ok one does, so both fields are shown and none is counted as ignored.
+    def by_status(raws):
+        return [f"ok {r['detail']}" if r["status"] == 200 else "error" for r in raws]
+
+    a, b = {"status": 500, "detail": "x"}, {"status": 200, "detail": "y"}
+    assert symbol_diff(by_status, a, b) == {"raw_diff": [{"path": "detail", "a": "x", "b": "y"},
+                                                         {"path": "status", "a": 500, "b": 200}],
+                                            "changes_mapper_ignores": 0}
+
+
+def test_deciding_changes_are_cut_at_the_limit():
+    # A mapper that reads every field: each change decides, and limit still bounds what is shown.
+    a, b = {f"f{i}": 0 for i in range(5)}, {f"f{i}": 1 for i in range(5)}
+    res = symbol_diff(lambda raws: [json.dumps(r, sort_keys=True) for r in raws], a, b, limit=2)
+    assert [d["path"] for d in res["raw_diff"]] == ["f0", "f1"] and res["changes_mapper_ignores"] == 0
+
+
+def test_a_raw_diff_shows_every_change_when_no_field_decides_alone():
+    # A symbol that needs both flags cleared, and a mapper that fails, both fall back to every change.
+    def any_flag(raws):
+        return ["one" if r["x"] or r["y"] else "none" for r in raws]
+
+    def failing(raws):
+        raise AdapterError("abstract() failed on raw #1: KeyError: 'state'")
+
+    a, b = {"x": 1, "y": 1}, {"x": 0, "y": 0}
+    assert [d["path"] for d in symbol_diff(any_flag, a, b)["raw_diff"]] == ["x", "y"]
+    assert symbol_diff(failing, a, b, limit=1) == {"raw_diff": [{"path": "x", "a": 1, "b": 0}]}
+
+
+def _view(outputs):
+    """A view of one run that repeats `get`, each output with a raw observation that holds it."""
+    n = len(outputs)
+    trace = Trace(1, ("get",) * n, tuple({"body": {"state": o}} for o in outputs), COMPLETE, ({},) * n)
+    return View("mp_test", [AbstractRun(trace, ("get",) * n, tuple(outputs))], InputAbstraction({"get": ""}, {}))
+
+
+def test_outputs_that_repeat_ask_for_a_larger_output_budget():
+    # Five outputs over a budget of four, each seen three times: the budget is the cause, not a leaked value.
+    report = variety_report(_view([f"s{i}" for i in range(5)] * 3), "output_variety", {"max_outputs": 4},
+                            _state_mapper)
+    assert report["cause"] == "output_budget" and "above 5" in report["next"]
+    assert report["examples"][0]["raw_diff"] == [{"path": "body.state", "a": "s0", "b": "s1"}]
+
+
+def test_outputs_seen_once_point_at_a_leaked_value():
+    # Five outputs each seen once, as a leaked id gives: the outputs are too fine.
+    report = variety_report(_view([f"s{i}" for i in range(5)]), "output_variety", {"max_outputs": 4},
+                            _state_mapper)
+    assert report["cause"] == "outputs_too_fine"
 
 
 def test_volatility_finds_noise(shop_project):

@@ -247,3 +247,13 @@ def test_an_update_by_id_keeps_what_it_does_not_give(project):
     withdrawn = project.record_finding(None, "allowed after all", "retracted", finding_id="f1")
     assert withdrawn["inputs"] == first["inputs"] and withdrawn["runs"] == [3]
     assert [f["kind"] for f in project.findings()] == ["retracted", "finding"]
+
+
+def test_a_candidate_joining_a_retracted_entry_brings_it_back_as_a_finding(project):
+    # Retract a finding, then join a reproduced candidate to it without a kind: it is a finding again.
+    first = project.record_finding("Edit after approval", inputs=["edit"])
+    project.record_finding(None, "allowed after all", "retracted", finding_id=first["id"])
+    candidate = {"id": "c1", "status": "reproduced", "title": "edit after approval", "job_ids": ["job_2"],
+                 "run_ids": [7], "expect": [{"word": ["edit"]}]}
+    joined = project.record_finding(None, "seen again", finding_id=first["id"], candidate=candidate)
+    assert joined["kind"] == "finding" and joined["runs"] == [7]

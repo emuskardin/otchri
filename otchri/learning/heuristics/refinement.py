@@ -4,73 +4,137 @@ Three situations, each turned into a report built from stored concrete traces:
   conflict        the same abstract input word gave two abstract outputs: input classes that behave differently, or,
                   when the runs used the same concrete inputs, a modelling problem or the system's own
                   nondeterminism (which ``determinism`` tells apart by replaying them);
-  output_variety  too many distinct output symbols (abstraction too fine: an id, timestamp or counter leaked in);
+  output_variety  too many distinct output symbols: an id, timestamp or counter leaked in (most seen once), or a
+                  feature with more outputs than the budget (they repeat);
   state_budget    the hypothesis outgrew the state budget: outputs too fine (symbols seen only once), a system that
                   counts without bound (a pump chain: repeating a segment keeps reaching new states), or a small budget.
 
 A conflict whose two runs chose different parameter classes for the same abstract input points at the input
 side: that input stands for classes that behave differently and should be split (``input_groups``).
+
+Two raw observations behind two symbols are shown by the changes that decide the symbol: each changed field whose
+value alone changes what the mapper gives either observation. Fields the mapper ignores are only counted.
 """
 
 from __future__ import annotations
 
+import copy
+import itertools
 import json
 from collections import Counter
+from collections.abc import Callable, Iterator
 from typing import Any
 
+from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.core.inputs import combo_name, concrete_name
 from otchri.core.obstree import Conflict
-from otchri.core.project import Project, View
+from otchri.core.project import NoMapper, Project, View
 from otchri.learning.heuristics import growth
 
 VALUE_LIMIT = 120
 DIFF_LIMIT = 20
 
 
+class _Index(int):
+    """A list position in a path to a raw field, written ``[i]``."""
+
+
+_ABSENT = object()  # the value of a key that only the other observation has
+
+
 def _short(v: Any) -> Any:
     """Keep small JSON values intact and shorten larger ones for display.
 
-    :param v: JSON-compatible value.
-    :return: Original value or its truncated serialization.
+    :param v: JSON-compatible value, or the marker of an absent key.
+    :return: Original value, its truncated serialization, or ``<absent>``.
     """
+    if v is _ABSENT:
+        return "<absent>"
     text = json.dumps(v)
     return v if len(text) <= VALUE_LIMIT else text[:VALUE_LIMIT] + "…"
 
 
-def json_diff(a: Any, b: Any, path: str = "", *, limit: int | None = None) -> list[dict[str, Any]]:
+def _walk(a: Any, b: Any, keys: tuple = ()) -> Iterator[tuple[tuple, Any, Any]]:
+    """Yield each changed field of two JSON values, in path order, as its key path and both values.
+
+    A key that only one side has, a list whose length changed, or a value of another type is one change.
+    """
+    if a == b:  # skips equal subtrees without recursing into them
+        return
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in sorted(set(a) | set(b), key=str):
+            if key in a and key in b:
+                yield from _walk(a[key], b[key], (*keys, key))
+            else:
+                yield (*keys, key), a.get(key, _ABSENT), b.get(key, _ABSENT)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b, strict=True)):
+            yield from _walk(x, y, (*keys, _Index(i)))
+    else:
+        yield keys, a, b
+
+
+def _change(keys: tuple, a: Any, b: Any) -> dict[str, Any]:
+    """Show one change as its dotted path and both values, shortened."""
+    path = ""
+    for k in keys:
+        path += f"[{k}]" if isinstance(k, _Index) else (f".{k}" if path else str(k))
+    return {"path": path or "<root>", "a": _short(a), "b": _short(b)}
+
+
+def json_diff(a: Any, b: Any) -> list[dict[str, Any]]:
     """Compare two JSON values recursively and report changed paths.
 
     :param a: First JSON-compatible value.
     :param b: Second JSON-compatible value.
-    :param path: Optional dotted path prefix for the comparison.
-    :param limit: Maximum number of changes to report, or None for all changes.
     :return: Changed paths with their before and after values.
     """
-    changes = []
-    if limit is None or limit > 0:
-        _compare_json(a, b, path, changes, limit)
-    return changes
+    return [_change(*c) for c in _walk(a, b)]
 
 
-def _compare_json(a: Any, b: Any, path: str, changes: list[dict[str, Any]], limit: int | None) -> None:
-    """Append changed paths in order until the report has enough examples."""
-    if isinstance(a, dict) and isinstance(b, dict):
-        for key in sorted(set(a) | set(b), key=str):
-            child = f"{path}.{key}" if path else str(key)
-            if key not in a or key not in b:
-                changes.append({"path": child, "a": _short(a.get(key, "<absent>")),
-                                "b": _short(b.get(key, "<absent>"))})
-            else:
-                _compare_json(a[key], b[key], child, changes, limit)
-            if limit is not None and len(changes) == limit:
-                break
-    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        for i, (x, y) in enumerate(zip(a, b, strict=True)):
-            _compare_json(x, y, f"{path}[{i}]", changes, limit)
-            if limit is not None and len(changes) == limit:
-                break
-    elif a != b:
-        changes.append({"path": path or "<root>", "a": _short(a), "b": _short(b)})
+def _replace(raw: Any, keys: tuple, value: Any) -> Any:
+    """Copy a raw observation with the value at a key path replaced, or removed when it is absent."""
+    if not keys:
+        return value
+    out = copy.copy(raw)
+    if len(keys) > 1:
+        out[keys[0]] = _replace(raw[keys[0]], keys[1:], value)
+    elif value is _ABSENT:
+        del out[keys[0]]
+    else:
+        out[keys[0]] = value
+    return out
+
+
+def symbol_diff(map_raws: Callable[[list[Any]], list[str]], raw_a: Any, raw_b: Any, *,
+                limit: int | None = None) -> dict[str, Any]:
+    """Show what tells two raw observations apart for the mapper.
+
+    Each changed field gets the other observation's value alone, in ``raw_a`` and in ``raw_b``; the fields whose value
+    changes the symbol the mapper gives either one decide it (a field can matter only in one of them, as when another
+    field selects what the mapper reads). When no field decides alone (the symbol depends on several together), or the
+    mapper fails on a changed observation, every change is shown.
+
+    :param map_raws: The mapper over a batch of raw observations.
+    :param raw_a: First raw observation.
+    :param raw_b: Second raw observation.
+    :param limit: Most changes to show, or None for all.
+    :return: ``raw_diff`` with the deciding changes and ``changes_mapper_ignores`` counting the others, or
+        ``raw_diff`` with every change.
+    """
+    changes = list(_walk(raw_a, raw_b))
+    try:
+        base_a, base_b, *symbols = map_raws([raw_a, raw_b, *(_replace(raw_a, keys, b) for keys, _, b in changes),
+                                             *(_replace(raw_b, keys, a) for keys, a, _ in changes)])
+    except (AdapterError, AdapterTimeout, NoMapper):
+        decides = []
+    else:
+        in_a, in_b = symbols[:len(changes)], symbols[len(changes):]
+        decides = [c for c, sa, sb in zip(changes, in_a, in_b, strict=True) if sa != base_a or sb != base_b]
+    diff: dict[str, Any] = {"raw_diff": [_change(*c) for c in itertools.islice(decides or changes, limit)]}
+    if decides:
+        diff["changes_mapper_ignores"] = len(changes) - len(decides)
+    return diff
 
 
 def _clip(raw: Any, limit: int = 1500) -> Any:
@@ -138,9 +202,9 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
     raw_a, raw_b = raws
     # _clip returns the original object when it fits in the report.
     clipped = raw_a is not sides[0]["raw"] or raw_b is not sides[1]["raw"]
-    raw_diff = None
+    diff: dict[str, Any] = {"raw_diff": None}
     if raw_a is not None and raw_b is not None:
-        raw_diff = json_diff(raw_a, raw_b, limit=DIFF_LIMIT if clipped else None)
+        diff = symbol_diff(project.map_raws, raw_a, raw_b, limit=DIFF_LIMIT if clipped else None)
     classes = []
     if all(runs):
         for j in range(i + 1):
@@ -153,7 +217,7 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
         "step": i,
         "a": sides[0],
         "b": sides[1],
-        "raw_diff": raw_diff,
+        **diff,
     }
     if classes:
         report["cause"] = "input"
@@ -217,28 +281,45 @@ def unbounded_report(detail: dict[str, Any]) -> dict[str, Any]:
             "next": diagnosis["next"], "diagnosis": diagnosis}
 
 
-def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, Any]:
+def _nearest(raws: dict[str, Any]) -> tuple[str, str]:
+    """Find the two symbols whose raw observations differ in the fewest fields: what changes between them is what
+    the mapper reads.
+
+    :param raws: One raw observation per symbol, at least two.
+    :return: The first such pair of symbols.
+    """
+    best, fewest = None, None
+    for pair in itertools.combinations(raws, 2):
+        n = sum(1 for _ in itertools.islice(_walk(raws[pair[0]], raws[pair[1]]), fewest))  # stops at the best so far
+        if fewest is None or n < fewest:
+            best, fewest = pair, n
+    return best
+
+
+def variety_report(view: View, kind: str, detail: dict[str, Any],
+                   map_raws: Callable[[list[Any]], list[str]]) -> dict[str, Any]:
     """Explain why the available evidence exceeds a state or output limit.
 
     :param view: Abstracted observation view.
     :param kind: Refinement reason, either output_variety or state_budget.
     :param detail: Additional evidence such as the allowed limit or hypothesis.
+    :param map_raws: The view's mapper over a batch of raw observations, to show what decides each example's symbols.
     :return: Refinement report with examples and suggested investigation.
     """
     ranked = sorted(view.per_input().items(), key=lambda kv: -len(kv[1]))
+    shown = {a: syms for a, syms in ranked[:3] if len(syms) > 1}
+    raws: dict[tuple[str, str], Any] = {}  # the first raw observation of each symbol of a shown input
+    for r in view.runs:
+        for inp, sym, raw in zip(r.inputs, r.outputs, r.trace.raws, strict=True):
+            if inp in shown:
+                raws.setdefault((inp, sym), raw)
+        if len(raws) == sum(map(len, shown.values())):
+            break
     examples = []
-    for a, syms in ranked[:3]:
-        if len(syms) < 2:
-            continue
-        pair, raws = syms[:2], {}
-        for r in view.runs:
-            for inp, sym, raw in zip(r.inputs, r.outputs, r.trace.raws, strict=True):
-                if inp == a and sym in pair and sym not in raws:
-                    raws[sym] = raw
-            if len(raws) == 2:
-                examples.append({"input": a, "distinct_symbols": len(syms), "symbols": pair,
-                                 "raw_diff": json_diff(raws[pair[0]], raws[pair[1]], limit=DIFF_LIMIT)})
-                break
+    for a, syms in shown.items():
+        x, y = _nearest({sym: raws[a, sym] for sym in syms})
+        examples.append({"input": a, "distinct_symbols": len(syms), "symbols": [x, y],
+                         **symbol_diff(map_raws, raws[a, x], raws[a, y], limit=DIFF_LIMIT)})
     counts = view.symbol_counts()
     detail = dict(detail)
     bounded_output = detail.get("bounded_output")
@@ -260,11 +341,12 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
     # leaked ids, tokens or timestamps show up as symbols seen only once; a counter as a pump chain: a segment whose
     # repetition keeps reaching new states (diagnose_growth confirms it on the system and names what counts)
     chains = [c for c in report.get("pumps", []) if c["tail"] >= growth.SUSPECT]
+    leaks = singletons >= max(2, len(counts) // 5)  # ids, tokens or timestamps in the symbols: many seen once
     if bounded_output and counts[bounded_output] == 0 and len(counts) == detail["max_outputs"] + 1:
-        return report | {"cause": "outputs_too_fine",
+        return report | {"cause": "output_budget",
                          "explanation": "The output budget also counts the symbol for an input skipped at the bound.",
                          "next": f"Use limits={{'max_outputs': {len(counts)}}} or higher to include that symbol."}
-    if kind == "output_variety" or singletons >= max(2, len(counts) // 5):
+    if leaks:
         report["cause"] = "outputs_too_fine"
         report["explanation"] = (
             "The abstraction is probably too fine: some per-request value (id, token, timestamp, counter, "
@@ -273,6 +355,16 @@ def variety_report(view: View, kind: str, detail: dict[str, Any]) -> dict[str, A
             "(0 / 1 / many) or drop them.")
         report["next"] = ("Use probe(kind='volatility') on a short word to see which fields change between "
                           "identical runs, then fix the mapper (set_mapper) and start_learning again.")
+    elif kind == "output_variety":
+        report["cause"] = "output_budget"
+        report["explanation"] = (
+            f"{len(counts)} distinct outputs, more than max_outputs ({detail['max_outputs']}), {singletons} of them "
+            "seen once: the outputs repeat, so no per-request value (id, token, timestamp) seems to reach them. "
+            "Either the feature has this many outputs, or a symbol carries a count that grows as inputs repeat.")
+        report["next"] = (
+            "Read the symbols with observations(top=None). If one carries a count, map it to a few classes in the "
+            "mapper (set_mapper): a larger budget only lets it grow. If they are a fixed set, start_learning again "
+            f"with limits={{'max_outputs': ...}} above {len(counts)}. Stored traces are reused.")
     elif chains:
         top = chains[0]
         report["cause"] = "unbounded_state"

@@ -188,7 +188,7 @@ def from_difference(project: Project, job_ids: list[str], a: dict[str, Any], b: 
     :param job_ids: The jobs whose models produced the witness, in comparison order.
     :param a: First job's saved learning configuration.
     :param b: Second job's saved learning configuration.
-    :param diff: One ``differences`` witness.
+    :param diff: One differing input of a ``differences`` context, as ``witness`` gives it.
     :return: The candidate record, or None.
     """
     if a["adapter_id"] == b["adapter_id"]:

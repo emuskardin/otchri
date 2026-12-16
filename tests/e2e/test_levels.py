@@ -14,7 +14,7 @@ BUGS = {"coarse": ["B1"], "middle": ["B1", "B2"], "fine": ["B1", "B2", "B3"], "r
         "coauthors": ["B1", "B2", "B3", "B4", "B5", "B6"]}
 # the one refinement each level needs, by the start of its description; coauthors needs none
 REFINED = {"coarse": "input conflict on edit:", "middle": "nondeterministic, lean modelling",
-           "fine": "input conflict on edit[short_long]:", "revisions": "outputs too fine"}
+           "fine": "input conflict on edit[short_long]:", "revisions": "too many outputs, output_budget"}
 
 
 def test_levels_refine_and_find_more_bugs_as_they_get_finer(project):

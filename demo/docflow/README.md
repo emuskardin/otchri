@@ -138,8 +138,9 @@ found again.
 [revisions_first.py](mappers/revisions_first.py), shows how many revisions the text is ahead of its review
 (`ok approved short ahead_2`). In a correct service that number is always 0, but B1 (edits of an approved document)
 and B4 (a reopened old review) let it grow without bound. After 232 queries the first job has seen 41 distinct
-outputs, more than the default limit of 40, and stops with `kind: output_variety, cause: outputs_too_fine`: an unbounded counter reached the symbols, map it to classes or drop
-it. [revisions.py](mappers/revisions.py) keeps the relation instead of the number, `stale_review` when the review is
+outputs, more than the default limit of 40, and stops with `kind: output_variety, cause: output_budget`: the
+outputs repeat, so either the feature has that many or a symbol carries a count. The symbols (`observations`) show
+`ahead_1`, `ahead_2`, ...: an unbounded counter reached them, map it to classes or drop it. [revisions.py](mappers/revisions.py) keeps the relation instead of the number, `stale_review` when the review is
 older than the text, and learning gives 15 states: the fine 9, plus a short or long draft edited after a rejection
 (its old review is still on file), and in review and approved with a stale review, short or long. The B4 property is
 violated by `edit[long] submit reject edit[long] submit`, which ends in `ok in_review long stale_review`. B1 now
@@ -202,10 +203,11 @@ three levels, 4 for revisions and 9 for coauthors, half of it the verify job.
   multi-line short text is published `truncated` just like a long text (B3), so `fuzz_values` lists the `newline`
   mutation together with `long` under `other_class` (behaves like `long`) and makes no candidate. Keep the size
   class, or read `other_class` against the value's real length.
-- The `outputs_too_fine` report at the revisions level does not point at the counter: its examples compare the first
-  two symbols of an input (`409 empty_doc` and `ok in_review short`), and its `next` suggests
-  `probe(kind='volatility')`, which finds nothing, since the revision numbers are the same on every run. The output
-  list of `set_mapper` (`ahead_1`, `ahead_2`, `ahead_3`) shows it. The counter check of a learning job
+- The `output_budget` report at the revisions level does not show the counter itself: its examples compare the two
+  symbols of an input whose raw observations differ least (`ok in_review long` and `ok in_review short`), and only
+  the symbol list it points to (`observations`, also `set_mapper`) shows `ahead_1`, `ahead_2`, `ahead_3`. Before
+  2026-12-16 it said `outputs_too_fine` and suggested `probe(kind='volatility')`, which finds nothing, since the
+  revision numbers are the same on every run. The counter check of a learning job
   (`unbounded_state`) never runs here: the output limit stops the job first. With `max_outputs` 200 that happens
   after 7 seconds; with 1000 after almost four minutes, at 39 queries per second, still at the first, one-state
   hypothesis.

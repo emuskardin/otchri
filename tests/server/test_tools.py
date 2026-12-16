@@ -354,9 +354,10 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert not comparison.is_error, comparison.content
     diff = comparison.structured_content
     assert diff["equivalent"] is False
-    assert diff["difference_kinds"] == 1
-    witness = diff["differences"][0]
-    assert witness["word"] == ["hello", "data"]
+    assert (diff["contexts_total"], diff["differences_total"]) == (1, 1)
+    (context,) = diff["contexts"]
+    (witness,) = context["differ"]
+    assert context["word"] + [witness["input"]] == ["hello", "data"]
     assert "decision" not in witness
     assert (witness["output_a"], witness["output_b"]) == ("DATA", "DATA2")
     assert project.store.counts()["queries"] == queries_before
@@ -411,7 +412,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert joined.structured_content["detail"] == "Original explanation.\n\nEvidence from the finer model."
     assert joined_again.structured_content == joined.structured_content
     decision = f"recorded as {finding['id']}"
-    assert repeated.structured_content["differences"][0] == witness | {"decision": decision}
+    assert repeated.structured_content["contexts"][0]["differ"][0] == witness | {"decision": decision}
     assert status_a.structured_content["seen_before"] == {witness["candidate"]: decision}
     # dismissing retracts what was recorded from a candidate, and adds no entry of its own
     assert dismissed.structured_content == {"dismissed": [never, witness["candidate"], other["id"]],

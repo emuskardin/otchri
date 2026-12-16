@@ -111,7 +111,7 @@ def test_comparison_replays_each_adapter_with_its_own_abstraction(project, tmp_p
     snapshot = project.root / "mappers" / f"{first.params['mapper_id']}.py"
     snapshot.unlink()  # The source saved in the project can recreate this snapshot.
     result = _tool(project, model, "check_model", kind="equivalent", job_id=first.id, other_job=second.id)
-    witness = next(d for d in result["differences"] if d["word"] == WORD)
+    witness = next(d for c in result["contexts"] for d in c["differ"] if c["word"] + [d["input"]] == WORD)
     matched = replay.replay(project, witness["candidate"])
     assert matched["status"] == "reproduced"
     assert [(r["adapter_id"], r["mapper_id"], r["observed"]) for r in matched["runs"]] == [

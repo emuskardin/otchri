@@ -167,18 +167,46 @@ Newest first. One entry per bug found, fix, or feature added, changed or removed
 the affected tool or module. Move an open bug to the dated list when it is fixed.
 
 **Open**
-- bug, `check_model(kind='equivalent')`, found 2026-12-16 in the blind transactions run:
-  - **What it missed:** DuckDB's cursor bug (`begin, cur_insert_b` commits at once) was hidden, because first
-    differences are grouped by input and output text, and the bug fell into the same group as autocommit-at-start.
-  - **Why:** the search also stops at the first difference. When one system refuses `begin`, nothing behind it is
-    compared.
-  - **Status:** fix built and tested in a copy (one context per pair of states with every differing input, plus
-    `known` to pass explained differences), not yet in the repo.
+- none
 
 **2026-12-16**
+- fix: `record_finding(id=..., candidate_id=...)` without `kind` on a retracted entry brings it back as a finding.
+  Since an omitted `kind` keeps the entry's kind, the entry stayed retracted and the reproduced candidate was
+  dismissed with it (`core/project.py`).
+- fix: an `output_variety` stop whose outputs repeat (few seen once) gives `cause: output_budget`. Its `next` says
+  to read the symbols with `observations(top=None)`, to map a count in a symbol to classes, or to raise
+  `max_outputs` for a fixed set. `outputs_too_fine` (and `probe(kind='volatility')`) is kept for outputs mostly
+  seen once.
+  - The `start_learning` description states both defaults (`max_states` 200, `max_outputs` 40, now
+    `DEFAULT_MAX_OUTPUTS` in `learning/jobs/job.py`).
+  - Each example compares the two symbols of an input whose raw observations differ least, not the first two.
+  - DocFlow's revisions level stops with `output_budget` now; its driver and README follow.
+  - Bug found in the blind raft run: every `output_variety` stop said `outputs_too_fine` and pointed to
+    volatility, also with stable outputs just over the default budget (41 of 40, 4 seen once).
+- fix: `check_model` names each model whose job did not finish its checks (running, `time_limit`, stopped,
+  `needs_refinement`) in `provisional`, with `status` and `likely_final`; its candidates may not reproduce.
+  - `fuzz_values` gives the same mark (`JobProgress.provisional`) in place of its own warning, which also warned
+    on verified jobs.
+  - Bug found in the blind raft run: models cut short by the time limit were compared without a warning; the two
+    bugs an earlier raft run found lay in parts of those models that were never learned.
+- fix: refinement reports (`conflict`, `output_variety`, `state_budget`) show in `raw_diff` only the raw fields
+  whose value alone changes the mapper's symbol (`symbol_diff`); `changes_mapper_ignores` counts the rest. When no
+  single field decides, or the mapper fails on a changed observation, every change is shown as before.
+  - Each field is tried in both observations, so a field the mapper reads only in one of them (another field
+    selects it) is shown, not counted as ignored; deciding changes are cut at the report's limit too.
+  - Bug found in the blind raft run: the variety report printed up to 20 changes for each of 3 examples, mostly
+    fields the mapper ignores (238 lines). The raft report is now 67 lines.
+- fix: `check_model(kind='equivalent')` lists one context per pair of states where the models first answer
+  differently. Each context has the shortest word, both state IDs and every differing input with both outputs
+  (`differ`, each a candidate).
+  - `limit` counts contexts; `contexts_total` and `differences_total` count them all.
+  - `known` takes words ending in an explained difference, and the search compares what lies behind it.
+  - `difference_kinds`, `differences` and `also` are gone.
+  - Why: grouping by output text merged different causes and split one cause; stopping at the first difference
+    hid whole regions. The blind transactions run missed DuckDB's cursor bug this way.
 - add: counterexamples are replayed with other parameter classes (`sul._replay_other_classes`), so mixed groups are
   split on evidence.
-- change: `check_model(kind='equivalent')` gives `contexts` and `also` per group (superseded by the open fix).
+- change: `check_model(kind='equivalent')` gives `contexts` and `also` per group (replaced the same day by contexts per pair of states).
 - change: `load_adapter` validation shows each distinct raw observation once, with the inputs that returned it.
 - change: `fuzz_values` other_class groups are per mutation, each with a candidate; `counts` are tests and `groups`
   are groups.

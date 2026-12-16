@@ -13,7 +13,7 @@ from otchri.core.inputs import InputAbstraction, unknown_inputs
 from otchri.core.project import Project
 from otchri.learning.heuristics.bounds import Bounds
 from otchri.learning.jobs.batch import AdapterBatch
-from otchri.learning.jobs.job import ALGORITHMS, DEFAULT_MAX_STATES, LearningJob
+from otchri.learning.jobs.job import ALGORITHMS, DEFAULT_MAX_OUTPUTS, DEFAULT_MAX_STATES, LearningJob
 from otchri.learning.system import oracles, parallel
 
 log = logging.getLogger("otchri")
@@ -132,7 +132,7 @@ class JobRegistry:
 
     def _start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                walks_per_state: int = oracles.DEFAULT_WALKS_PER_STATE, walk_len: int = oracles.DEFAULT_WALK_LEN,
-               max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = 40,
+               max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = DEFAULT_MAX_OUTPUTS,
                seed: int = 1, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False,
                walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
                bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True,
@@ -257,7 +257,7 @@ def _check_params(*, algorithm: str = "kv", oracle: str = "auto", workers: int =
                   time_limit_s: float | None = None, walks_per_state: int = oracles.DEFAULT_WALKS_PER_STATE,
                   walk_len: int = oracles.DEFAULT_WALK_LEN,
                   walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
-                  max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = 40,
+                  max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = DEFAULT_MAX_OUTPUTS,
                   properties: list[dict[str, Any]] | None = None, **_: Any) -> None:
     """Reject invalid learning options before starting a job.
 

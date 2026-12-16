@@ -67,7 +67,9 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    after the smallest change that explains the evidence. Stored traces can be reused.
 
    - `input` calls for `probe(kind='params')` and `input_groups(split=...)`. For `outputs_too_fine`, remove the
-     noisy field.
+     noisy field. For `output_budget`, the outputs repeat: raise `limits.max_outputs` (default 40), or make the
+     mapper coarser if it tells apart more than the feature needs. A report's `raw_diff` lists the raw fields that
+     alone change the symbol; `changes_mapper_ignores` counts the others.
    - A conflict whose runs used the same concrete inputs is replayed from reset (`determinism_check`). Identical
      inputs should give identical outputs, so it is either a modelling problem or the system's own
      nondeterminism, and that can be a bug. `nondeterministic` with `lean: modelling`: values new in every run
@@ -120,8 +122,10 @@ candidates the specification allows. `project_summary(section='candidates')` lis
 8. **Compare implementations.** Learn each independently with matching input semantics, parameter
    classes, mapper, reset conditions, scenarios, and bounds. The `adapters` option can run these jobs in
    sequence. Use `check_model(kind='equivalent', job_id=a, other_job=b)` to check output sequences from reset on
-   the shared inputs. A behavioral difference has a distinguishing input word, and the tool returns a shortest
-   witness for each reported group. Equivalent models can have different state layouts.
+   the shared inputs. It lists contexts: pairs of states both models reach by the same shortest word, each with
+   every input that first answers differently there. The search stops at a difference, so an early one (an input
+   one system refuses) can hide the rest: once it is explained, pass its word in `known` and compare again.
+   Equivalent models can have different state layouts.
 
    Replay each witness with `run_word(candidate=...)`: it runs on both adapter versions, with the same concrete
    inputs. If it fails to reproduce, check reset and abstraction and keep the word as a scenario.

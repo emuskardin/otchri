@@ -149,7 +149,8 @@ flowchart TD
 ```
 
 Model inspection tools work with any saved snapshot, including a provisional hypothesis. `check_model` reads the
-model and can save candidates. `check_model(kind='equivalent')` compares two models on their shared inputs.
+model and can save candidates. It names each model whose job did not finish its checks in `provisional`, since
+such a model can disagree with the system. `check_model(kind='equivalent')` compares two models on their shared inputs.
 `fuzz_values`, live `diagnose_growth`, verification, and `run_word` can all contact the SUL. `diagnose_growth`
 with `confirm=false` inspects the hypothesis alone.
 

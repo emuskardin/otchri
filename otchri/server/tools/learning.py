@@ -9,7 +9,7 @@ import anyio
 from mcp.server.mcpserver import Context
 
 from otchri.learning.heuristics import growth
-from otchri.learning.jobs.job import LearningJob
+from otchri.learning.jobs.job import DEFAULT_MAX_OUTPUTS, DEFAULT_MAX_STATES, LearningJob
 from otchri.learning.jobs.registry import differences
 from otchri.server.context import Tools
 
@@ -33,7 +33,8 @@ def register(t: Tools) -> None:
             "picks `combined` when scenarios exist and `random_w` otherwise; `scenarios` replays scenarios only; "
             "`combined` runs scenarios, scenario-seeded walks, and random-W tests in that order. `workers` requests "
             "parallel equivalence tests after worker isolation checks. `limits` accepts `max_states`, `max_outputs`, "
-            "and `time_limit_s`. `max_states` defaults to 200 and can be null for no state cap. `time_limit_s` stops "
+            f"and `time_limit_s`. `max_states` defaults to {DEFAULT_MAX_STATES} and can be null for no state cap; "
+            f"`max_outputs` (distinct output symbols) defaults to {DEFAULT_MAX_OUTPUTS}. `time_limit_s` stops "
             "the job and reports whether the latest hypothesis is likely final. `checks={properties, bounds, "
             "stop_on_counter}`: `properties=[{name, kind, target, ...}]` take check_model's arguments. Each witness "
             "is compared with exact stored evidence or a live run. "

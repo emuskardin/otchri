@@ -888,7 +888,8 @@ class Project:
 
         :param title: Short finding title.
         :param detail: Optional supporting detail.
-        :param kind: Category of the entry; None keeps an updated entry's kind, and is ``finding`` for a new one.
+        :param kind: Category of the entry; None keeps an updated entry's kind, and is ``finding`` for a new one or
+                     for a retracted entry a candidate joins.
         :param finding_id: ID of an existing finding to update.
         :param inputs: Optional related input word.
         :param jobs: Optional supporting job IDs.
@@ -908,7 +909,10 @@ class Project:
                 if index is None:
                     raise ValueError(f"no finding {finding_id}")
                 old = found[index]
-            kind = kind or old.get("kind", "finding")
+            # a candidate joining a retracted entry brings it back as a finding: kept retracted, the candidate would
+            # be dismissed with it
+            revived = candidate is not None and old.get("kind") == "retracted"
+            kind = kind or ("finding" if revived else old.get("kind", "finding"))
             if old.get("kind") == "finding" and kind in ("note", "question"):
                 raise ValueError(f"{finding_id} is a finding: record the {kind} without id to add it as its own "
                                  f"entry, or kind='retracted' to withdraw {finding_id}")

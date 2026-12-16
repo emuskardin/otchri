@@ -114,9 +114,9 @@ async def refine(s: Session, report: dict[str, Any], mappers: list[str]) -> str:
     :param mappers: The level's remaining mappers; a modelling problem or too many outputs take the next one.
     :return: A one-line description of the change.
     """
-    if report.get("kind") == "output_variety" and report.get("cause") == "outputs_too_fine":
+    if report.get("kind") == "output_variety" and report.get("cause") in ("outputs_too_fine", "output_budget"):
         mapper = await next_mapper(s, mappers, report)
-        return (f"outputs too fine ({report['distinct_outputs']} distinct outputs, at most "
+        return (f"too many outputs, {report['cause']} ({report['distinct_outputs']} distinct outputs, at most "
                 f"{report['max_outputs']}): mapper {mapper}")
     if report.get("kind") != "conflict":
         raise RuntimeError(f"unexpected refinement report: {report}")
