@@ -30,13 +30,14 @@ def register(t: Tools) -> None:
     """
     project = t.project
 
-    @t.tool("Load and version a Python adapter with its config (see guide('adapter')). Returns its ID and inputs, "
-            "and with `validate` (default) runs every input once from the initial state and reports what each "
-            "returns or why it failed; loading an unchanged file again keeps its ID, so that also re-validates. "
+    @t.tool("Load and version a Python adapter with its config (see guide('adapter')). Returns its ID and the "
+            "current learning inputs. With `validate` (default), runs each concrete input from reset and reports "
+            "what it returns or why it failed. Loading an unchanged file keeps its ID and also re-validates. "
             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
             "sample allows trace reuse under the current mapper, and raw-verified traces work with any mapper. "
-            "Input groups carry over: a class the groups do not cover gets a group of its own (`input_groups` "
-            "says so). `raw_limit` caps the characters shown per validation observation (null: all).", target=True)
+            "Input groups carry over. An uncovered class gets a group of its own. The `input_groups` field "
+            "lists groups added or dropped. `raw_limit` caps the characters shown per validation observation "
+            "(null: all).", target=True)
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20, validate: bool = True,
                      raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
@@ -52,19 +53,20 @@ def register(t: Tools) -> None:
         """
         before = project.store.adapter(project.adapter_id) if project.adapter_id else None
         res = project.load_adapter(path, config, same_as=same_as, sample=sample)
+        inputs = res["inputs"]
         # the agent has seen these descriptions: this session's load_adapter returned them for the previous version
-        if before is not None and before["id"] in t.shown_inputs and before["inputs"] == res["inputs"]:
-            res["inputs"] = sorted(res["inputs"])
+        if before is not None and t.shown_inputs.get(before["id"]) == inputs:
+            res["inputs"] = sorted(inputs)
             res["inputs_unchanged"] = True
             if before["params"] == res.get("params"):
                 res.pop("params", None)
-        t.shown_inputs.add(res["adapter_id"])
         if validate:
             report = project.validate_adapter()
             for entry in report["inputs"].values():
                 if "raw" in entry:
                     entry["raw"] = clip(entry["raw"], raw_limit)
             res["validation"] = {"all_ok": report["all_ok"], "inputs": report["inputs"]}
+        t.shown_inputs[res["adapter_id"]] = inputs
         return res
 
     @t.tool("Install a mapper file (abstract(raw) -> str, see guide('mapper')). Every stored trace is re-abstracted "
@@ -78,31 +80,37 @@ def register(t: Tools) -> None:
         """
         return with_hint(project.set_mapper(path))
 
-    @t.tool("Group an action's parameter classes into abstract inputs. `split=input` splits it into named groups "
+    @t.tool("List the current inputs and parameter groups with no arguments, or change the groups. "
+            "`split=input` splits an action into named groups "
             "(`groups`: `{name: {param: [classes]}}` or `{name: [{param: class}, ...]}`; omit for one group per "
             "class combination), e.g. `add_item[valid]`. `merge=[inputs]` joins groups of one action into one "
             "(`name` optional), e.g. on job_status's merge_candidates; merging all of them, or naming the action, "
-            "makes it one coarse input again. Stored traces and scenarios are re-abstracted, without queries.",
-            target=True)
+            "makes it one coarse input again. Stored traces and scenarios are re-abstracted, without queries.")
     def input_groups(split: str | None = None, groups: dict[str, Any] | list[Any] | None = None,
                      merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:
-        """Split an input into class groups, or merge groups of one action.
+        """List the current input groups, split an input, or merge groups of one action.
 
         :param split: Input to split.
         :param groups: Named groups for the split, or None to split by class combination.
         :param merge: Inputs of one action to combine.
         :param name: Optional name for the merged group.
-        :return: Updated inputs and observation summary.
+        :return: Current inputs and groups, or updated inputs and an observation summary.
         """
+        if split is None and groups is None and merge is None and name is None:
+            if project.adapter_id is None:
+                return {"inputs": {}, "groups": {}}
+            ab = project.input_abstraction()
+            return {"inputs": ab.symbols(), "groups": ab.partition}
         if (split is None) == (merge is None):
             raise ValueError("give exactly one of split or merge")
-        ab = project.input_abstraction()
-        if split is not None:
-            out = project.set_partition(ab.split(split, groups), reason=f"split {split}")
-        else:
-            out = project.set_partition(ab.merge(merge, name), reason=f"merge {merge}")
-        if "view" in out:
-            out["view"] = with_hint(out["view"])
+        with project.target_access():
+            ab = project.input_abstraction()
+            if split is not None:
+                out = project.set_partition(ab.split(split, groups), reason=f"split {split}")
+            else:
+                out = project.set_partition(ab.merge(merge, name), reason=f"merge {merge}")
+            if "view" in out:
+                out["view"] = with_hint(out["view"])
         return out
 
     @t.tool("Probe the system to choose the abstraction. `volatility`: run the word `inputs` `repeats` times and "
@@ -110,7 +118,8 @@ def register(t: Tools) -> None:
             "messages): those must not reach the output symbols; with a mapper set, also says whether its symbols "
             "are stable. `params`: run `input` under each of its parameter classes, after each of `prefixes` and "
             "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
-            "input_groups(split=...). Inputs are abstract or concrete; an input that stands for several classes "
+            "input_groups(split=...). The reported outputs start at the probed input, after the prefix. "
+            "Inputs are abstract or concrete; an input that stands for several classes "
             "sends one of them at random (volatility draws once for all repeats and names it in `sent`), so spell "
             "a concrete one such as `edit(text=short)` to choose.", target=True)
     def probe(kind: Literal["volatility", "params"], inputs: list[str] | None = None, repeats: int = 3,

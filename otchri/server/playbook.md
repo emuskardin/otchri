@@ -20,7 +20,8 @@ a property violation confirmed while learning, or nondeterminism with `lean: sys
 replays it on the system (on every adapter version it names, with the same concrete inputs each time) and marks it
 `reproduced` or `not_reproduced`; `record_finding(candidate_id=id)` records a reproduced one with its word, jobs and
 runs. The same behaviour (the same word with the same outputs on the same adapter version) found again, by a later
-job or another check, is the same candidate: it keeps its ID and decision, and the job lists it under `seen_before`.
+job or another check, is the same candidate. It keeps its ID and decision. `job_status` lists prior decisions under
+`seen_before`, and `check_model` shows them on the witness.
 A candidate with the word of an earlier one but other outputs, often the same bug seen at a finer abstraction level,
 names it in `same_word_as`; `record_finding(candidate_id=..., id=<its finding>)` adds it to that finding. `record_finding(kind='retracted', candidate_id=[...])` dismisses
 candidates the specification allows. `project_summary(section='candidates')` lists them.
@@ -103,9 +104,9 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    the system sees one entity, not `John` and later `John\n`. A divergence can show already in the access word.
    Results are grouped by parameter class and effect. A `new_output` deviation, such as a 500 or a crash, or an error
    where the target hangs or drops the connection, is a finding candidate (`candidate`): replay it with
-   `run_word(candidate=...)`, which sends the same value again, before you record it. A mapper that shows something
-   derived from the value (its length, an echo) makes every mutation a deviation: fuzz under a mapper without it. A
-   deviation with known outputs usually means the value needs its own class, for example an unknown username. Add the
+   `run_word(candidate=...)`, which sends the same value again, before you record it. For fuzzing, drop size classes
+   and echoes of the value from the mapper. Keep relations such as whether a published copy is equal in size or shorter.
+   A deviation with known outputs usually means the value needs its own class, for example an unknown username. Add the
    class to the adapter only if it matters for the feature. Fuzz runs are never learning evidence. Continue with
    `start=next_start`.
 

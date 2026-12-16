@@ -50,6 +50,7 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     loaded = vault.load_adapter(tmp_path / "vault2.py", same_as=vault.adapter_id)
     assert loaded["input_groups"]["new_groups"] == {"open": ["open[short]"]}
     assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_groups"]["inputs"])
+    assert sorted(loaded["inputs"]) == loaded["input_groups"]["inputs"]
     assert status["reused_from_store"] > 0
     assert "merge_candidates" not in status
 
@@ -62,22 +63,38 @@ def test_full_split_reports_merge_candidates(vault):
     assert ["open[right]", "open[right_spaced]"] in status["merge_candidates"]["groups"]
 
 
-def test_tools_over_mcp(vault):
+def test_tools_over_mcp(vault, tmp_path):
     # Exercise MCP parameter probing, splitting, execution, and merging and verify the returned input symbols.
-
-    probe, split, runs, merged, neither = call_tools(vault, [
-        ("probe", {"kind": "params", "input": "open", "suffixes": [["take"]]}),
+    load = ("load_adapter", {"path": str(tmp_path / "vault.py"), "validate": False})
+    read_groups = ("input_groups", {})
+    probe, _, split, active, grouped, repeated, runs, merged, coarse, reloaded, both = call_tools(vault, [
+        ("probe", {"kind": "params", "input": "open", "prefixes": [["close"]], "suffixes": [["take"]]}),
+        load,
         ("input_groups", {"split": "open", "groups": {"right": {"code": ["right", "right_spaced"]},
                                                       "wrong": {"code": ["wrong"]}}}),
+        read_groups,
+        load,
+        load,
         ("run_word", {"inputs": ["open[wrong]", "take"]}),
         ("input_groups", {"merge": ["open[right]", "open[wrong]"]}),
-        ("input_groups", {}),
+        read_groups,
+        load,
+        ("input_groups", {"split": "open", "merge": ["open"]}),
     ])
     assert probe.structured_content["behaviour_classes"] == 2
-    assert set(split.structured_content["inputs"]) == {"open[right]", "open[wrong]", "take", "close"}
+    assert all(len(run["outputs"]) == 2 for run in probe.structured_content["runs"])
+    inputs = split.structured_content["inputs"]
+    assert set(inputs) == {"open[right]", "open[wrong]", "take", "close"}
+    assert active.structured_content == {"inputs": inputs, "groups": {
+        "open": {"right": [{"code": "right"}, {"code": "right_spaced"}], "wrong": [{"code": "wrong"}]}}}
+    assert grouped.structured_content["inputs"] == inputs and "inputs_unchanged" not in grouped.structured_content
+    assert repeated.structured_content["inputs"] == sorted(inputs) and repeated.structured_content["inputs_unchanged"]
     assert runs.structured_content["steps"][0]["input"] == "open[wrong]"
     assert set(merged.structured_content["inputs"]) == {"open", "take", "close"}
-    assert neither.is_error and "exactly one of split or merge" in neither.content[0].text
+    assert coarse.structured_content == {"inputs": merged.structured_content["inputs"], "groups": {}}
+    assert set(reloaded.structured_content["inputs"]) == {"open", "take", "close"}
+    assert "inputs_unchanged" not in reloaded.structured_content
+    assert both.is_error and "exactly one of split or merge" in both.content[0].text
 
 
 def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
@@ -89,8 +106,8 @@ def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
     assert words == [["open[right]", "take"], ["open[wrong]", "take"]]  # coarse step: its first class
     # a new adapter version with the same classes keeps the split
     (tmp_path / "vault2.py").write_text(VAULT + "\n# v2\n")
-    vault.load_adapter(tmp_path / "vault2.py")
-    assert "open[right_spaced]" in vault.inputs()
+    (loaded,) = call_tools(vault, [("load_adapter", {"path": str(tmp_path / "vault2.py"), "validate": False})])
+    assert "open[right_spaced]" in loaded.structured_content["inputs"] == vault.inputs()
 
 
 def test_scenario_preserves_an_entire_parameter_group_after_merging(vault):

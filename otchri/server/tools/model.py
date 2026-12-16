@@ -8,10 +8,19 @@ from typing import Any, Literal
 from otchri.analysis import fuzz as fuzzing
 from otchri.analysis import model as analysis
 from otchri.analysis import properties, replay, structure
+from otchri.core.candidates import decision
 from otchri.learning.jobs.registry import differences
 from otchri.server.context import Tools, need
 
 PROPERTY_KINDS = ("never", "requires", "absent_after")
+
+
+def candidate_fields(candidate: dict[str, Any]) -> dict[str, str]:
+    """Show a witness's candidate ID and any prior decision."""
+    fields = {"candidate": candidate["id"]}
+    if decided := decision(candidate):
+        fields["decision"] = decided
+    return fields
 
 
 def register(t: Tools) -> None:
@@ -81,7 +90,8 @@ def register(t: Tools) -> None:
 
     @t.tool("Check a learned model for bugs (no system query). Each witness is kept as a finding candidate "
             "(`candidate`): run_word(candidate=...) replays it on the system, record_finding(candidate_id=...) "
-            "records it once reproduced. Safety properties, patterns being regexes searched in each transition written "
+            "records it once reproduced. Decided candidates show a `decision` on the witness, such as 'recorded as f2' "
+            "or 'dismissed'. Safety properties, patterns being regexes searched in each transition written "
             "'input / output': `never`: `target` never happens. `requires`: every `target` is preceded by "
             "`requires` since the last `reset`. `absent_after`: after `trigger`, `target` does not happen until "
             "`release`. A violation comes with the shortest witness word. "
@@ -124,13 +134,13 @@ def register(t: Tools) -> None:
             res = properties.check(model, kind, target, requires=requires, reset=reset, trigger=trigger,
                                    release=release, bounds=job.bounds)
             if not res["holds"]:
-                res["witness"]["candidate"] = replay.from_property(project, kind, target, job.id, adapter,
-                                                                   res["witness"])
+                witness = res["witness"]
+                witness.update(candidate_fields(replay.from_property(project, kind, target, job.id, adapter, witness)))
             return res
         if kind == "suspicious":
             res = structure.suspicious(model, error, limit)
             for entry in res["entries"]:
-                entry["candidate"] = replay.from_suspicious(project, job.id, adapter, entry)
+                entry.update(candidate_fields(replay.from_suspicious(project, job.id, adapter, entry)))
             return res
         if kind == "same_state":
             need(kind, history_a=history_a, history_b=history_b)
@@ -141,9 +151,9 @@ def register(t: Tools) -> None:
         res["a"] = {"job_id": job.id, "adapter_id": adapter}
         res["b"] = {"job_id": other.id, "adapter_id": other.params["adapter_id"]}
         for diff in res["differences"]:
-            cid = replay.from_difference(project, res["a"], res["b"], diff)
-            if cid:
-                diff["candidate"] = cid
+            candidate = replay.from_difference(project, res["a"], res["b"], diff)
+            if candidate is not None:
+                diff.update(candidate_fields(candidate))
         return res
 
     @t.tool("Optional, after learning: fuzz parameter values from every state of a finished model. Each test "
@@ -155,8 +165,8 @@ def register(t: Tools) -> None:
             "words). The value is used for the whole episode, access word included: every step using the same "
             "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Runs no "
             "class's prediction matches are deviations: a missing class or a bug. Results are grouped by "
-            "parameter class and effect. A mapper that shows something derived from the value (its length, an "
-            "echo) makes every mutation a deviation: fuzz under a mapper without it. Fuzz runs are stored, never "
+            "parameter class and effect. For fuzzing, drop size classes and echoes of the value from the mapper. "
+            "Keep relations such as whether a published copy is equal in size or shorter. Fuzz runs are stored, never "
             "evidence. Continue with `start`.", target=True)
     def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
                     mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,

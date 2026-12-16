@@ -388,12 +388,13 @@ class Project:
                 self.store.log_event("adapter", {"adapter_id": aid, "path": str(origin), "source": source,
                                                  "inputs": info["inputs"]})
             log.info("adapter %s loaded: %d actions", aid, len(info["inputs"]))
-            out = {"adapter_id": aid, "class": info["adapter"], "inputs": info["inputs"]}
+            ab = self.input_abstraction()
+            inputs = ab.symbols() if ab.partition else info["inputs"]
+            out = {"adapter_id": aid, "class": info["adapter"], "inputs": inputs}
             if info.get("params"):
                 out["params"] = info["params"]
-            ab = self.input_abstraction()
             if ab.fitted or ab.dropped:
-                out["input_groups"] = {"inputs": sorted(ab.symbols())}
+                out["input_groups"] = {"inputs": sorted(inputs)}
                 if ab.fitted:
                     out["input_groups"]["new_groups"] = {a: [f"{a}[{g}]" for g in gs] for a, gs in ab.fitted.items()}
                 if ab.dropped:
@@ -849,10 +850,11 @@ class Project:
         """
         return self.store.get_meta("findings", [])
 
-    def record_finding(self, title: str, detail: str = "", kind: str = "finding", *, finding_id: str | None = None,
-                       inputs: list[str] | None = None, jobs: list[str] | None = None,
-                       runs: list[int] | None = None) -> dict[str, Any]:
-        """Save a finding or replace one by ID.
+    def record_finding(self, title: str | None, detail: str = "", kind: str = "finding", *,
+                       finding_id: str | None = None, inputs: list[str] | None = None,
+                       jobs: list[str] | None = None, runs: list[int] | None = None,
+                       candidate: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Save a finding, replace one by ID, or attach a candidate's evidence.
 
         :param title: Short finding title.
         :param detail: Optional supporting detail.
@@ -861,22 +863,36 @@ class Project:
         :param inputs: Optional related input word.
         :param jobs: Optional supporting job IDs.
         :param runs: Optional supporting run IDs.
+        :param candidate: Candidate whose word and evidence support the finding.
         :return: The saved finding record.
         """
         if kind not in FINDING_KINDS:
             raise ValueError(f"kind must be one of {FINDING_KINDS}")
         with self._findings_lock:
             found = self.findings()
+            index = None
+            old = {}
+            if finding_id is not None:
+                index = next((i for i, f in enumerate(found) if f["id"] == finding_id), None)
+                if index is None:
+                    raise ValueError(f"no finding {finding_id}")
+                old = found[index]
+            if candidate is not None:
+                title = title or old.get("title") or candidate["title"]
+                detail = "\n\n".join(filter(None, (old.get("detail"), detail)))
+                inputs = inputs or old.get("inputs") or candidate["expect"][0]["word"]
+                jobs = jobs or list(dict.fromkeys([*old.get("jobs", []), *candidate["job_ids"]]))
+                runs = runs or list(dict.fromkeys([*old.get("runs", []), *candidate["run_ids"]]))
+            if not title:
+                raise ValueError("record_finding needs a title or a candidate_id")
             entry: dict[str, Any] = {"id": finding_id or f"f{len(found) + 1}", "kind": kind, "title": title}
             for key, value in (("detail", detail), ("inputs", inputs), ("jobs", jobs), ("runs", runs)):
                 if value:
                     entry[key] = value
-            if finding_id is not None:
-                if not any(f["id"] == finding_id for f in found):
-                    raise ValueError(f"no finding {finding_id}")
-                found = [entry if f["id"] == finding_id else f for f in found]
-            else:
+            if index is None:
                 found.append(entry)
+            else:
+                found[index] = entry
             self.store.set_meta("findings", found)
             self.store.log_event("finding", entry)
         return entry

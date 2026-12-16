@@ -1,9 +1,12 @@
-"""End to end: DocFlow learned at three levels of abstraction over MCP (demo/docflow), each level refined once on
-evidence before it converges."""
+"""DocFlow end-to-end coverage for abstraction refinement and value fuzzing over MCP."""
+
+import textwrap
 
 import anyio
+from conftest import call_tools
 
 from demo.docflow.driver import run_levels
+from demo.docflow.levels import ADAPTER, TARGET
 
 STATES = {"coarse": 5, "middle": 6, "fine": 9}
 BUGS = {"coarse": ["B1"], "middle": ["B1", "B2"], "fine": ["B1", "B2", "B3"]}
@@ -30,3 +33,40 @@ def test_three_levels_refine_and_find_more_bugs_as_they_get_finer(project):
     found = [set(summaries[level]["bugs"]) for level in ("coarse", "middle", "fine")]
     assert found[0] < found[1] < found[2]  # each finer level finds strictly more
     assert sorted(f["title"][:2] for f in project.findings()) == ["B1", "B2", "B3"]  # each recorded once
+
+
+def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_path):
+    adapter = tmp_path / "docflow_37.py"
+    adapter.write_text(ADAPTER.read_text().replace('"long": LONG', '"long": "x" * 37'))
+    mapper = tmp_path / "published_size.py"
+    mapper.write_text(textwrap.dedent("""
+        def abstract(raw):
+            doc = raw['body'].get('doc', {})
+            if 'published_size' in doc:
+                return 'published shorter' if doc['published_size'] < doc['size'] else 'published equal'
+            return str(raw['status'])
+    """))
+    alphabet = ["edit[short]", "edit[long]", "submit", "approve_bob", "publish"]
+    suffix = ["submit", "approve_bob", "publish"]
+    loaded, _, _, _, learned, predicted, path, fuzzed = call_tools(project, [
+        ("load_adapter", {"path": str(adapter), "config": {"target": str(TARGET)}}),
+        ("input_groups", {"split": "edit"}),
+        ("set_mapper", {"path": str(mapper)}),
+        ("start_learning", {"alphabet": alphabet, "oracle": {"walks_per_state": 12}}),
+        ("job_status", {"wait_s": 30}),
+        ("query_model", {"kind": "predict", "inputs": ["edit[long]", *suffix]}),
+        ("query_model", {"kind": "path", "output": "published shorter"}),
+        ("fuzz_values", {"inputs": ["edit[long]"], "states": ["s0"], "mutations": ["long"], "suffix": [suffix]}),
+    ])
+    validation = loaded.structured_content["validation"]
+    assert validation["all_ok"] and validation["inputs"]["edit(text=long)"]["raw"]["body"]["doc"]["size"] == 37
+    assert learned.structured_content["status"] == "done"
+    assert predicted.structured_content["steps"][-1]["output"] == "published equal"
+    assert path.structured_content["word"] is None
+    assert not fuzzed.is_error, fuzzed.content
+    assert fuzzed.structured_content["counts"]["deviation"] == 1
+    (deviation,) = fuzzed.structured_content["deviations"]
+    assert deviation["example"]["input_at_divergence"] == "publish"
+    assert deviation["example"]["output_at_divergence"] == "published shorter"
+    assert deviation["example"]["reproduced"] is True
+    assert project.candidates.get(deviation["candidate"])["status"] == "reproduced"

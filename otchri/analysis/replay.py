@@ -80,7 +80,7 @@ def replay(project: Project, cid: str, raw: bool = False) -> dict[str, Any]:
 
 # -- detectors: what makes a candidate ------------------------------------------------------------------------------
 def from_property(project: Project, kind: str, target: str, job_id: str, adapter_id: str,
-                  witness: dict[str, Any]) -> str:
+                  witness: dict[str, Any]) -> dict[str, Any]:
     """A property the model breaks: its witness, with the outputs the model predicts.
 
     :param project: The project.
@@ -89,15 +89,15 @@ def from_property(project: Project, kind: str, target: str, job_id: str, adapter
     :param job_id: The model's job.
     :param adapter_id: The job's adapter.
     :param witness: ``properties.check``'s witness.
-    :return: Candidate ID.
+    :return: The candidate record.
     """
     outputs = [step["output"] for step in witness["steps"]]
     expect = [expected_run(adapter_id, witness["word"], outputs)]
     title = f"{kind} {target!r} broken by {' '.join(witness['word'])}"
-    return project.candidates.add(f"check_model:{kind}", title, expect, job_ids=[job_id])["id"]
+    return project.candidates.add(f"check_model:{kind}", title, expect, job_ids=[job_id])
 
 
-def from_suspicious(project: Project, job_id: str, adapter_id: str, entry: dict[str, Any]) -> str:
+def from_suspicious(project: Project, job_id: str, adapter_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     """An input that changes state although it reports an error, or again when repeated: the two words that
     should end in the same state, each with the suffix that tells them apart in the model.
 
@@ -105,17 +105,18 @@ def from_suspicious(project: Project, job_id: str, adapter_id: str, entry: dict[
     :param job_id: The model's job.
     :param adapter_id: The job's adapter.
     :param entry: One ``structure.suspicious`` entry.
-    :return: Candidate ID.
+    :return: The candidate record.
     """
     ex = entry["example"]
     word, other, then = ex["word"], ex["compare_with"], ex["then"]
     expect = [expected_run(adapter_id, word + then, ex["outputs"] + ex["outputs_after_word"]),
               expected_run(adapter_id, other + then, ex["outputs"][:len(other)] + ex["outputs_after_compare_with"])]
     title = f"{entry['rule']}: {entry['input']} after {' '.join(word[:-1]) or 'reset'}"
-    return project.candidates.add("check_model:suspicious", title, expect, job_ids=[job_id])["id"]
+    return project.candidates.add("check_model:suspicious", title, expect, job_ids=[job_id])
 
 
-def from_difference(project: Project, a: dict[str, str], b: dict[str, str], diff: dict[str, Any]) -> str | None:
+def from_difference(project: Project, a: dict[str, str], b: dict[str, str],
+                    diff: dict[str, Any]) -> dict[str, Any] | None:
     """Two adapter versions that answer one word differently. Two models of one adapter that differ disagree
     about the same system (learning or abstraction), which is not a candidate.
 
@@ -123,7 +124,7 @@ def from_difference(project: Project, a: dict[str, str], b: dict[str, str], diff
     :param a: First job and adapter.
     :param b: Second job and adapter.
     :param diff: One ``differences`` witness.
-    :return: Candidate ID, or None.
+    :return: The candidate record, or None.
     """
     if a["adapter_id"] == b["adapter_id"]:
         return None
@@ -131,8 +132,7 @@ def from_difference(project: Project, a: dict[str, str], b: dict[str, str], diff
               expected_run(b["adapter_id"], diff["word"], diff["outputs_b"])]
     title = (f"{' '.join(diff['word'])}: {diff['output_a']} on {a['adapter_id']}, {diff['output_b']} on "
              f"{b['adapter_id']}")
-    return project.candidates.add("check_model:equivalent", title, expect,
-                                  job_ids=[a["job_id"], b["job_id"]])["id"]
+    return project.candidates.add("check_model:equivalent", title, expect, job_ids=[a["job_id"], b["job_id"]])
 
 
 def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str, Any]) -> str | None:

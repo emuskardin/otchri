@@ -36,12 +36,12 @@ def test_findings_and_project_summary(project, tmp_path):
     found, note, fixed, summary = call_tools(project, [
         ("record_finding", {"title": "data after bye is not answered", "inputs": ["bye", "data"],
                             "run_ids": [run_id]}),
-        ("record_finding", {"title": "hello reopens?", "kind": "question"}),
-        ("record_finding", {"title": "hello does not reopen", "kind": "note", "id": "f2"}),
+        ("record_finding", {"title": "hello reopens?", "kind": "question", "detail": "Initial question."}),
+        ("record_finding", {"title": "hello does not reopen", "kind": "note", "id": "f2", "detail": "Resolved."}),
         ("project_summary", {}),
     ])
     assert found.structured_content["id"] == "f1" and note.structured_content["id"] == "f2"
-    assert fixed.structured_content["kind"] == "note"
+    assert fixed.structured_content["kind"] == "note" and fixed.structured_content["detail"] == "Resolved."
     s = summary.structured_content
     assert [f["title"] for f in s["findings"]] == ["data after bye is not answered", "hello does not reopen"]
     (adapter,) = s["adapters"].values()

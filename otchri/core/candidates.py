@@ -137,3 +137,12 @@ def shown(c: dict[str, Any]) -> dict[str, Any]:
     """A candidate as a tool shows it, without its internal key and concrete steps."""
     expect = [{k: v for k, v in e.items() if k not in ("steps", "values")} for e in c["expect"]]
     return {k: v for k, v in c.items() if k != "key"} | {"expect": expect}
+
+
+def decision(c: dict[str, Any]) -> str | None:
+    """Describe a recorded or dismissed candidate's decision."""
+    if c["status"] == RECORDED and c.get("finding"):
+        return f"recorded as {c['finding']}"
+    if c["status"] in (RECORDED, DISMISSED):
+        return c["status"]
+    return None

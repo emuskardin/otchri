@@ -216,8 +216,8 @@ class JobProgress:
         row = {"id": c["id"], "title": c["title"], "status": c["status"]}
         if c.get("same_word_as"):
             earlier = {e["id"]: e for e in self.project.candidates.all()}
-            row["same_word_as"] = {cid: f"recorded as {earlier[cid]['finding']}" if earlier[cid].get("finding")
-                                   else earlier[cid]["status"] for cid in c["same_word_as"] if cid in earlier}
+            row["same_word_as"] = {cid: candidates.decision(earlier[cid]) or earlier[cid]["status"]
+                                   for cid in c["same_word_as"] if cid in earlier}
         return row
 
     def _after_learning(self, notes: dict[str, Any]) -> dict[str, Any]:
@@ -236,8 +236,7 @@ class JobProgress:
         mine = [c for c in own if c["status"] in (candidates.OPEN, candidates.REPRODUCED)]
         if mine:
             out["candidates"] = [self._candidate_row(c) for c in mine]
-        decided = {c["id"]: f"recorded as {c['finding']}" if c["status"] == candidates.RECORDED else c["status"]
-                   for c in own if c["status"] in (candidates.RECORDED, candidates.DISMISSED)}
+        decided = {c["id"]: decision for c in own if (decision := candidates.decision(c)) is not None}
         if decided:
             out["seen_before"] = decided  # this job found them again; they keep their decision
         tools = []

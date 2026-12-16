@@ -64,7 +64,7 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
     assert project.store.counts()["queries"] == queries_before
 
 
-@pytest.mark.parametrize("tool, args", [("runs", {}), ("project_summary", {"section": "budget"}),
+@pytest.mark.parametrize("tool, args", [("runs", {}), ("input_groups", {}), ("project_summary", {"section": "budget"}),
                                         ("project_summary", {})])
 def test_listing_tools_work_without_adapter(project, tool, args):
     # Verify run listing, budget status and the summary succeed before any adapter is loaded.
@@ -318,13 +318,15 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert loaded.structured_content["adapter_id"] != first.structured_content["params"]["adapter_id"]
 
     queries_before = project.store.counts()["queries"]
-    (comparison,) = call_tools(project, [("check_model", {"kind": "equivalent", "job_id": job_a, "other_job": job_b})])
+    compare = ("check_model", {"kind": "equivalent", "job_id": job_a, "other_job": job_b})
+    (comparison,) = call_tools(project, [compare])
     assert not comparison.is_error, comparison.content
     diff = comparison.structured_content
     assert diff["equivalent"] is False
     assert diff["difference_kinds"] == 1
     witness = diff["differences"][0]
     assert witness["word"] == ["hello", "data"]
+    assert "decision" not in witness
     assert (witness["output_a"], witness["output_b"]) == ("DATA", "DATA2")
     assert project.store.counts()["queries"] == queries_before
     # each witness is a candidate; the difference between adapter versions replays on both
@@ -332,7 +334,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     unconfirmed, replayed, recorded, listed = call_tools(project, [
         ("record_finding", {"candidate_id": never}),
         ("run_word", {"candidate": witness["candidate"]}),
-        ("record_finding", {"candidate_id": witness["candidate"]}),
+        ("record_finding", {"candidate_id": witness["candidate"], "detail": "Original explanation."}),
         ("project_summary", {"section": "candidates"}),
     ])
     assert unconfirmed.is_error and f"candidate {never} is open" in unconfirmed.content[0].text
@@ -356,11 +358,16 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     finer = [dict(e, outputs=[f"{o} fine" for o in e["outputs"]]) for e in seen["expect"]]
     other = project.candidates.add("property", "finer", finer, job_ids=["job_c"], status="reproduced", run_ids=[2])
     assert other["id"] != never and other["same_word_as"] == [never]
-    raw, joined, dismissed, summary = call_tools(project, [
+    attach = {"candidate_id": other["id"], "id": finding["id"]}
+    raw, joined, joined_again, repeated, status_a, dismissed, checked, summary = call_tools(project, [
         ("run_word", {"candidate": never, "raw": True, "raw_limit": 3}),
-        ("record_finding", {"candidate_id": other["id"], "id": finding["id"]}),
+        ("record_finding", attach | {"detail": "Evidence from the finer model."}),
+        ("record_finding", attach),
+        compare,
+        ("job_status", {"job_id": job_a}),
         ("record_finding", {"kind": "retracted", "candidate_id": [never, witness["candidate"], other["id"]],
                             "detail": "allowed"}),
+        ("check_model", {"kind": "never", "job_id": job_a, "target": "^data / DATA"}),
         ("project_summary", {}),
     ])
     replay_raw = raw.structured_content["runs"][0]["raw"]
@@ -368,8 +375,14 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert joined.structured_content["title"] == finding["title"]
     assert joined.structured_content["jobs"] == [job_a, job_b, "job_c"]
     assert joined.structured_content["runs"] == [*finding["runs"], 2]
+    assert joined.structured_content["detail"] == "Original explanation.\n\nEvidence from the finer model."
+    assert joined_again.structured_content == joined.structured_content
+    decision = f"recorded as {finding['id']}"
+    assert repeated.structured_content["differences"][0] == witness | {"decision": decision}
+    assert status_a.structured_content["seen_before"] == {witness["candidate"]: decision}
     # dismissing retracts what was recorded from a candidate, and adds no entry of its own
     assert dismissed.structured_content == {"dismissed": [never, witness["candidate"], other["id"]],
                                             "retracted_findings": [finding["id"]]}
+    assert checked.structured_content["witness"] == prop.structured_content["witness"] | {"decision": "dismissed"}
     assert summary.structured_content["findings"] == [] and summary.structured_content["retracted_findings"] == 1
     assert project.candidates.counts() == {"dismissed": 3}
