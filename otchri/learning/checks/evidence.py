@@ -68,8 +68,9 @@ class OutputBudget(Check):
         self.outputs = set(view.tree.outputs())
 
     def preflight(self, view: View) -> None:
-        """Stop when the stored evidence already has too many outputs."""
-        if len(view.symbol_counts()) > self.max_outputs:
+        """Seed the budget from the checked view and stop if it already exceeds the limit."""
+        self.outputs = set(view.symbol_counts())
+        if len(self.outputs) > self.max_outputs:
             raise Stop("output_variety", {"max_outputs": self.max_outputs})
 
     def on_run(self, seen: Seen) -> None:

@@ -87,13 +87,14 @@ def test_a_batch_stops_at_a_job_that_needs_refinement(project, tmp_path):
 
 def test_results_are_short(project, tmp_path):
     load_conn(project, tmp_path)
-    first, ran, raw, start, status, verbose, reload = call_tools(project, [
+    first, ran, raw, start, status, verbose, detailed, reload = call_tools(project, [
         ("load_adapter", {"path": str(tmp_path / "conn.py")}),  # the session has seen the input descriptions
         ("run_word", {"inputs": ["hello", "data"]}),
         ("run_word", {"inputs": ["hello"], "raw": True}),
         ("start_learning", {"oracle": {"walks_per_state": 10}}),
         ("job_status", {"wait_s": 60}),
         ("job_status", {"verbose": True}),
+        ("job_status", {"include_phases": True}),
         ("load_adapter", {"path": str(tmp_path / "conn.py")}),
     ])
     assert [s["output"] for s in ran.structured_content["steps"]] == ["HELLO", "DATA"]
@@ -102,8 +103,12 @@ def test_results_are_short(project, tmp_path):
     assert "params" not in start.structured_content and start.structured_content["oracle"] == "random_w"
     assert status.structured_content["status"] == "done" and "params" not in status.structured_content
     assert "params" in verbose.structured_content
+    assert "phases" not in verbose.structured_content
+    assert detailed.structured_content["params"] == verbose.structured_content["params"]
+    assert detailed.structured_content["phases"][0]["phase"] == "preflight"
     assert reload.structured_content["inputs"] == ["bye", "data", "hello"]
     assert reload.structured_content["inputs_unchanged"]
     assert "inputs_unchanged" not in first.structured_content  # a new session is shown them again
-    sizes = {e["data"]["name"]: e["data"]["chars"] for e in project.store.events(kind="tool")}
-    assert sizes["job_status"] < 2000
+    brief_size, verbose_size, _ = [e["data"]["chars"] for e in project.store.events(kind="tool")
+                                  if e["data"]["name"] == "job_status"]
+    assert max(brief_size, verbose_size) < 2000

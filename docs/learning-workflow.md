@@ -1,159 +1,159 @@
 # How learning works
 
-The system under learning (SUL) is the API, protocol implementation, or CLI that Otchri observes. The AI agent
-writes the adapter and mapper, loads them into Otchri through MCP, and starts learning jobs. A job learns a Mealy
-machine with AALpy (KV or L#) and runs Otchri's checks at fixed stages of every round.
+The system under learning (SUL) is the API, protocol implementation, or CLI Otchri observes. An adapter translates
+abstract inputs into concrete actions. A mapper turns observations into output symbols. Otchri uses AALpy's KV or
+L# algorithm to learn a Mealy machine, then can check a saved model in a verification job.
 
 ## Overview
 
 ```mermaid
-stateDiagram-v2
-    state "Before learning, build the abstraction" as Before
-    state "Learning job" as Job
-    state "Stopped with a refinement report" as Report
-    state "After learning, analyse the model" as After
-
-    [*] --> Before
-    Before --> Job: start_learning
-    Job --> Report: A check stops the job
-    Job --> [*]: stop_job, or a failure
-    Report --> Before: Fix the adapter, mapper, input groups or bounds
-    Job --> After: done, or time_limit with the latest hypothesis
-    After --> Job: verify, or learn again after a refuted model
-    After --> Before: Learn another feature or implementation
-    After --> [*]: Findings recorded
+flowchart TD
+    Setup["Build and probe the abstraction"] --> Job["Learning or verification job"]
+    Job -->|"done or verified"| Analysis["Inspect the saved model"]
+    Job -->|"time_limit, with a snapshot available"| Preview["Inspect the latest hypothesis"]
+    Job -->|"needs_refinement"| Report["Inspect the refinement report"]
+    Report --> Setup
+    Job -->|"refuted"| Retry["Learn again with the counterexample in the store"]
+    Retry --> Job
+    Job -->|"stopped, failed, interrupted, or timeout without a snapshot"| Status["Inspect job status"]
+    Analysis -->|"verify an eligible model"| Job
 ```
+
+A stopped or refuted job can still have an inspectable hypothesis. `job_status.model_status` distinguishes
+inspection from eligibility as a verification source and completion of the configured checks. A timeout can make a
+snapshot eligible when enough oracle comparisons passed and the observation tree agrees with it. Its checks are
+still marked incomplete.
 
 ## Before learning
 
-Nothing here learns a model. Every word the agent runs is stored as a trace, and later jobs reuse those traces.
-
 ```mermaid
-stateDiagram-v2
-    state "guide (workflow, adapter and mapper contracts)" as Guide
-    state "load_adapter (inputs and parameter classes, validated on load)" as Adapter
-    state "set_mapper (raw observation to output symbol, terminal outputs)" as Mapper
-    state "run_word and probe (volatile fields, behaviour per parameter class)" as Probe
-    state "input_groups (split or merge parameter classes)" as Groups
-    state "propose_scenarios (risky input words for the equivalence oracle)" as Scenarios
-    state "Choose the feature alphabet, properties, limits and bounds" as Plan
-
-    [*] --> Guide
-    Guide --> Adapter
-    Adapter --> Mapper
+flowchart TD
+    Guide["guide"] --> Adapter["load_adapter"]
+    Adapter --> Mapper["set_mapper"]
+    Adapter -->|"raw observations"| Probe["run_word or probe"]
     Mapper --> Probe
-    Probe --> Mapper: Noise reached the symbols
-    Probe --> Groups: A class behaves differently
+    Probe -->|"adjust concrete actions or reset"| Adapter
+    Probe -->|"adjust output symbols or terminal declarations"| Mapper
+    Probe --> Groups["input_groups"]
     Groups --> Probe
-    Probe --> Scenarios
+    Probe --> Scenarios["Optional propose_scenarios"]
+    Probe --> Plan["Choose alphabet, properties, limits, and bounds"]
     Scenarios --> Plan
-    Plan --> [*]
+    Plan --> Start["start_learning"]
 ```
 
-`set_mapper` maps all stored traces again and reports the conflicts they show. With a stored adapter version, a
-changed adapter inherits the old traces only when it behaves the same.
+By default, `load_adapter` runs each concrete input from reset to validate it. `load_adapter(same_as=...)` can
+reuse earlier adapter evidence after comparing a replay sample. Mapped comparisons scope reuse to the mapper,
+while raw-verified traces can remain eligible under other mappers. An adapter can also limit reuse to a prefix.
+`set_mapper` and `input_groups` re-abstract eligible stored observations without querying the SUL. Successful
+validation and probing runs can seed the job. Raw observations and failed runs remain available for inspection.
 
-## During a learning job
-
-A round builds a hypothesis, then checks it. The first counterexample sends the learner back to build a larger one.
-Every query passes through AALpy's cache, then through Otchri's observation tree, and only goes to the SUL when
-neither knows the answer.
+## During a job
 
 ```mermaid
-stateDiagram-v2
-    state "Preflight (stored traces)" as Preflight
-    state "Build the hypothesis (KV or L#)" as Build {
-        state "Answer from the AALpy cache or the observation tree" as Cached
-        state "Answer (bounded) for an input past its bound" as Bounded
-        state "Reset the SUL, send concrete inputs, map each response" as Live
-        state "On run (new trace)" as OnRun
-        [*] --> Cached: Membership query
-        Cached --> [*]: Known word
-        Cached --> Bounded: Bounded input
-        Bounded --> OnRun
-        Cached --> Live: Unknown word
-        Live --> OnRun: Trace stored
-        OnRun --> [*]
-    }
-    state "On hypothesis (model only)" as OnHyp
-    state "Confirm the count on the SUL (diagnose growth)" as Growth
-    state "Equivalence (on the SUL)" as Eq {
-        state "Properties, each violating word run on the SUL" as Props
-        state "Equivalence tests (scenarios, random-W walks, parallel workers)" as Tests
-        [*] --> Props
-        Props --> Tests: None violated, or the violation is confirmed and reported
-        Tests --> [*]
-    }
-    state "Post-equivalence (stored traces, no queries)" as Stored
-    state "Stop with a report" as Stop
+flowchart TD
+    Start["Start learning or verify a saved model"] --> Preflight["Preflight the stored evidence"]
+    Preflight -->|"worker setup requested"| Isolation["Start workers and check or reuse isolation"]
+    Isolation -->|"isolation probes ran, including one-worker fallback"| Refresh["Refresh eligible evidence and rerun preflight"]
+    Isolation -->|"no probes ran"| Mode{"Job mode"}
+    Preflight -->|"one worker"| Mode
+    Refresh --> Mode
+    Mode -->|"learn"| Build["Membership queries build or refine a hypothesis"]
+    Mode -->|"verify"| Load["Load the saved model"]
+    Build --> Hypothesis["Inspect hypothesis and check the state budget"]
+    Hypothesis -->|"growing chain qualifies"| Growth["Diagnose growth using stored answers and live queries"]
+    Hypothesis -->|"continue"| Properties["Check configured properties"]
+    Growth -->|"continue"| Properties
+    Load --> Properties
+    Properties -->|"no model disagreement"| Oracle["Run configured equivalence tests"]
+    Oracle -->|"no counterexample"| Stored["Compare with the job's observation tree"]
+    Properties -->|"witness disagrees"| Counterexample{"Counterexample"}
+    Oracle -->|"test disagrees"| Counterexample
+    Stored -->|"trace disagrees"| Counterexample
+    Counterexample -->|"learn"| Build
+    Counterexample -->|"verify"| Refuted["refuted"]
+    Stored -->|"all configured checks pass"| Done["done or verified"]
+    Preflight -->|"conflict"| Diagnose["Diagnose the conflict, with live replay when needed"]
+    Refresh -->|"conflict"| Diagnose
+    Growth -->|"counter or nesting confirmed"| Report["Refinement report"]
+    Diagnose --> Report
 
-    [*] --> Preflight
-    Preflight --> Build
-    Preflight --> Stop: Stored traces disagree, break a terminal output, or have too many outputs
-    Build --> OnHyp
-    Build --> Stop: Conflict, terminal output broken, or too many outputs
-    OnHyp --> Stop: More states than max_states
-    OnHyp --> Growth: A pump chain grew in the last 3 hypotheses
-    Growth --> Stop: Counter or stack confirmed (unbounded_state)
-    Growth --> Eq: Not confirmed
-    OnHyp --> Eq
-    Eq --> Build: Counterexample (property word or test)
-    Eq --> Stored: No counterexample
-    Stored --> Build: A stored trace disagrees
-    Stored --> [*]: done
-    Stop --> [*]
+    subgraph Answers["Answering input words"]
+        Query{"Available answer"}
+        Query -->|"cache hit"| Cached["Reuse observed outputs"]
+        Query -->|"bound or terminal inference"| Synthetic["Supply virtual outputs"]
+        Query -->|"live work or audit"| Live["Reset, execute, map, and store the trace"]
+        Live --> OnRun["Check the new run"]
+        Synthetic -->|"new bounded output"| OnRun
+    end
+    Build -.-> Query
+    Growth -.-> Query
+    Properties -.-> Query
+    Oracle -.-> Query
+    OnRun -->|"conflict"| Diagnose
+    OnRun -->|"terminal or output-budget violation"| Report
+    Preflight -->|"terminal or output-budget violation"| Report
+    Refresh -->|"terminal or output-budget violation"| Report
+    Hypothesis -->|"state limit exceeded"| Report
 ```
 
-A conflict means the same abstract word gave two different outputs. Before the job reports it, Otchri replays the
-word from reset. If the outputs differ only in values that change on every run, such as ids or timestamps, the
-report leans to modelling, and the mapper or adapter needs a fix. If the SUL chooses between a few recurring outcomes
-for the same concrete inputs, the report leans to the system, and the conflict becomes a finding candidate.
-
-| Stage | When | Checks |
+| Stage | When | Evidence and result |
 |---|---|---|
-| Preflight | once, before the first query | stored traces agree with each other, stop at terminal outputs, and fit the output budget |
-| On run | every new answer from the SUL | the same three, on the new run |
-| On hypothesis | every hypothesis, from the model alone | state budget; a pump chain that kept growing is confirmed on the SUL as a counter or stack |
-| Equivalence | every hypothesis, on the SUL | properties, then the equivalence tests; the first counterexample ends the round |
-| Post-equivalence | a hypothesis that passed | the stored traces, without queries |
+| Preflight | At startup and again after isolation probes | Project stored traces to the alphabet and bounds, then check consistency, terminal declarations, and output variety. A conflict can lead to live diagnosis before the learner's first membership query. |
+| Worker isolation | When more than one worker is requested | Start workers and reuse a compatible isolation result or compare sequential and concurrent runs. Admit eligible probes into the job's evidence. On isolation failure, fall back to one worker and retain eligible sequential evidence. |
+| Membership | When KV or L# builds or refines a hypothesis | Ordinary membership queries can use AALpy's cache and the observation tree. Adaptive queries can use the tree or reset and run live. Bounds and terminal declarations may supply synthetic outputs. |
+| On run | During membership and checks that obtain new observations | Check consistency, terminal declarations, and output variety as runs enter the tree. Some cached bounded answers also go through the output-budget check. |
+| Hypothesis and growth | On each new learned hypothesis | Snapshot the model and inspect its state count and growing chains. The state budget is checked before optional growth confirmation, which can reuse traces or query the SUL. |
+| Properties | Before the equivalence tests, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch refutes the model. Agreement confirms the violation and checking continues. |
+| Equivalence | After property checks | Compare scenario or random-W outputs using cached or live answers. Combined mode runs scenarios, scenario-seeded walks, then random-W. Live work can run in parallel. Comparisons consume results in test order. |
+| Stored traces | After the oracle returns without a counterexample | Check the hypothesis against the job's observation tree without live queries. A disagreement supplies a counterexample. |
+| Conflict diagnosis | When evidence contains a conflict | Classify differences in input classes or, when needed, replay the concrete inputs from reset. A parallel conflict can trigger sequential confirmation. These live runs count even if preflight found the conflict. |
 
-The checks live in `otchri/learning/checks/`, one module per stage group. `job_status(verbose=true)` shows what
-each check did in the latest rounds. A job stopped by a check ends `needs_refinement` with a report: its cause, the
-evidence (words and run ids), and what to change. A job that reaches `limits.time_limit_s` ends `time_limit` with
-its latest hypothesis, and says whether that hypothesis passed enough tests to be likely final.
+`job_status` counts persisted live runs in `system_queries`, including isolation and diagnostic queries, failed
+resets, and interrupted runs that had already started. `reused_from_store` counts used observation-tree answers.
+`synthetic_steps` counts outputs supplied by bounds or terminal inference. A single answer can reuse a stored
+prefix and synthesize the rest. AALpy's own membership cache can answer calls before they reach these counters.
 
-## After learning
+The `model_status.oracle_comparisons` fields show completed and passed oracle comparisons for the latest snapshot
+and an approximate plan. A completed comparison either matches the entire test or finds a differing prefix.
+Parallel work can finish even when an earlier test interrupts the batch. Results beyond that interruption do not
+count as passed comparisons. The timeout heuristic uses the passed comparisons and checks the current tree for a
+contradiction. The deadline is checked at query and step boundaries.
 
-Only `fuzz_values`, `run_word` and `verify` send queries. The rest reads the model.
+`job_status(verbose=true)` also shows `system_runs_by_purpose` and the check outcomes for recent rounds in
+`checks_per_round`. Use `job_status(include_phases=true)` to also see the timing and costs of completed phases
+from setup and the latest five rounds. For older jobs, the portion of the saved totals that cannot be attributed
+to individual runs appears under `unattributed`. Cached-only verification is marked in `verification` when it
+used stored evidence and made zero live queries, including during setup.
+
+## After a job
 
 ```mermaid
-stateDiagram-v2
-    state "job_status (property verdicts, merge candidates, suspicious, candidates, next_tools)" as Status
-    state "start_learning(verify=job_id) runs only the equivalence stages" as Verify
-    state "Read the model (get_hypothesis, query_model)" as Read
-    state "check_model (never, requires, absent_after, suspicious, same_state, equivalent)" as Check
-    state "fuzz_values (values outside the parameter classes, from every state)" as Fuzz
-    state "Finding candidate" as Candidate
-    state "run_word(candidate=...) replays it with the same concrete values" as Replay
-    state "record_finding(candidate_id=...)" as Record
-
-    [*] --> Status
-    Status --> Verify
-    Verify --> Status: verified
-    Verify --> [*]: refuted, learn again from the stored counterexample
-    Status --> Read
-    Read --> Check
-    Status --> Candidate: Property violated while learning
-    Check --> Candidate: Witness word
-    Status --> Fuzz
-    Fuzz --> Candidate: New output or error
-    Candidate --> Replay
-    Replay --> Record: reproduced
-    Replay --> Candidate: not reproduced, check reset and abstraction
-    Record --> [*]
+flowchart TD
+    Status["job_status and model_status"] -->|"snapshot available"| Read["get_hypothesis or query_model"]
+    Status -->|"eligible for verification"| Verify["start_learning with verify"]
+    Verify -->|"verified or refuted"| Status
+    Verify -->|"refuted"| Learn["Learn again with the stored counterexample"]
+    Read --> ModelCheck["check_model"]
+    Read --> Growth["diagnose_growth"]
+    Growth -->|"confirmation requested"| Observe["Use stored answers or run the SUL"]
+    Read --> Fuzz["Optional fuzz_values"]
+    ModelCheck -->|"candidate produced"| Candidate["Inspect candidate status"]
+    Fuzz -->|"candidate produced"| Candidate
+    Status -->|"candidate from learning or verification"| Candidate
+    Candidate -->|"open or not reproduced"| Replay["run_word with candidate ID"]
+    Candidate -->|"already reproduced"| Record["record_finding"]
+    Replay -->|"reproduced"| Record
+    Replay -->|"not reproduced"| Candidate
+    Candidate -->|"unresolved"| Question["Record a question"]
 ```
 
-A property violation confirmed during learning is a reproduced candidate already. Every other candidate is open
-until a replay reproduces it, and only a reproduced candidate can be recorded as a finding. An unresolved one can
-be recorded as a question. `check_model(kind='equivalent')` compares two jobs, for example two implementations,
-and each witness word replays on both adapter versions.
+Model inspection tools work with any saved snapshot, including a provisional hypothesis. `check_model` reads the
+model and can save candidates. `check_model(kind='equivalent')` compares two models on their shared inputs.
+`fuzz_values`, live `diagnose_growth`, verification, and `run_word` can all contact the SUL. `diagnose_growth`
+with `confirm=false` inspects the hypothesis alone.
+
+A confirmed property violation or nondeterministic outcome can already be reproduced by the time the job reports
+it. Fuzzing can also reproduce a candidate during confirmation. Replay uses each expected run's saved adapter,
+mapper, input groups, and concrete values where available. A reproduced candidate can be recorded directly. An
+unresolved candidate can be recorded as a question.

@@ -567,6 +567,28 @@ class Project:
         with self._lock:
             return self._ensure_mapper().map(raws) if raws else []
 
+    @contextmanager
+    def mapper_for(self, mid: str) -> Iterator[MapperHost]:
+        """Use a saved mapper without switching the project's active abstraction."""
+        source = self.store.mapper_source(mid)
+        if source is None or mapper_id(source) != mid:
+            raise ValueError(f"mapper version {mid} has no valid saved source")
+        path = self.root / "mappers" / f"{mid}.py"
+        if not path.is_file():
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(source)
+        elif path.read_text() != source:
+            raise ValueError(f"mapper snapshot {mid} differs from its saved source")
+        if mid == self.mapper_id:
+            yield self._ensure_mapper()
+            return
+        host = MapperHost(path, self.root / "logs" / "mapper.log", timeout=self.step_timeout)
+        try:
+            host.start()
+            yield host
+        finally:
+            host.close()
+
     def terminal_outputs(self) -> frozenset[str]:
         """Read the active mapper's terminal declaration.
 

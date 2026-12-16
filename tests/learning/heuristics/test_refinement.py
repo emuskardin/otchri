@@ -157,12 +157,15 @@ def test_progress_reports_phase_and_warns_on_steady_growth(project, tmp_path):
 
 
 def test_progress_while_running(vault):
-    # Publishing a hypothesis moves progress from startup to its planned equivalence check.
+    # Publishing a hypothesis records its plan before progress enters the oracle stage.
     job = LearningJob(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
                       "walks_per_state": 5, "walk_len": 4, "max_states": 5, "max_outputs": 5, "seed": 1,
                       "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id})
     assert job.progress()["summary"].startswith("building the first hypothesis")
+    job._set_phase("hypothesis")
     job._emit({"type": "hypothesis", "round": 1, "states": 3, "model": {}})
+    assert job.progress()["phase"] == "hypothesis"
+    job._set_phase("equivalence")
     p = job.progress()
     assert p["phase"] == "equivalence" and p["equivalence_tests"] == {"done": 0, "planned": 15}
     assert "test 0 of ~15" in p["summary"]

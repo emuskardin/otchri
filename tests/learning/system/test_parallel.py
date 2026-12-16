@@ -4,10 +4,12 @@ import json
 import textwrap
 
 import pytest
+from conftest import COUNTER_ADAPTER, MAPPER, load_counter, wait_job
 from conftest import load_conn as _conn
-from conftest import wait_job
 
-from otchri.core.store import INTERFERED
+from otchri.analysis.model import run
+from otchri.core.store import COMPLETE, INTERFERED
+from otchri.learning.heuristics.bounds import BOUNDED
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system import parallel
 from otchri.learning.system import sul as sul_module
@@ -60,15 +62,22 @@ def test_a_wrong_terminal_declaration_is_caught_while_learning(project, tmp_path
     assert report["observed"] != "NO_CONN" and "TERMINAL" in report["next"]
 
 
-def test_a_stored_violation_stops_before_learning(project, tmp_path):
-    # Seed a trace that contradicts a terminal declaration and check that startup reports its witness.
+@pytest.mark.parametrize("stored", [True, False], ids=["already-stored", "worker-setup"])
+def test_a_terminal_violation_stops_before_learning(project, tmp_path, monkeypatch, stored):
+    # Check evidence already in the store and evidence added by the isolation probes.
     summary = _conn(project, tmp_path, reopens=True)
     assert summary["terminal"]["violations"] == 0
-    project.run_word(["bye", "data", "hello"])
-    assert project.view().summary(terminal=project.terminal_outputs())["terminal"]["violations"] == 1
-    st = wait_job(JobRegistry(project).start())
+    word = ["bye", "data", "hello"]
+    if stored:
+        project.run_word(word)
+    monkeypatch.setattr(parallel, "_words", lambda *args: [tuple(word)])
+    job = JobRegistry(project).start(workers=2, walks_per_state=0)
+    st = wait_job(job)
+    assert st["status"] == "needs_refinement" and st["round"] == 0
     assert st["refinement_report"]["kind"] == "terminal_violation"
-    assert st["refinement_report"]["inputs"] == ["bye", "data", "hello"]
+    assert st["refinement_report"]["inputs"] == word
+    probes = [event for event in job.events if event["type"] == "independence_check"]
+    assert len(probes) == (0 if stored else 1)
 
 
 def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, tmp_path, monkeypatch):
@@ -150,6 +159,80 @@ def test_independent_workers_learn_the_same_model(project, tmp_path):
     again = wait_job(jobs.start(walks_per_state=0, workers=2, seed=4))
     assert again["status"] == "done"
     assert again["parallel"]["independence"]["checked"].startswith("earlier")
+    restored = JobRegistry(project).get(again["job_id"]).status_dict()
+    assert restored["parallel"] == again["parallel"]
+
+
+@pytest.mark.parametrize("workers_match", [True, False], ids=["parallel", "fallback"])
+@pytest.mark.parametrize("verify", [False, True], ids=["learn", "verify"])
+def test_worker_setup_evidence_reaches_the_current_job(project, tmp_path, monkeypatch, workers_match, verify):
+    # Startup probes introduce the word that exposes the cap. A mismatching worker hides the failed decrement.
+    adapter = tmp_path / "counter.py"
+    adapter.write_text(COUNTER_ADAPTER.read_text().replace(
+        'raw = {"ok": ok}', 'raw = {"ok": ok or bool(self.worker and self.config["worker_mismatch"])}'
+    ))
+    project.load_adapter(adapter, {"limit": 8, "worker_mismatch": not workers_match})
+    mapper = tmp_path / "mapper.py"
+    mapper.write_text(MAPPER)
+    project.set_mapper(mapper)
+    word = ["inc"] * 10 + ["dec"] * 9
+    expected = ["ok"] * (len(word) - 1) + ["no"]
+    monkeypatch.setattr(parallel, "_words", lambda *args: [tuple(word)])
+    jobs = JobRegistry(project)
+    options = {"walks_per_state": 0, "stop_on_counter": False}
+    if verify:
+        source = jobs.start(**options)
+        assert wait_job(source)["status"] == "done"
+        assert [step["output"] for step in run(source.model, word)["steps"]] != expected
+        assert project.view().tree.lookup(word) is None
+        options["verify"] = source.id
+
+    job = jobs.start(workers=2, **options)
+    status = wait_job(job)
+    assert status["status"] == ("refuted" if verify else "done"), status
+    assert status["parallel"]["independence"]["ok"] is workers_match
+    assert status["parallel"]["workers"] == (2 if workers_match else 1)
+    probes = [r for r in project.store.list_runs(limit=1000)
+              if r.get("job_id") == job.id and r["purpose"] == "independence"]
+    concurrent = [r for r in probes if "worker" in r]
+    assert concurrent and {r["status"] for r in concurrent} == {COMPLETE if workers_match else INTERFERED}
+    assert not project.store.pending_parallel_runs(job.id)
+    evidence_ids = {r["run_id"] for r in probes if r["status"] == COMPLETE}
+    counterexamples = [event for event in job.events if event["type"] == "counterexample"]
+    assert counterexamples and counterexamples[0]["oracle"] == "stored trace"
+    assert counterexamples[0]["run_id"] in evidence_ids
+    if verify:
+        assert status["system_queries"] == len(probes)
+        assert set(status["system_runs_by_purpose"]) == {"independence"}
+    else:
+        assert [step["output"] for step in run(job.model, word)["steps"]] == expected
+
+
+def test_worker_setup_evidence_can_exceed_the_output_budget_before_learning(project, tmp_path, monkeypatch):
+    load_counter(project, tmp_path, limit=1)
+    monkeypatch.setattr(parallel, "_words", lambda *args: [("inc", "dec", "dec")])
+
+    status = wait_job(JobRegistry(project).start(workers=2, max_outputs=1, walks_per_state=0))
+
+    assert status["status"] == "needs_refinement" and status["round"] == 0
+    assert status["system_queries"] == status["system_runs_by_purpose"]["independence"]["queries"] > 0
+    report = status["refinement_report"]
+    assert report["kind"] == "output_variety" and report["distinct_outputs"] == 2
+
+
+def test_worker_setup_outputs_count_towards_the_budget_during_learning(project, tmp_path, monkeypatch):
+    load_counter(project, tmp_path, limit=1)
+    monkeypatch.setattr(parallel, "_words", lambda *args: [("inc", "dec", "dec"), ("dec",)])
+    project.add_scenarios([{"inputs": ["inc", "inc"]}])
+    bounds = [{"up": ["inc"], "down": ["dec"], "max": 1}]
+
+    status = wait_job(JobRegistry(project).start(workers=2, oracle="scenarios", max_outputs=2, bounds=bounds))
+
+    assert status["status"] == "needs_refinement"
+    report = status["refinement_report"]
+    assert report["kind"] == "output_variety" and report["distinct_outputs"] == 3
+    assert report["bounded_output"] == BOUNDED
+    assert status["system_queries"] == status["system_runs_by_purpose"]["independence"]["queries"] > 0
 
 
 def test_independence_replays_the_same_parameter_classes(project, tmp_path):

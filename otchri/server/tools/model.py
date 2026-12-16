@@ -135,12 +135,13 @@ def register(t: Tools) -> None:
                                    release=release, bounds=job.bounds)
             if not res["holds"]:
                 witness = res["witness"]
-                witness.update(candidate_fields(replay.from_property(project, kind, target, job.id, adapter, witness)))
+                candidate = replay.from_property(project, kind, target, job.id, job.params, witness)
+                witness.update(candidate_fields(candidate))
             return res
         if kind == "suspicious":
             res = structure.suspicious(model, error, limit)
             for entry in res["entries"]:
-                entry.update(candidate_fields(replay.from_suspicious(project, job.id, adapter, entry)))
+                entry.update(candidate_fields(replay.from_suspicious(project, job.id, job.params, entry)))
             return res
         if kind == "same_state":
             need(kind, history_a=history_a, history_b=history_b)
@@ -151,7 +152,7 @@ def register(t: Tools) -> None:
         res["a"] = {"job_id": job.id, "adapter_id": adapter}
         res["b"] = {"job_id": other.id, "adapter_id": other.params["adapter_id"]}
         for diff in res["differences"]:
-            candidate = replay.from_difference(project, res["a"], res["b"], diff)
+            candidate = replay.from_difference(project, [job.id, other.id], job.params, other.params, diff)
             if candidate is not None:
                 diff.update(candidate_fields(candidate))
         return res

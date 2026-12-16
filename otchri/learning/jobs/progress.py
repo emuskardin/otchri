@@ -18,6 +18,13 @@ LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests t
 LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
 CHECK_ROUNDS_SHOWN = 5  # verbose job_status: the checks of this many latest rounds
 FINISHED = ("done", "time_limit", "verified")  # statuses with a model to work with
+PHASE_SUMMARIES = {"preflight": "checking stored evidence before learning or verification",
+                   "worker_isolation": "setting up workers and checking isolation",
+                   "hypothesis": "inspecting the current hypothesis",
+                   "diagnose": "checking a growing input segment on the system",
+                   "properties": "checking properties on the current hypothesis",
+                   "stored_traces": "comparing the hypothesis with stored traces",
+                   "diagnose_conflict": "diagnosing conflicting observations"}
 
 
 def duration(seconds: float) -> str:
@@ -59,7 +66,36 @@ class JobProgress:
             return random_walks + (1 + walks_per_scenario) * scenarios
         return random_walks
 
-    def progress(self) -> dict[str, Any]:
+    @property
+    def verification_ready(self) -> bool:
+        """Whether the job offers a saved model that can be used as a verification source."""
+        return self.status in FINISHED and self.model is not None
+
+    def _oracle_progress(self) -> dict[str, int] | None:
+        """The latest hypothesis's completed comparisons, including any counterexample."""
+        if self._eq_base is None:
+            return None
+        compared, passed = self._eq_base
+        counts = self.counts.copy()
+        return {"completed": counts["compared"] - compared, "passed": counts["passed"] - passed,
+                "planned": self._eq_planned}
+
+    def _stored_verification(self, real: int) -> bool:
+        """Identify a verified model checked against stored evidence without live runs."""
+        return (self.status == "verified" and self._eq_base is not None and real == 0
+                and any(e.get("seeded_traces", 0) for e in self.events))
+
+    def _live_usage(self) -> dict[str, dict[str, int]]:
+        """Report attributed usage, preserving any additional totals saved by an older job."""
+        _, usage = self.project.store.job_run_usage(self.id)
+        if self.earlier and "compared" not in self.events[-1]:
+            missing = {key: max(0, self.counts[key] - sum(row[key] for row in usage.values()))
+                       for key in ("queries", "steps")}
+            if any(missing.values()):
+                usage["unattributed"] = missing
+        return usage
+
+    def progress(self, real: int | None = None) -> dict[str, Any]:
         """Summarize learning progress and recent hypothesis growth.
 
         :return: Progress fields and a short human-readable summary.
@@ -67,7 +103,8 @@ class JobProgress:
         events = [e for e in self.events if e["type"] == "hypothesis"]
         hyps = [e["states"] for e in events]
         elapsed = time.time() - self.started_at
-        real = self.counts["queries"]
+        if real is None:
+            real = sum(row["queries"] for row in self._live_usage().values())
         out: dict[str, Any] = {"phase": self.phase, "round": self.round, "elapsed_s": round(elapsed),
                                "queries_per_s": round(real / elapsed, 1) if elapsed else 0.0,
                                "states_per_round": hyps[-12:]}
@@ -75,25 +112,26 @@ class JobProgress:
             out["phase"] = self.status
             summary = (f"{self.status}: {hyps[-1] if hyps else 0} states after {self.round} "
                        f"round{'' if self.round == 1 else 's'}")
+            if self._stored_verification(real):
+                summary += ", checked with stored evidence"
         elif self.phase == "equivalence" and hyps:
-            done = self.counts["queries"] + self.counts["reused"] - self._eq_base
+            done = self._oracle_progress()["completed"]
             out["equivalence_tests"] = {"done": done, "planned": self._eq_planned}
             summary = (f"round {self.round}: checking the {hyps[-1]}-state hypothesis, test {done} of "
                        f"~{self._eq_planned}")
-        elif self.phase == "properties":
-            summary = f"round {self.round}: checking properties on the current hypothesis"
         elif self.phase == "membership":
-            summary = f"round {self.round + 1}: refining the hypothesis after a counterexample"
-        elif self.phase == "diagnose":
-            summary = f"round {self.round}: checking a growing input segment on the system"
-        elif self.phase == "diagnose_conflict":
-            summary = "replaying conflicting observations on the system"
+            summary = (f"round {self.round + 1}: refining the hypothesis after a counterexample" if self.round
+                       else "building the first hypothesis")
+        elif self.phase in PHASE_SUMMARIES:
+            summary = PHASE_SUMMARIES[self.phase]
+            if self.phase in ("hypothesis", "diagnose", "properties", "stored_traces"):
+                summary = f"round {self.round}: {summary}"
         elif self.params.get("verify"):
             summary = f"loading the model of {self.params['verify']}"
         else:
             summary = "building the first hypothesis"
-        summary += f"; {real} quer{'y' if real == 1 else 'ies'} ({out['queries_per_s']}/s)"
-        if self.counts["reused"]:  # tests the stored traces answered: they count as checked, without a query
+        summary += f", {real} live quer{'y' if real == 1 else 'ies'} ({out['queries_per_s']}/s)"
+        if self.counts["reused"]:
             summary += f", {self.counts['reused']} answered by stored traces"
         summary += f", {duration(elapsed)}"
         if self.workers > 1:
@@ -120,7 +158,7 @@ class JobProgress:
                 "count on the system and names any raw field that tracks it. Leave the counting inputs out, or "
                 "bound the count with start_learning(checks={'bounds': [...]}) when individual inputs determine"
                 " it, or in the adapter otherwise.")
-            summary += f"; counting {' '.join(seg)} (chain tail {tails[-1]})"
+            summary += f", counting {' '.join(seg)} (chain tail {tails[-1]})"
         out["summary"] = summary
         return out
 
@@ -130,35 +168,46 @@ class JobProgress:
         :return: Compact status, counters, and any actionable report.
         """
         hyps = [e["states"] for e in self.events if e["type"] == "hypothesis"]
-        progress = self.progress()
+        real = sum(row["queries"] for row in self._live_usage().values())
+        progress = self.progress(real)
         out: dict[str, Any] = {"job_id": self.id, "status": self.status, "summary": progress["summary"],
                                "hypothesis_states": hyps[-1] if hyps else None,
-                               "system_queries": self.counts["queries"], "reused_from_store": self.counts["reused"]}
+                               "system_queries": real, "reused_from_store": self.counts["reused"],
+                               "synthetic_steps": self.counts["synthetic_steps"]}
         if self.earlier:
             out["session"] = "earlier"
         if self.bounds:
             out["bounds"] = self.bounds.describe()  # the model holds within these bounds only
         if "warning" in progress:
             out["warning"] = progress["warning"]
-        return out | self._extras(note=self.status == "running" and self.round == 0)
+        return out | self._extras(real, note=self.status == "running" and self.round == 0)
 
-    def status_dict(self) -> dict[str, Any]:
+    def status_dict(self, *, include_phases: bool = True) -> dict[str, Any]:
         """Build the detailed learning status for clients.
 
+        :param include_phases: Include the timing and costs of completed phases.
         :return: Parameters, progress, counters, and final report when available.
         """
         hyps = [e for e in self.events if e["type"] == "hypothesis"]
         cexs = [e for e in self.events if e["type"] == "counterexample"]
+        usage = self._live_usage()
+        real = sum(row["queries"] for row in usage.values())
         out = {"job_id": self.id, "status": self.status, "params": self.params,
                "round": self.round,
                "hypothesis_states": hyps[-1]["states"] if hyps else None,
-               "system_queries": self.counts["queries"], "system_steps": self.counts["steps"],
+               "system_queries": real, "system_steps": sum(row["steps"] for row in usage.values()),
+               "system_runs_by_purpose": usage,
                "reused_from_store": self.counts["reused"],
+               "synthetic_steps": self.counts["synthetic_steps"],
                "steps_skipped_after_terminal": self.counts["skipped_steps"],
                "last_counterexample": cexs[-1]["cex"] if cexs else None,
                "counterexamples_by_oracle": dict(Counter(e["oracle"] for e in cexs)),
                "checks_per_round": self._checks_per_round(),
-               "progress": self.progress()}
+               "progress": self.progress(real)}
+        if include_phases:
+            out["phases"] = [{"phase": e["phase"], "round": e["round"], "started_at": e["started_at"],
+                              "ended_at": e["t"], **e["cost"]} for e in self.events if e["type"] == "phase"
+                             and (e["round"] == 0 or e["round"] > self.round - CHECK_ROUNDS_SHOWN)]
         if self.stats:
             out["stats"] = self.stats
         if self.params.get("workers", 1) > 1:
@@ -166,7 +215,7 @@ class JobProgress:
                                "independence": self.independence}
         if self.earlier:
             out["session"] = "earlier"
-        return out | self._extras(note=True)
+        return out | self._extras(real, note=True)
 
     def _checks_per_round(self) -> dict[int, dict[str, str]]:
         """What each check did in the latest rounds.
@@ -177,13 +226,20 @@ class JobProgress:
         return {e["round"]: {name: r["outcome"] + (f", {r['queries']} queries" if r["queries"] else "")
                              for name, r in e["ran"].items()} for e in rounds}
 
-    def _extras(self, note: bool) -> dict[str, Any]:
+    def _extras(self, real: int, note: bool) -> dict[str, Any]:
         """Collect supplemental status details and refinement advice.
 
+        :param real: Number of persisted live queries for the job.
         :param note: Whether to include the alphabet-size note.
         :return: Optional notes, report, merge candidates, and error.
         """
-        out: dict[str, Any] = {}
+        out: dict[str, Any] = {"model_status": {"inspectable": self.latest_model is not None,
+                                               "eligible_for_verification": self.verification_ready,
+                                               "checks_completed": self.status in ("done", "verified"),
+                                               "oracle_comparisons": self._oracle_progress()}}
+        if self.params.get("verify"):
+            out["verification"] = {"source_job": self.params["verify"],
+                                   "stored_evidence_only": self._stored_verification(real)}
         if note and len(self.params["alphabet"]) > FEATURE_SIZE and not self.params.get("verify"):
             out["note"] = (f"{len(self.params['alphabet'])} inputs in one job. Learning cost grows quickly with the "
                            "input alphabet; unless this question needs them all together, learn one feature at a "
@@ -277,23 +333,25 @@ class JobProgress:
         if self.phase == "properties":
             return out | {"likely_final": False, "note": "Time ran out while checking properties, before equivalence "
                           "testing of this hypothesis began."}
-        if self.phase != "equivalence" or not hyps:
+        tests = self._oracle_progress()
+        if self.phase not in ("equivalence", "stored_traces") or tests is None:
             out["likely_final"] = False
-            out["note"] = ("Time ran out while the learner was refining a hypothesis after a counterexample (or "
-                           "before the first one): the latest hypothesis is known to be incomplete. Raise "
+            out["note"] = ("Time ran out before equivalence testing of this hypothesis began. Raise "
                            "limits.time_limit_s, use oracle.workers, or learn a smaller feature.")
             return out
-        passed = self.counts["queries"] + self.counts["reused"] - self._eq_base
+        passed = tests["passed"]
         longest = max(self._cex_tests, default=0)
         likely = passed >= max(LIKELY_FINAL_FACTOR * longest, LIKELY_FINAL_MIN_TESTS)
-        stored = self._sul.refute(model_from_dict(self._latest)) if likely and self._sul is not None else None
+        stored = None
+        if likely and self._sul is not None:
+            self._set_phase("stored_traces")
+            stored = self._sul.refute(model_from_dict(self._latest))
+        out |= {"equivalence_tests": tests, "longest_earlier_search": longest, "likely_final": likely}
         if stored is not None:
             word, run_id = stored
             return out | {"likely_final": False, "contradicting_run": run_id, "contradicting_word": list(word),
                           "note": f"Time ran out while checking the {out['hypothesis_states']}-state hypothesis, and "
                                   f"stored run {run_id} contradicts it. Learn again with a longer time limit."}
-        out |= {"equivalence_tests": {"passed": passed, "planned": self._eq_planned},
-                "longest_earlier_search": longest, "likely_final": likely}
         out["note"] = (
             f"Time ran out while checking the {out['hypothesis_states']}-state hypothesis: it passed {passed} of "
             f"~{self._eq_planned} planned tests, and no earlier hypothesis survived more than {longest}. "

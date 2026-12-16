@@ -9,10 +9,12 @@ from aalpy.automata import MealyMachine
 from conftest import load_conn as _conn
 from conftest import wait_job
 
-from otchri.core.project import BudgetExceeded
+from otchri.core.project import BudgetExceeded, Run
 from otchri.learning.checks.pipeline import Stop
+from otchri.learning.jobs import progress
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
+from otchri.learning.system import parallel
 from otchri.learning.system.oracles import DEFAULT_WALKS_PER_SCENARIO, RandomW
 from otchri.learning.system.sul import ProjectSUL
 
@@ -50,6 +52,9 @@ def test_time_running_out_in_the_last_check_keeps_the_model(project, tmp_path, m
     assert st["hypothesis_states"] == full["hypothesis_states"]
     assert job.latest_model["transitions"] == job.model["transitions"]
     assert job._sul is None
+    assert st["model_status"]["inspectable"] and st["model_status"]["eligible_for_verification"]
+    assert not st["model_status"]["checks_completed"]
+    assert st["phases"][-1]["phase"] == "stored_traces"  # the timeout still ran the final stored evidence check
 
 
 def test_time_running_out_while_refining_is_not_final(project, tmp_path, monkeypatch):
@@ -70,6 +75,46 @@ def test_a_hypothesis_with_too_few_tests_is_not_called_final(project, tmp_path, 
     assert st["time_limit"]["phase"] == "equivalence" and not st["time_limit"]["likely_final"]
     assert st["time_limit"]["equivalence_tests"]["passed"] == 1
     assert "use it with care" in st["time_limit"]["note"]
+
+
+def test_timeout_counts_only_the_compared_prefix_of_a_parallel_batch(project, tmp_path, monkeypatch):
+    _conn(project, tmp_path, terminal=False)
+    jobs = JobRegistry(project)
+    source = jobs.start(alphabet=["hello", "data"], walks_per_state=10)
+    assert wait_job(source)["status"] == "done"
+    cached = ("hello", "data")
+    interrupted, later = ("hello",) * 20, ("data",) * 20
+    project.run_word(list(cached))
+    assert all(project.view().tree.lookup(word) is None for word in (interrupted, later))
+    project.add_scenarios([{"inputs": list(word)} for word in (cached, interrupted, later)])
+    monkeypatch.setattr(parallel, "check", lambda *args, **kwargs: {"ok": True, "workers": 3})
+    monkeypatch.setattr(progress, "LIKELY_FINAL_MIN_TESTS", 2)
+    execute = ProjectSUL.execute
+
+    def run_until_timeout(sul, word, host=None, *args, **kwargs):
+        if word == interrupted:
+            with Run(sul.project, sul.purpose, host, job_id=sul.job_id, worker=host.worker) as run:
+                run.reset(required_steps=1)
+                run.step("hello", {})
+                raise Stop("time_limit")
+        return execute(sul, word, host, *args, **kwargs)
+
+    monkeypatch.setattr(ProjectSUL, "execute", run_until_timeout)
+    job = jobs.start(verify=source.id, workers=3, oracle="scenarios", time_limit_s=30)
+    status = wait_job(job)
+
+    assert status["status"] == "time_limit", status
+    assert status["system_runs_by_purpose"] == {"equivalence": {"queries": 2, "steps": len(later) + 1}}
+    assert status["system_queries"] == 2 and status["reused_from_store"] == 1
+    tests = {"completed": 1, "passed": 1, "planned": 3}
+    assert status["time_limit"]["phase"] == "equivalence"
+    assert status["time_limit"]["equivalence_tests"] == tests
+    assert status["time_limit"]["likely_final"] is False
+    assert status["model_status"] == {"inspectable": True, "eligible_for_verification": False,
+                                      "checks_completed": False, "oracle_comparisons": tests}
+    assert status["phases"][-1]["oracle_passes"] == 1
+    assert status["checks_per_round"][1]["equivalence_tests"] == "stop: time_limit, 2 queries"
+    assert JobRegistry(project).get(job.id).status_dict()["model_status"] == status["model_status"]
 
 
 def test_time_limit_must_be_positive(project, tmp_path):

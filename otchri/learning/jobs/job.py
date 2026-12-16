@@ -49,6 +49,8 @@ DEFAULT_MAX_STATES = 200  # stops a model that keeps growing; counters and stack
 END_STATUS = {"final": "done", "time_limit": "time_limit", "refinement": "needs_refinement", "stopped": "stopped",
               "failed": "failed", "verified": "verified", "refuted": "refuted"}
 log = logging.getLogger("otchri")
+PHASE_COUNTERS = {"reused_from_store": "reused", "synthetic_steps": "synthetic_steps",
+                  "oracle_comparisons": "compared", "oracle_passes": "passed"}
 
 
 class LearningJob(JobProgress):
@@ -76,8 +78,9 @@ class LearningJob(JobProgress):
         self._model_event: int | None = None
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True, name=self.id)
-        # real queries and steps; queries answered by the store (or past a terminal output); steps not run after one
-        self.counts = {"queries": 0, "steps": 0, "reused": 0, "skipped_steps": 0}
+        # SUL work counters. Job-wide live usage also includes runs outside the SUL and comes from the store.
+        self.counts = {"queries": 0, "steps": 0, "reused": 0, "skipped_steps": 0,
+                       "synthetic_steps": 0, "compared": 0, "passed": 0}
         self.abstraction: InputAbstraction | None = None
         self.round = 0
         self._latest: dict[str, Any] | None = None  # the latest hypothesis (earlier ones are in the event log)
@@ -85,7 +88,10 @@ class LearningJob(JobProgress):
         limit = params.get("time_limit_s")
         self.deadline = self.started_at + limit if limit else None
         self.phase = "starting"
-        self._eq_base = 0  # tests answered when the current equivalence check began
+        self._phase_started: tuple[float, int, dict[str, int]] | None = None
+        self._phase_run_id = 0
+        self._closed_phase_queries = 0
+        self._eq_base: tuple[int, int] | None = None  # completed and passed before the latest hypothesis
         self._eq_planned = 0
         self._cex_tests: list[int] = []  # per refuted hypothesis: equivalence tests it took to find the counterexample
         self._sul: ProjectSUL | None = None
@@ -96,7 +102,7 @@ class LearningJob(JobProgress):
         specs = params.get("bounds")
         self.bounds = Bounds(specs, params.get("alphabet")) if specs else None  # validated when the job started
         # the job's checks; _learn adds them (otchri.learning.checks), each round's record becomes a `checks` event
-        self.pipeline = CheckPipeline(queries=lambda: self.counts["queries"],
+        self.pipeline = CheckPipeline(queries=self._recorded_queries,
                                  on_round=lambda ran: self._emit({"type": "checks", "round": self.round, "ran": ran}))
 
     @classmethod
@@ -119,6 +125,14 @@ class LearningJob(JobProgress):
                 job._model_event = record["id"]
             if event["type"] == "hypothesis":
                 job.round = event["round"]
+                if "compared" in event and "passed" in event:
+                    job._eq_base = (event["compared"], event["passed"])
+                    job._eq_planned = job._planned_tests(event["states"])
+            if event["type"] == "independence":
+                job.independence = event.get("result")
+                if job.independence is None:  # Older job events kept only the flattened isolation result.
+                    job.independence = {k: v for k, v in event.items() if k not in (*job.counts, "type", "job", "t")}
+                job.workers = job.params.get("workers", 1) if job.independence["ok"] else 1
             job.events.append({k: v for k, v in event.items() if k != "model"})
         job.status = job.phase = END_STATUS.get(last["type"], "interrupted")
         if last["type"] in ("final", "time_limit", "verified") and "model" in last:
@@ -145,39 +159,36 @@ class LearningJob(JobProgress):
         :param run_id: Run that holds them.
         :return: None.
         """
-        candidate = replay.from_violation(self.project, self.id, name, list(word), outputs, run_id)
+        candidate = replay.from_violation(self.project, self.id, self.params, name, list(word), outputs, run_id)
         self._emit({"type": "property_violation", "round": self.round, "property": name, "word": list(word),
                     "outputs": outputs, "run_id": run_id, "candidate": candidate})
 
     # -- event stream --------------------------------------------------------------------------------------------
-    def restart_equivalence_count(self) -> None:
-        """Count equivalence tests from now on (after property checks or a growth diagnosis)."""
-        self._eq_base = self.counts["queries"] + self.counts["reused"]
-
     def _emit(self, event: dict[str, Any]) -> None:
         """Persist a learning event and update the status visible to pollers.
 
         :param event: Event payload before its timestamp and counters are added.
         :return: None.
         """
+        kind = event["type"]
+        if kind in END_STATUS:
+            self._finish_phase()
+        if kind == "hypothesis":
+            self._eq_base = (self.counts["compared"], self.counts["passed"])
+            self._eq_planned = self._planned_tests(event["states"])
         event = {"job": self.id, **event, "t": time.time(), **self.counts}
         event_id = self.project.store.log_event("learning", event)
-        kind = event["type"]
-        if kind == "hypothesis":
-            self.phase = "properties" if self.params.get("properties") else "equivalence"
-            self._eq_base = self.counts["queries"] + self.counts["reused"]
-            self._eq_planned = self._planned_tests(event["states"])
-        elif kind == "counterexample":
-            if self.phase == "equivalence":
-                self._cex_tests.append(self.counts["queries"] + self.counts["reused"] - self._eq_base)
-            self.phase = "membership"
         if "model" in event:
             self._latest = event["model"]
             self._model_event = event_id
             event = {k: v for k, v in event.items() if k != "model"}  # in memory, only the latest model is kept
         self.events.append(event)
-        log.info("%s %s", self.id, self.progress()["summary"] if kind in ("hypothesis", "counterexample")
-                 else f"{kind} {event.get('states', '')}{event_cause(event)}")
+        if kind == "hypothesis":
+            log.info("%s %s", self.id, self.progress(self._recorded_queries())["summary"])
+        elif kind == "counterexample":
+            log.info("%s round %d: counterexample from %s", self.id, self.round, event["oracle"])
+        else:
+            log.info("%s %s %s%s", self.id, kind, event.get("states", ""), event_cause(event))
 
     @property
     def latest_model(self) -> dict[str, Any] | None:
@@ -218,6 +229,7 @@ class LearningJob(JobProgress):
         :return: None. Raises Stop when a check ends learning.
         """
         self.round += 1
+        self._set_phase("hypothesis")
         model = model_to_dict(hypothesis)
         chains = growth.pumps(model)  # no queries: the segments whose repetition reaches the most new states
         self._emit({"type": "hypothesis", "round": self.round, "learner_round": learner_round,
@@ -226,28 +238,45 @@ class LearningJob(JobProgress):
         self.pipeline.on_hypothesis(model, chains)
 
     def _set_phase(self, phase: str) -> None:
-        """Enter the phase of an equivalence check; the equivalence tests are counted from their start.
-
-        :param phase: The check's phase.
-        :return: None.
-        """
-        if phase == "equivalence":
-            self.restart_equivalence_count()
+        """Close the preceding phase and begin measuring the next one."""
+        if phase == self.phase and self._phase_started is not None:
+            return
+        self._finish_phase()
         self.phase = phase
+        round_number = self.round + 1 if phase == "membership" else self.round
+        self._phase_started = (time.time(), round_number, self.counts.copy())
+
+    def _finish_phase(self) -> None:
+        """Persist a phase's boundaries and costs, including failed or diagnostic runs."""
+        if self._phase_started is None:
+            return
+        started, round_number, before = self._phase_started
+        self._phase_started = None
+        self._phase_run_id, usage = self.project.store.job_run_usage(self.id, after=self._phase_run_id)
+        cost = {name: self.counts[counter] - before[counter] for name, counter in PHASE_COUNTERS.items()}
+        cost.update(system_queries=sum(row["queries"] for row in usage.values()),
+                    system_steps=sum(row["steps"] for row in usage.values()))
+        self._closed_phase_queries += cost["system_queries"]
+        self._emit({"type": "phase", "phase": self.phase, "round": round_number, "started_at": started, "cost": cost})
+
+    def _recorded_queries(self) -> int:
+        """Count committed queries, scanning only the runs since the last phase boundary."""
+        _, usage = self.project.store.job_run_usage(self.id, after=self._phase_run_id)
+        return self._closed_phase_queries + sum(row["queries"] for row in usage.values())
 
     @contextmanager
     def _diagnosing(self) -> Iterator[None]:
         """Check a counting segment on the system: its queries are marked, and do not count as equivalence tests.
         A stop during the check leaves the job in the diagnose phase, for its report."""
         sul = self._sul
-        phase, self.phase = self.phase, "diagnose"
+        phase = self.phase
+        self._set_phase("diagnose")
         purpose, sul.purpose = sul.purpose, "diagnose"
         try:
             yield
         finally:
             sul.purpose = purpose
-        self.restart_equivalence_count()
-        self.phase = phase
+        self._set_phase(phase)
 
     def _on_growth_check(self, result: dict[str, Any]) -> None:
         """Record a check of a counting segment.
@@ -266,15 +295,19 @@ class LearningJob(JobProgress):
         event = {"type": "counterexample", "round": self.round, "cex": list(cex.word), "oracle": cex.source}
         if cex.run_id is not None:
             event["run_id"] = cex.run_id
+        if self.phase in ("equivalence", "stored_traces") and self._eq_base is not None:
+            self._cex_tests.append(self.counts["compared"] - self._eq_base[0])
         self._emit(event)
+        if not self.params.get("verify"):
+            self._set_phase("membership")
 
     # -- parallel workers -------------------------------------------------------------------------------------------
-    def _start_workers(self, view: View, sul: ProjectSUL) -> None:
+    def _start_workers(self, view: View, sul: ProjectSUL) -> bool:
         """Start additional workers and verify isolation before using them.
 
         :param view: Observation view used to choose independence tests.
         :param sul: System adapter that will use the worker pool.
-        :return: None.
+        :return: Whether isolation probes ran and may have added evidence.
         """
         p, n = self.project, self.params.get("workers", 1)
         known = p.store.get_meta("independence", {}).get(p.adapter_id)
@@ -283,11 +316,12 @@ class LearningJob(JobProgress):
         except (AdapterError, AdapterTimeout) as exc:
             self.independence = {"ok": False, "workers": n, "errors": [f"starting the workers: {exc}"],
                                  "next": "Give each worker its own resources (self.worker), or use workers=1."}
-            self._emit({"type": "independence", **self.independence})
-            return
+            self._emit({"type": "independence", **self.independence, "result": self.independence})
+            return False
         sul.hosts = hosts
         scope = self._independence_scope()
-        if known and known["ok"] and known["workers"] >= n and known.get("scope") == scope:
+        reuse_isolation = known and known["ok"] and known["workers"] >= n and known.get("scope") == scope
+        if reuse_isolation:
             self.independence = {**known, "checked": "earlier, for this adapter version"}
         else:
             self._emit({"type": "independence_check", "workers": n})
@@ -295,12 +329,13 @@ class LearningJob(JobProgress):
                                                self.params["seed"], sul._check_can_start, job_id=self.id,
                                                bounds=self.bounds)
             self._remember_independence(self.independence)
-        self._emit({"type": "independence", **self.independence})
+        self._emit({"type": "independence", **self.independence, "result": self.independence})
         if not self.independence["ok"]:
             self._stop_workers(sul)
-            return
-        self.workers = n
-        sul.pool = ThreadPoolExecutor(max_workers=n, thread_name_prefix=self.id)
+        else:
+            self.workers = n
+            sul.pool = ThreadPoolExecutor(max_workers=n, thread_name_prefix=self.id)
+        return not reuse_isolation
 
     def _stop_workers(self, sul: ProjectSUL) -> None:
         """Shut down the pool and close the additional worker processes.
@@ -379,11 +414,12 @@ class LearningJob(JobProgress):
                     self.project.release_target(self.id)
 
     def _setup(self) -> tuple[ProjectSUL, Oracle]:
-        """Check the stored evidence, then build the system adapter and the equivalence oracle.
+        """Check stored evidence before and after any isolation probes, then build the equivalence oracle.
 
         :return: The system adapter and the equivalence oracle.
         """
         p, params = self.project, self.params
+        self._set_phase("preflight")
         view = self._learning_view()
         self.abstraction = view.abstraction
         terminal = p.terminal_outputs()
@@ -394,7 +430,13 @@ class LearningJob(JobProgress):
                                      bounds=self.bounds, pipeline=self.pipeline)
         sul.deadline = self.deadline
         if params.get("workers", 1) > 1:
-            self._start_workers(view, sul)
+            self._set_phase("worker_isolation")
+            if self._start_workers(view, sul):
+                self._set_phase("preflight")
+                # Isolation probes store sequential runs even when the concurrent runs are discarded.
+                view = self._learning_view()
+                self.pipeline.preflight(view)
+                sul.tree = view.tree
         inner = oracles.build(params["oracle"], params["alphabet"], sul, scenarios=self.scenarios,
                               walks_per_state=params["walks_per_state"], walk_len=params["walk_len"],
                               walks_per_scenario=params.get("walks_per_scenario", oracles.DEFAULT_WALKS_PER_SCENARIO),
@@ -432,6 +474,7 @@ class LearningJob(JobProgress):
         # nondeterminism check that keeps run ids for reports, and it persists across jobs and mappers.
         # Always Mealy, never DFA/Moore, even for accept/reject outputs: far fewer states, and the number
         # of states drives the cost of learning.
+        self._set_phase("membership")
         mealy, info = ALGORITHMS[params["algorithm"]](params["alphabet"], sul, oracle, automaton_type="mealy",
                                                        cache_and_non_det_check=True, return_data=True,
                                                        print_level=0, on_hypothesis=self._on_hypothesis)
@@ -441,7 +484,7 @@ class LearningJob(JobProgress):
         return "done"
 
     def _verify(self) -> str:
-        """Check another job's finished model without learning: only the equivalence stages run.
+        """Run common setup and check another job's finished model without rebuilding it.
 
         :return: ``verified`` when the model passed, ``refuted`` with a stored counterexample otherwise.
         """
@@ -449,6 +492,7 @@ class LearningJob(JobProgress):
         self._add_equivalence_checks(sul, inner)
         model = self.checked
         self.round = 1
+        self._set_phase("load_model")
         self._emit({"type": "hypothesis", "round": 1, "learner_round": 0, "states": len(model["states"]),
                     "model": model, "of": self.params["verify"]})
         sul.purpose = "equivalence"
@@ -469,6 +513,7 @@ class LearningJob(JobProgress):
         """
         p = self.project
         if stop.kind == "conflict":
+            self._set_phase("diagnose_conflict")
             try:
                 self.report = self._report_conflict(stop.conflict)
             except Stop as interrupted:
@@ -477,8 +522,9 @@ class LearningJob(JobProgress):
                 if stop.detail.get("stored"):
                     self.report["before_first_query"] = (
                         f"The stored traces already had {stop.detail['stored']} conflict(s) under this mapper and "
-                        "input groups (set_mapper and input_groups list them as `conflicts`), so learning sent no "
-                        "query. Change the abstraction as `next` says; the stored traces are re-abstracted.")
+                        "input groups (set_mapper and input_groups list them as `conflicts`). The learner stopped "
+                        "before sending a membership or equivalence query. Change the abstraction as `next` says "
+                        "to re-abstract the stored traces.")
         if stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):
@@ -535,7 +581,6 @@ class LearningJob(JobProgress):
         report = conflict_report(self.project, conflict)
         if report.get("cause") != "output_or_reset":
             return report
-        self.phase = "diagnose_conflict"
         try:
             out = determinism.check(self.project, conflict, report, check_running=self._check_can_replay,
                                     job_id=self.id)
@@ -543,7 +588,7 @@ class LearningJob(JobProgress):
             stop.detail["conflict"] = report
             raise
         if out.get("lean") == "system":
-            out["candidate"] = replay.from_nondeterminism(self.project, self.id, out)
+            out["candidate"] = replay.from_nondeterminism(self.project, self.id, self.params, out)
         return out
 
     def _check_can_replay(self) -> None:

@@ -110,6 +110,7 @@ class TraceStore:
             if column not in cols:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
         self._db.execute("CREATE INDEX IF NOT EXISTS runs_job_status ON runs(job_id, status) WHERE job_id IS NOT NULL")
+        self._db.execute("CREATE INDEX IF NOT EXISTS runs_job_order ON runs(job_id, id) WHERE job_id IS NOT NULL")
         # every use of the connection: sqlite3 shares prepared statements, so two threads running the same query
         # at once (parallel learning workers) can lose rows
         self._lock = threading.RLock()
@@ -320,6 +321,11 @@ class TraceStore:
         row = self._one("SELECT origin FROM mappers WHERE id=?", (mid,))
         return row[0] if row else None
 
+    def mapper_source(self, mid: str) -> str | None:
+        """Return the saved source of a mapper version, if present."""
+        row = self._one("SELECT source FROM mappers WHERE id=?", (mid,))
+        return row[0] if row else None
+
     # -- event log (what a replay is rendered from) ---------------------------------------------------------------
     def log_event(self, kind: str, data: dict[str, Any]) -> int:
         """Append a project event to the replay log.
@@ -345,6 +351,13 @@ class TraceStore:
         else:
             rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? AND kind=? ORDER BY id", (after, kind))
         return [{"id": r[0], "t": r[1], "kind": r[2], "data": json.loads(r[3])} for r in rows]
+
+    def learning_params(self, job_id: str) -> dict[str, Any] | None:
+        """Read a job's saved configuration without loading its hypotheses."""
+        row = self._one("SELECT json_extract(data, '$.params') FROM events WHERE kind='learning' "
+                        "AND json_extract(data, '$.type') IN ('admitted', 'started') "
+                        "AND json_extract(data, '$.job')=? ORDER BY id LIMIT 1", (job_id,))
+        return json.loads(row[0]) if row and row[0] is not None else None
 
     # -- runs --------------------------------------------------------------------------------------------------
     def add_run(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
@@ -436,6 +449,14 @@ class TraceStore:
         """
         return [row[0] for row in self._all("SELECT id FROM runs WHERE job_id=? AND status=? ORDER BY id",
                                             (job_id, PARALLEL_PENDING))]
+
+    def job_run_usage(self, job_id: str, *, after: int = 0) -> tuple[int, dict[str, dict[str, int]]]:
+        """Count committed runs and attempted steps by purpose, returning the last included run ID."""
+        rows = self._all("SELECT purpose, COUNT(*), SUM(COALESCE(attempted_steps, "
+                         "(SELECT COUNT(*) FROM steps WHERE run_id=runs.id))), MAX(id) "
+                         "FROM runs WHERE job_id=? AND id>? GROUP BY purpose", (job_id, after))
+        return (max((row[3] for row in rows), default=after),
+                {purpose: {"queries": queries, "steps": steps} for purpose, queries, steps, _ in rows})
 
     def run(self, run_id: int) -> dict[str, Any] | None:
         """Read a recorded query, its successful steps, and any recorded failed-step inputs.

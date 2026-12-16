@@ -76,7 +76,7 @@ def test_volatile_value_is_modelling(project, tmp_path):
 
 def test_recurring_outcomes_point_at_the_system(project, tmp_path):
     # Identical inputs give A or B, again and again: the system chooses, which may be a bug.
-    _, report = _conflict(project, ["A", "B", "A"], tmp_path)
+    jobs, report = _conflict(project, ["A", "B", "A"], tmp_path)
     assert report["cause"] == "nondeterministic" and report["lean"] == "system"
     check = report["determinism_check"]
     assert sorted(o["outputs"][-1] for o in check["outcomes"]) == ["A", "B"]
@@ -88,6 +88,17 @@ def test_recurring_outcomes_point_at_the_system(project, tmp_path):
     candidate = project.candidates.get(report["candidate"])
     assert candidate["status"] == "reproduced" and candidate["source"] == "nondeterminism"
     assert len(candidate["run_ids"]) == 7
+
+    job = jobs.get()
+    runs = [r for r in project.store.list_runs() if r.get("job_id") == job.id]
+    status = job.status_dict()
+    assert len(runs) == status["system_queries"] == check["replays"]
+    assert status["system_runs_by_purpose"] == {"determinism": {"queries": len(runs), "steps": len(runs)}}
+    assert [p["phase"] for p in status["phases"]] == ["preflight", "diagnose_conflict"]
+    preflight, diagnosis = status["phases"]
+    assert preflight["system_queries"] == 0 and diagnosis["system_queries"] == len(runs)
+    assert preflight["ended_at"] <= diagnosis["started_at"] <= diagnosis["ended_at"]
+    assert JobRegistry(project).get(job.id).status_dict()["system_runs_by_purpose"] == status["system_runs_by_purpose"]
 
 
 def test_run_that_does_not_recur_is_set_aside(project, tmp_path):

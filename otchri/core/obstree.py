@@ -77,16 +77,24 @@ class ObservationTree:
         :param terminal: Outputs assumed absorbing for this lookup.
         :return: Observed or inferred outputs, or ``None`` when evidence is incomplete.
         """
+        return self.lookup_with_inference(inputs, terminal)[0]
+
+    def lookup_with_inference(self, inputs: list[str] | tuple[str, ...], terminal: frozenset[str] = frozenset()
+                              ) -> tuple[list[str] | None, int]:
+        """Read a cached word and count the outputs inferred after a terminal observation."""
         node, outputs, dead = self.root, [], None
         for i, a in enumerate(inputs):
             child = node.children.get(a)
             if child is None:
-                return outputs + [dead] * (len(inputs) - i) if dead is not None else None
+                if dead is None:
+                    return None, 0
+                inferred = len(inputs) - i
+                return outputs + [dead] * inferred, inferred
             node = child
             outputs.append(node.output or "")
             if dead is None and node.output in terminal:
                 dead = node.output
-        return outputs
+        return outputs, 0
 
     def refute(self, initial_state: Any) -> tuple[tuple[str, ...], int | None] | None:
         """Find a shortest observed word that a hypothesis predicts differently.

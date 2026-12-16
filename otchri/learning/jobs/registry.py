@@ -210,7 +210,7 @@ class JobRegistry:
         :return: The model.
         """
         job = self.get(job_id)
-        if job.model is None:
+        if not job.verification_ready:
             raise ValueError(f"{job_id} has no finished model (status {job.status})")
         if alphabet and sorted(alphabet) != sorted(job.params["alphabet"]):
             raise ValueError(f"verify checks {job_id} on its own alphabet {job.params['alphabet']}: leave alphabet out")

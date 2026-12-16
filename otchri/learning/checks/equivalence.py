@@ -140,6 +140,7 @@ class StoredTraces(Check):
 
     name = "stored_traces"
     stages = frozenset({Stage.POST_EQUIVALENCE})
+    phase = "stored_traces"
 
     def __init__(self, refute: Callable[[Any], tuple[tuple[str, ...], int | None] | None]):
         """:param refute: Finds a shortest stored word the hypothesis gets wrong (``ProjectSUL.refute``)."""

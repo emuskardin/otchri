@@ -31,17 +31,17 @@ def register(t: Tools) -> None:
     @t.tool("Start a background job that learns the feature inputs in `alphabet` (default: all) with `kv` or "
             "`lsharp`. `oracle={kind, walks_per_state, walk_len, walks_per_scenario, workers, seed}`: `kind=auto` "
             "picks `combined` when scenarios exist and `random_w` otherwise; `scenarios` replays scenarios only; "
-            "`combined` adds `walks_per_scenario` walks from each scenario's end to random-W tests; `workers` runs "
-            "equivalence tests on isolated adapters. `limits={max_states, max_outputs, time_limit_s}`: `max_states` "
-            "(default 200, null for none) stops a model that outgrows your estimate; `time_limit_s` stops the job "
-            "and reports whether the latest hypothesis is likely final. `checks={properties, bounds, "
-            "stop_on_counter}`: `properties=[{name, kind, target, ...}]` take check_model's arguments, are checked "
-            "on every hypothesis, and each violation runs on the system at once, to be confirmed or to refine the "
-            "model; `bounds=[{up, down, max}]` answers `(bounded)` instead of taking `up` past `max`; "
+            "`combined` runs scenarios, scenario-seeded walks, and random-W tests in that order. `workers` requests "
+            "parallel equivalence tests after worker isolation checks. `limits` accepts `max_states`, `max_outputs`, "
+            "and `time_limit_s`. `max_states` defaults to 200 and can be null for no state cap. `time_limit_s` stops "
+            "the job and reports whether the latest hypothesis is likely final. `checks={properties, bounds, "
+            "stop_on_counter}`: `properties=[{name, kind, target, ...}]` take check_model's arguments. Each witness "
+            "is compared with exact stored evidence or a live run. "
+            "`bounds=[{up, down, max}]` skips `up` past `max` and supplies `(bounded)` or the terminal output. "
             "`stop_on_counter` (default true) stops with an `unbounded_state` report when the system counts or "
             "nests without bound. `adapters=[{path, config, same_as}]` learns a batch in sequence. "
-            "`verify=job_id` learns nothing: it runs the equivalence tests and stored traces against that job's "
-            "model, ending `verified` or `refuted` (the counterexample is stored for the next job).")
+            "`verify=job_id` runs job setup and checks that job's saved model. A passing check ends `verified`. A "
+            "counterexample ends `refuted` and is available for the next job.")
     def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
                        oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,
                        checks: dict[str, Any] | None = None, adapters: list[dict[str, Any]] | None = None,
@@ -78,14 +78,17 @@ def register(t: Tools) -> None:
             "confirmed property violation. Property verdicts are `violated` (seen on the system), "
             "`holds` (on the final model), or `open`. A finished model adds `suspicious` (counts per rule), the "
             "job's undecided finding `candidates`, and `next_tools`. "
-            "`verbose=true` adds parameters, counters, and states per round.")
+            "`model_status` describes the latest snapshot and its completed comparisons. `verbose=true` adds "
+            "live runs by purpose, parameters, and states per round. `include_phases=true` adds completed "
+            "phase intervals and costs to a job's detailed status.")
     async def job_status(job_id: str | None = None, wait_s: float = 0, verbose: bool = False,
-                         ctx: Context | None = None) -> dict[str, Any]:
+                         include_phases: bool = False, ctx: Context | None = None) -> dict[str, Any]:
         """Read progress, optionally waiting for completion, a new warning, or a new property violation.
 
         :param job_id: Job or batch ID. Defaults to the latest.
         :param wait_s: Maximum wait in seconds.
         :param verbose: Include detailed counters and parameters for a job.
+        :param include_phases: Include detailed status and the timing and costs of completed phases for a job.
         :param ctx: MCP context for progress notifications.
         :return: Current job or batch status.
         """
@@ -130,7 +133,7 @@ def register(t: Tools) -> None:
             j.violations_reported = len(j.violations)
         if batch:
             return batch.brief()
-        return job.status_dict() if verbose else job.brief()
+        return job.status_dict(include_phases=include_phases) if verbose or include_phases else job.brief()
 
     @t.tool("Ask a running learning job to stop at its next query.")
     def stop_job(job_id: str | None = None) -> dict[str, Any]:

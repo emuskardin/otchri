@@ -46,6 +46,7 @@ class _EquivalenceTest:
     choices: dict[int, tuple[tuple[str, Combo], ...]]
     cached: list[str] | None
     audit_terminal: bool
+    synthetic_steps: int
 
 
 class ProjectSUL(SUL):
@@ -167,7 +168,7 @@ class ProjectSUL(SUL):
                  past it runs live).
         """
         tracker = self.bounds.tracker() if self.bounds else None
-        node, dead = self.tree.root, None
+        node, dead, blocked_steps = self.tree.root, None, 0
 
         def step(letter: str) -> str | None:
             """Answer the next input from the tree.
@@ -175,8 +176,9 @@ class ProjectSUL(SUL):
             :param letter: Abstract input symbol.
             :return: Its output, or None when the tree has none.
             """
-            nonlocal node, dead
+            nonlocal node, dead, blocked_steps
             if tracker is not None and tracker.blocked(letter):
+                blocked_steps += 1
                 return not_taken(dead)
             if dead is not None:
                 return None
@@ -191,7 +193,7 @@ class ProjectSUL(SUL):
         with self._lock:
             answer = _follow_ads(word, ads, step)
             if answer is not None:
-                self.counts["reused"] += 1
+                self._count_cached(blocked_steps)
                 if tracker is not None and BOUNDED in answer[1]:
                     self.checks.on_run(Seen(outputs=(BOUNDED,)))
         return answer
@@ -203,8 +205,10 @@ class ProjectSUL(SUL):
         :return: One output symbol per input.
         """
         self._check_can_start()
-        cached, _ = self._lookup(word)
+        cached, _, synthetic_steps = self._lookup(word)
         if cached is not None:  # observed before (possibly under an earlier mapper), or past a terminal output
+            with self._lock:
+                self._count_cached(synthetic_steps)
             return cached
         self.num_queries += 1
         self.num_steps += len(word)
@@ -244,7 +248,7 @@ class ProjectSUL(SUL):
         with self._lock:
             outputs = None if run_id in self._parallel_runs else self.tree.lookup(real)
             if outputs is not None:
-                self.counts["reused"] += 1
+                self._count_cached(sum(mask or ()))
         if outputs is None:
             purpose, self.purpose = self.purpose, "property"
             try:
@@ -282,28 +286,33 @@ class ProjectSUL(SUL):
                 run_id, depth = node.run_id, depth + 1
         return run_id, depth
 
-    def _lookup(self, word: tuple, *, audit: bool = False) -> tuple[list[str] | None, bool]:
+    def _lookup(self, word: tuple, *, audit: bool = False) -> tuple[list[str] | None, bool, int]:
         """Read exact evidence or infer a terminal suffix, optionally scheduling a live check.
 
         :param word: Abstract input sequence.
         :param audit: Whether to sample inferred suffixes for live verification.
-        :return: Cached outputs, if available, and whether a live terminal check was selected.
+        :return: Cached outputs, whether a live terminal check was selected, and the number of synthetic outputs.
         """
         real, mask = self.bounds.split(word) if self.bounds else (word, None)  # stored traces: the real system's
         with self._lock:
-            cached = self.tree.lookup(real)
-            if cached is None and self.terminal:
-                cached = self.tree.lookup(real, self.terminal)
-                if cached is not None and audit and self._audit_terminal():
-                    return None, True
-            if cached is not None:
-                self.counts["reused"] += 1
+            cached, inferred = self.tree.lookup_with_inference(real, self.terminal)
+            if inferred and audit and self._audit_terminal():
+                return None, True, 0
         if cached is not None and mask is not None:
             cached = Bounds.merge(mask, cached, self.terminal)
             if BOUNDED in cached:
                 with self._lock:
                     self.checks.on_run(Seen(outputs=(BOUNDED,)))
-        return cached, False
+        return cached, False, inferred + sum(mask or ())
+
+    def _count_cached(self, synthetic_steps: int) -> None:
+        """Account for a used observation-tree answer while holding the cache lock."""
+        self.counts["reused"] += 1
+        self._count_synthetic(synthetic_steps)
+
+    def _count_synthetic(self, steps: int) -> None:
+        """Account for outputs supplied by bounds or terminal inference while holding the cache lock."""
+        self.counts["synthetic_steps"] = self.counts.get("synthetic_steps", 0) + steps
 
     def _audit_terminal(self) -> bool:
         """Advance terminal sampling while holding the cache lock.
@@ -363,6 +372,7 @@ class ProjectSUL(SUL):
         if cut:
             with self._lock:
                 self.counts["skipped_steps"] += len(word) - len(symbols)
+                self._count_synthetic(len(word) - len(symbols))
             symbols += [dead] * (len(word) - len(symbols))
         return symbols
 
@@ -396,6 +406,7 @@ class ProjectSUL(SUL):
         with self._lock:
             self.counts["queries"] += 1
             self.counts["steps"] += len(symbols)
+            self._count_synthetic(sum(mask or ()))
             self.project.remember_symbols(self.mapper_id, run_id, symbols)
             if parallel:
                 self._parallel_runs.add(run_id)
@@ -459,9 +470,16 @@ class ProjectSUL(SUL):
             if observed is None:
                 observed = self.execute(test.word, expected=test.expected, steps=self._test_steps(test),
                                         audit_terminal=test.audit_terminal)
+            elif test.cached is not None:
+                with self._lock:
+                    self._count_cached(test.synthetic_steps)
             for i, (actual, predicted) in enumerate(zip(observed, test.expected, strict=False)):
                 if actual != predicted:
+                    self.counts["compared"] = self.counts.get("compared", 0) + 1
                     return (test.word, test.word[:i + 1]), len(batch) - len(tests)
+            if len(observed) != len(test.expected):
+                raise RuntimeError("equivalence test ended without a complete answer or a counterexample")
+            self.counts.update(compared=self.counts.get("compared", 0) + 1, passed=self.counts.get("passed", 0) + 1)
         return None, 0
 
     def _prepare_test(self, original: tuple | Scenario, hypothesis) -> _EquivalenceTest:
@@ -472,9 +490,9 @@ class ProjectSUL(SUL):
         :return: Prepared test with a cached result when the observed word can be reused.
         """
         word, choices = (original.inputs, original.choices) if isinstance(original, Scenario) else (original, {})
-        cached, audit = (None, True) if choices else self._lookup(word, audit=True)
+        cached, audit, synthetic_steps = (None, True, 0) if choices else self._lookup(word, audit=True)
         expected = hypothesis.compute_output_seq(hypothesis.initial_state, word)
-        return _EquivalenceTest(word, expected, choices, cached, audit)
+        return _EquivalenceTest(word, expected, choices, cached, audit, synthetic_steps)
 
     def _test_steps(self, test: _EquivalenceTest) -> list[tuple[str, Combo]]:
         """Fill in the parameter choices for an equivalence test.

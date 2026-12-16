@@ -300,3 +300,56 @@ def test_verify_tests_a_finished_model_and_a_refutation_feeds_the_next_job(proje
     assert any(tool.startswith("check_model") for tool in status["next_tools"])
     with pytest.raises(ValueError, match="no finished model"):
         jobs.start(verify=refuted.id)
+
+
+def test_job_status_identifies_verification_using_only_stored_evidence(project, tmp_path):
+    load_conn(project, tmp_path, terminal=False)
+    jobs = JobRegistry(project)
+    original = jobs.start(alphabet=["hello"], walks_per_state=0)
+    assert wait_job(original)["status"] == "done"
+    project.run_word(["hello", "hello"])
+    project.add_scenarios([{"inputs": ["hello", "hello"]}])
+    verified = jobs.start(verify=original.id, oracle="scenarios",
+                          properties=[{"kind": "never", "target": "hello / ERR"}])
+    status = wait_job(verified)
+
+    assert status["status"] == "verified"
+    assert status["verification"] == {"source_job": original.id, "stored_evidence_only": True}
+    assert status["model_status"] == {"inspectable": True, "eligible_for_verification": True, "checks_completed": True,
+                                      "oracle_comparisons": {"completed": 1, "passed": 1, "planned": 1}}
+    assert status["system_queries"] == 0 and status["system_runs_by_purpose"] == {}
+    assert status["reused_from_store"] == 1 and status["synthetic_steps"] == 0
+    assert [phase["phase"] for phase in status["phases"]] == [
+        "preflight", "load_model", "properties", "equivalence", "stored_traces",
+    ]
+    oracle = status["phases"][3]
+    assert oracle["oracle_comparisons"] == oracle["oracle_passes"] == oracle["reused_from_store"] == 1
+    restored = JobRegistry(project).get(verified.id)
+    assert restored.brief()["verification"] == status["verification"]
+    assert restored.status_dict()["phases"] == status["phases"]
+
+
+@pytest.mark.parametrize("attributed", [False, True])
+def test_restored_legacy_job_keeps_saved_live_totals(project, tmp_path, attributed):
+    load_conn(project, tmp_path, terminal=False)
+    source = JobRegistry(project).start(alphabet=["hello"], walks_per_state=0)
+    assert wait_job(source)["status"] == "done"
+    legacy = {"job": "job_legacy", "t": source.started_at}
+    project.store.log_event("learning", legacy | {"type": "started", "params": source.params | {"verify": source.id},
+                                                  "seeded_traces": 1})
+    project.store.log_event("learning", legacy | {"type": "hypothesis", "round": 1, "states": 1, "model": source.model})
+    project.store.add_run(project.adapter_id, ["hello"], [{"msg": "HELLO"}], purpose="equivalence",
+                          job_id=legacy["job"] if attributed else None)
+    project.store.log_event("learning", legacy | {"type": "verified", "model": source.model, "queries": 3,
+                                                  "steps": 4, "reused": 1})
+
+    restored = JobRegistry(project).get(legacy["job"])
+    status = restored.status_dict()
+    assert restored.brief()["system_queries"] == status["system_queries"] == 3
+    assert status["system_steps"] == 4
+    expected = {"unattributed": {"queries": 3 - attributed, "steps": 4 - attributed}}
+    if attributed:
+        expected["equivalence"] = {"queries": 1, "steps": 1}
+    assert status["system_runs_by_purpose"] == expected
+    assert status["model_status"]["oracle_comparisons"] is None
+    assert status["verification"] == {"source_job": source.id, "stored_evidence_only": False}

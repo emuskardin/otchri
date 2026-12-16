@@ -23,8 +23,8 @@ def register(t: Tools) -> None:
     @t.tool("Run abstract or concrete inputs from reset and store the trace. Returns mapped outputs, or raw "
             "observations with `raw=true` or before a mapper is loaded. `raw_limit=null` shows full observations. "
             "`candidate` instead replays a finding candidate (from check_model, fuzz_values, a property or a "
-            "nondeterminism report): every run it expects, on the adapter version it names, with the same concrete "
-            "inputs each time, and sets it reproduced or not_reproduced; `raw=true` adds each run's raw "
+            "nondeterminism report): every expected run uses its saved adapter, mapper, and input groups, with the "
+            "same concrete inputs each time. It records whether the replay matched. `raw=true` adds each run's raw "
             "observations.", target=True)
     def run_word(inputs: list[str] | None = None, raw: bool = False, raw_limit: RawLimit = DEFAULT_RAW_LIMIT,
                  candidate: str | None = None) -> dict[str, Any]:

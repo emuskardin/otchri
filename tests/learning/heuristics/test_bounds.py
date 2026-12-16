@@ -6,6 +6,7 @@ import pytest
 from conftest import COUNTER_ADAPTER, FIXTURES, MAPPER, load_counter, wait_job
 
 from otchri.analysis import model as analysis
+from otchri.core.store import COMPLETE
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system.sul import ProjectSUL
@@ -95,7 +96,6 @@ def test_bounded_learning_reuses_safe_prefix_and_limits_all_live_runs(counter, a
     assert status["hypothesis_states"] == 4
     started = next(event for event in job.events if event["type"] == "started")
     first_hypothesis = next(event for event in job.events if event["type"] == "hypothesis")
-    assert started["seeded_traces"] == 1
     assert first_hypothesis["reused"] > 0
     assert job.workers == workers
     assert job.brief()["bounds"] == ["['inc'] taken at most 3 deep (['dec'] take one back)"]
@@ -107,8 +107,10 @@ def test_bounded_learning_reuses_safe_prefix_and_limits_all_live_runs(counter, a
     runs = counter.store.list_runs(limit=int(counter.store.counts()["queries"]))
     job_runs = [run for run in runs if run.get("job_id") == job.id]
     assert job_runs
+    probes = [run for run in job_runs if run["purpose"] == "independence"]
+    assert started["seeded_traces"] == 1 + sum(run["status"] == COMPLETE for run in probes)
     if workers > 1:
-        assert {run["worker"] for run in job_runs if run["purpose"] == "independence" and "worker" in run} == {0, 1}
+        assert {run["worker"] for run in probes if "worker" in run} == {0, 1}
     for run in job_runs:
         steps = counter.store.run(run["run_id"])["steps"]
         assert all(step["raw"]["n"] <= 3 for step in steps), run
@@ -185,6 +187,22 @@ def test_cached_blocked_input_counts_as_an_extra_output(counter):
     assert report["bounded_output"] == BOUNDED
     assert report["distinct_outputs"] == 2
     assert status["system_queries"] == 0
+
+
+def test_cached_terminal_and_bounded_answers_have_separate_counters(project, tmp_path):
+    load_counter(project, tmp_path, mapper=MAPPER + "\nTERMINAL = {'ok'}\n")
+    project.run_word(["inc"])
+    jobs = JobRegistry(project)
+    source = jobs.start(alphabet=["inc"], bounds=SINGLE_INCREMENT, walks_per_state=0)
+    assert wait_job(source)["status"] == "done"
+    project.add_scenarios([{"inputs": ["inc", "inc", "inc"]}])
+
+    status = wait_job(jobs.start(verify=source.id, oracle="scenarios"))
+
+    assert status["status"] == "verified"
+    assert status["system_queries"] == 0 and status["reused_from_store"] == 1
+    assert status["synthetic_steps"] == 2
+    assert status["model_status"]["oracle_comparisons"] == {"completed": 1, "passed": 1, "planned": 1}
 
 
 def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(project, tmp_path):
