@@ -37,6 +37,48 @@ def _matcher(pattern: str | None):
     return lambda label: rx.search(label) is not None
 
 
+def unknown_inputs(spec: dict[str, Any], inputs: list[str]) -> dict[str, str]:
+    """Patterns whose input part, before ' / ', matches none of the inputs: they never match a transition, often
+    because an input was split into ``action[group]`` after the pattern was written.
+
+    :param spec: The property's patterns by field.
+    :param inputs: The model's or job's inputs.
+    :return: The input part of each such pattern, by field.
+    """
+    out = {}
+    for field in PATTERNS:
+        left, sep, _ = (spec.get(field) or "").partition(" / ")
+        if not sep or not left.strip():
+            continue
+        try:
+            rx = re.compile(f"(?:{left})$")
+        except re.error:  # a split inside a group or a flag: no input part to test
+            continue
+        if not any(rx.search(i) for i in inputs):
+            out[field] = left
+    return out
+
+
+def vacuity(kind: str, unknown: dict[str, str], inputs: list[str]) -> dict[str, Any]:
+    """What unknown inputs mean for a rule that holds.
+
+    :param kind: Rule type.
+    :param unknown: ``unknown_inputs`` of the rule.
+    :param inputs: The inputs they were tested against.
+    :return: Nothing, or ``unmatched_inputs`` with a note, and ``vacuous`` when the rule cannot fire at all.
+    """
+    if not unknown:
+        return {}
+    out: dict[str, Any] = {"unmatched_inputs": unknown}
+    if "target" in unknown or (kind == "absent_after" and "trigger" in unknown):
+        out["vacuous"] = True
+    out["note"] = (f"{', '.join(f'{f} {v!r}' for f, v in unknown.items())} matches none of the inputs {inputs}, so "
+                   "it never matches a transition" + (" and the rule holds without testing anything" if
+                                                      out.get("vacuous") else "") +
+                   "; a split input is spelled action[group], e.g. 'edit\\[short\\] / ' or 'edit(\\[.*\\])? / '")
+    return out
+
+
 def _validate(kind: str, requires: str | None, trigger: str | None) -> None:
     """Reject an unknown kind or a kind without its required pattern.
 
@@ -134,4 +176,7 @@ def check(model: dict[str, Any], kind: str, target: str, *, requires: str | None
             if nxt not in prev:
                 prev[nxt] = (node, a)
                 queue.append(nxt)
-    return {"holds": True, "kind": kind, "checked_states": len(prev)}
+    patterns = {"target": target, "requires": requires, "reset": reset, "trigger": trigger, "release": release}
+    # prev holds (state, monitor flag, depth) nodes: one model state can appear more than once
+    return {"holds": True, "kind": kind, "checked_states": len({node[0] for node in prev}),
+            **vacuity(kind, unknown_inputs(patterns, model["inputs"]), model["inputs"])}

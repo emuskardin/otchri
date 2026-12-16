@@ -1,4 +1,4 @@
-"""DocFlow end-to-end coverage for abstraction refinement and value fuzzing over MCP."""
+"""DocFlow end-to-end coverage for abstraction refinement, adapter versions and value fuzzing over MCP."""
 
 import textwrap
 
@@ -8,31 +8,50 @@ from conftest import call_tools
 from demo.docflow.driver import run_levels
 from demo.docflow.levels import ADAPTER, TARGET
 
-STATES = {"coarse": 5, "middle": 6, "fine": 9}
-BUGS = {"coarse": ["B1"], "middle": ["B1", "B2"], "fine": ["B1", "B2", "B3"]}
-# the one refinement each level needs, by the start of its description
+LEVELS = ["coarse", "middle", "fine", "revisions", "coauthors"]
+STATES = {"coarse": 5, "middle": 6, "fine": 9, "revisions": 15, "coauthors": 36}  # the minimal models
+BUGS = {"coarse": ["B1"], "middle": ["B1", "B2"], "fine": ["B1", "B2", "B3"], "revisions": ["B1", "B2", "B3", "B4"],
+        "coauthors": ["B1", "B2", "B3", "B4", "B5", "B6"]}
+# the one refinement each level needs, by the start of its description; coauthors needs none
 REFINED = {"coarse": "input conflict on edit:", "middle": "nondeterministic, lean modelling",
-           "fine": "input conflict on edit[short_long]:"}
+           "fine": "input conflict on edit[short_long]:", "revisions": "outputs too fine"}
 
 
-def test_three_levels_refine_and_find_more_bugs_as_they_get_finer(project):
-    # Learn coarse, middle and fine in order on one fresh project; each level stops once on a conflict caused by the
-    # abstraction, is refined as the report says, learns a verified model and confirms its bugs on the system.
+def test_levels_refine_and_find_more_bugs_as_they_get_finer(project):
+    # Learn the five levels in order on one fresh project. Each of the first four stops once on a problem caused by
+    # its abstraction and is refined as the report says. The first three run the service without revisions; revisions
+    # loads the adapter again with them on, a new adapter, and coauthors a later version of that one that inherits
+    # its stored traces. Every level learns a verified model and confirms its bugs on the system; coauthors also fuzzes.
     summaries = {s["level"]: s for s in anyio.run(run_levels, project, lambda *_: None)}
 
-    assert list(summaries) == ["coarse", "middle", "fine"]
+    assert list(summaries) == LEVELS
     assert {level: s["states"] for level, s in summaries.items()} == STATES
     assert {level: s["bugs"] for level, s in summaries.items()} == BUGS
     for level, s in summaries.items():
-        assert len(s["refinements"]) == 1 and s["refinements"][0].startswith(REFINED[level]), s["refinements"]
-        assert len(s["jobs"]) == 2, s  # the job that stopped for refinement, then the one that converged
+        if level in REFINED:
+            assert len(s["refinements"]) == 1 and s["refinements"][0].startswith(REFINED[level]), s["refinements"]
+            assert len(s["jobs"]) == 2, s  # the job that stopped for refinement, then the one that converged
+        else:
+            assert s["refinements"] == [] and len(s["jobs"]) == 1, s
     assert summaries["coarse"]["outputs"] == ["error", "ok"]
     assert "500 internal" in summaries["middle"]["outputs"]
     assert "ok published long truncated" in summaries["fine"]["outputs"]
     assert "edit[long]" in summaries["fine"]["inputs"] and "approve_alice" in summaries["fine"]["inputs"]
-    found = [set(summaries[level]["bugs"]) for level in ("coarse", "middle", "fine")]
-    assert found[0] < found[1] < found[2]  # each finer level finds strictly more
-    assert sorted(f["title"][:2] for f in project.findings()) == ["B1", "B2", "B3"]  # each recorded once
+    assert "ok in_review long stale_review" in summaries["revisions"]["outputs"]
+    first = {summaries[level]["adapter_id"] for level in LEVELS[:3]}
+    assert len(first) == 1 and summaries["revisions"]["adapter_id"] not in first
+    (first,) = first
+    docs = [raw["body"]["doc"] for trace in project.store.traces(first, include_failed=True) for raw in trace.raws
+            if "doc" in raw["body"]]
+    assert docs and not any({"rev", "review_rev"} & set(doc) for doc in docs)  # the first three never see a revision
+    assert all(not action.endswith("carol") for trace in project.store.traces(first) for action in trace.actions)
+    coauthors = summaries["coauthors"]
+    assert coauthors["inherited_traces"] > 0 and coauthors["adapter_id"] != summaries["revisions"]["adapter_id"]
+    assert {"edit_carol", "read_carol"} <= set(coauthors["inputs"]) and "409 stale_rev" in coauthors["outputs"]
+    assert coauthors["fuzzed"] == ["B6"]
+    found = [set(summaries[level]["bugs"]) for level in LEVELS]
+    assert all(a < b for a, b in zip(found, found[1:], strict=False))  # each finer level finds strictly more
+    assert sorted(f["title"][:2] for f in project.findings()) == ["B1", "B2", "B3", "B4", "B5", "B6"]  # once each
 
 
 def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_path):

@@ -65,6 +65,9 @@ def test_absent_after_is_released():
     assert not res["holds"] and res["witness"]["word"] == ["key", "open"]
     # armed by lock, released by key: an open between them would be a violation, and there is none
     assert properties.check(DOOR, "absent_after", r"^open / opened", trigger=r"^lock", release=r"^key")["holds"]
+    # the monitor doubles some states; the count is of model states
+    res = properties.check(DOOR, "absent_after", r"^open / opened", trigger=r"^lock", release=r"^key")
+    assert res["checked_states"] == len(DOOR["states"])
 
 
 def test_never_reports_the_shortest_witness():
@@ -73,6 +76,10 @@ def test_never_reports_the_shortest_witness():
     assert res["witness"]["word"] == ["key", "open"]
     assert [s["state"] for s in res["witness"]["steps"]] == ["s1", "s1"]
     assert properties.check(DOOR, "never", r"/ boom")["holds"]
+    # a pattern whose input part names no input of the model can never fire: it holds without testing anything
+    renamed = properties.check(DOOR, "never", r"^unlock / opened")
+    assert renamed["holds"] and renamed["vacuous"] and renamed["unmatched_inputs"] == {"target": "^unlock"}
+    assert "vacuous" not in properties.check(DOOR, "never", r"^open / boom")
 
 
 def test_labels_in_text():

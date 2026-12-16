@@ -54,6 +54,17 @@ class Candidates:
             out[c["status"]] = out.get(c["status"], 0) + 1
         return out
 
+    def same_word(self, c: dict[str, Any]) -> dict[str, str]:
+        """The decision, or else the status, of each earlier candidate with the same word as ``c``.
+
+        :param c: A candidate.
+        :return: Decision or status by candidate ID; empty when none shares its word.
+        """
+        if not c.get("same_word_as"):
+            return {}
+        earlier = {e["id"]: e for e in self.all()}
+        return {cid: decision(earlier[cid]) or earlier[cid]["status"] for cid in c["same_word_as"] if cid in earlier}
+
     def get(self, cid: str) -> dict[str, Any]:
         """Read one candidate.
 

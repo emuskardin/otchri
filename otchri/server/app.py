@@ -6,8 +6,10 @@ import argparse
 import logging
 import sys
 from pathlib import Path
+from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from otchri.core.project import Project, ProjectBusy
 from otchri.learning.jobs.registry import JobRegistry
@@ -25,13 +27,40 @@ log = logging.getLogger("otchri")
 GROUPS = (guide, abstraction, evidence, learning, model)
 
 
+class StrictServer(MCPServer):
+    """An MCP server that refuses argument names a tool does not have, instead of dropping them."""
+
+    async def list_tools(self):
+        """List the tools, each schema closed to other argument names."""
+        tools = await super().list_tools()
+        for tool in tools:
+            tool.input_schema.setdefault("additionalProperties", False)
+        return tools
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None):
+        """Call a tool after checking its argument names.
+
+        :param name: Tool name.
+        :param arguments: Arguments by name.
+        :param context: Request context.
+        :return: The tool's result. Raises ToolError for an argument the tool does not have.
+        """
+        schema = next((t.input_schema for t in await super().list_tools() if t.name == name), None)
+        if schema is not None:
+            known = schema.get("properties", {})
+            unknown = sorted(set(arguments) - set(known))
+            if unknown:  # dropped silently, a misspelled job_id would check another job's model
+                raise ToolError(f"{name} has no argument {unknown}; its arguments: {sorted(known)}")
+        return await super().call_tool(name, arguments, context)
+
+
 def build_server(project: Project) -> MCPServer:
     """Register Otchri's tools and prompt on an MCP server.
 
     :param project: Project shared by the tools.
     :return: The configured MCP server.
     """
-    tools = Tools(MCPServer(name="otchri", instructions=INSTRUCTIONS), project, JobRegistry(project))
+    tools = Tools(StrictServer(name="otchri", instructions=INSTRUCTIONS), project, JobRegistry(project))
     for group in GROUPS:
         group.register(tools)
     return tools.server

@@ -135,6 +135,15 @@ def test_planned_tests_reflect_the_selected_oracle(project, oracle, planned):
     assert job._planned_tests(states=3) == planned
 
 
+def test_planned_tests_leave_out_walks_earlier_rounds_ran(project, tmp_path):
+    # Random-W refutes two hypotheses; walks already run from an access word are not repeated, nor planned.
+    _conn(project, tmp_path)
+    status = wait_job(JobRegistry(project).start(walks_per_state=20))
+    assert status["counterexamples_by_oracle"] == {"random_w": 2} and status["hypothesis_states"] == 3
+    tests = status["model_status"]["oracle_comparisons"]
+    assert tests["completed"] == tests["passed"] == tests["planned"] < 20 * 3
+
+
 @pytest.mark.parametrize("cached", [False, True])
 def test_random_w_stops_at_the_first_differing_output(project, tmp_path, cached):
     # Verify Random-W returns the same shortest mismatch from live and cached observations.

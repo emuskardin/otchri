@@ -35,6 +35,11 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     assert probe["behaviour_classes"] == 2
     groups = sorted(sorted(c["code"] for c in g) for g in probe["suggested_groups"].values())
     assert groups == [["right", "right_spaced"], ["wrong"]]
+    assert all("prefix_sent" not in row and "suffix_sent" not in row for row in probe["runs"])
+    # an abstract prefix input sends one class, drawn once for every class compared, and names it
+    drawn = probe_params(vault, "open", prefixes=[["open"]])["runs"]
+    assert len({tuple(row["prefix_sent"]) for row in drawn}) == 1
+    assert drawn[0]["prefix_sent"][0].startswith("open(code=")
 
     out = vault.set_partition(vault.input_abstraction().split("open", {
         "right": {"code": ["right", "right_spaced"]}, "wrong": {"code": ["wrong"]}}), reason="test")
@@ -51,6 +56,10 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     assert loaded["input_groups"]["new_groups"] == {"open": ["open[short]"]}
     assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_groups"]["inputs"])
     assert sorted(loaded["inputs"]) == loaded["input_groups"]["inputs"]
+    # a job on the new version keeps the groups it learned with, the fitted class included
+    fitted = jobs.start(alphabet=["open[short]", "take"], walks_per_state=2, walk_len=2)
+    _wait(fitted)
+    assert set(fitted.params["input_partition"]["open"]) == {"right", "wrong", "short"}
     assert status["reused_from_store"] > 0
     assert "merge_candidates" not in status
 

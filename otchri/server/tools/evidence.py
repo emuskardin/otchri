@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import replay
-from otchri.core.candidates import DISMISSED, RECORDED, REPRODUCED, shown
+from otchri.core.candidates import DISMISSED, RECORDED, shown
 from otchri.server.context import DEFAULT_RAW_LIMIT, RawLimit, Tools, clip, label
 
 
@@ -80,13 +80,15 @@ def register(t: Tools) -> None:
             step["raw"] = clip(step["raw"], raw_limit)
         return run
 
-    @t.tool("Stored traces as seen through the current mapper: distinct outputs, symbols per input, conflicts.")
-    def observations() -> dict[str, Any]:
+    @t.tool("Stored traces as seen through the current mapper: distinct outputs (the `top` most frequent, null: "
+            "all; each with the number of steps, not traces, that gave it), symbols per input, conflicts.")
+    def observations(top: int | None = 30) -> dict[str, Any]:
         """Summarize evidence under the current abstraction.
 
+        :param top: Most output symbols to list, or None for all.
         :return: Output, conflict, and terminal-violation counts and examples.
         """
-        return project.view().summary(terminal=project.terminal_outputs())
+        return project.view().summary(top=top, terminal=project.terminal_outputs())
 
     @t.tool("Set budget limits (max_queries, max_steps, max_wall_s); null removes a limit. Returns usage, limits "
             "and what remains.")
@@ -102,12 +104,14 @@ def register(t: Tools) -> None:
         return project.set_budget(max_queries=max_queries, max_steps=max_steps, max_wall_s=max_wall_s)
 
     @t.tool("Save a confirmed `finding` with replay evidence, a `note`, an open `question`, or a `retracted` "
-            "entry. Pass `id` to replace an existing entry. `candidate_id` fills in the word, jobs and runs of a "
+            "entry. Pass `id` to update an existing entry: what you leave out (kind, title, detail, word, jobs, "
+            "runs) is kept, and a finding cannot become a note or question (record those without `id`; "
+            "`kind='retracted'` withdraws it). `candidate_id` fills in the word, jobs and runs of a "
             "candidate (and its title, unless given); a `finding` needs a reproduced candidate. With `id` too, the "
             "candidate joins that finding, adding its jobs and runs and appending any new `detail`. "
             "`kind='retracted'` with `candidate_id` (one ID or a list) dismisses the candidates, with `detail` as "
             "the reason, and retracts the findings already recorded from them; it adds no entry of its own.")
-    def record_finding(title: str | None = None, detail: str = "", kind: str = "finding",
+    def record_finding(title: str | None = None, detail: str = "", kind: str | None = None,
                        inputs: list[str] | None = None, job_ids: list[str] | None = None,
                        run_ids: list[int] | None = None, id: str | None = None,  # noqa: A002
                        candidate_id: str | list[str] | None = None) -> dict[str, Any]:
@@ -115,7 +119,8 @@ def register(t: Tools) -> None:
 
         :param title: Short finding name.
         :param detail: Explanation and evidence.
-        :param kind: Finding, note, question, or retracted.
+        :param kind: Finding, note, question, or retracted; left out, a new entry is a finding and an update keeps
+                     its kind.
         :param inputs: Relevant input word.
         :param job_ids: Supporting learning jobs.
         :param run_ids: Supporting concrete runs.
@@ -127,16 +132,11 @@ def register(t: Tools) -> None:
             return dismiss([candidate_id] if isinstance(candidate_id, str) else candidate_id, detail)
         if isinstance(candidate_id, list):
             raise ValueError("a list of candidate_id is only for kind='retracted'")
-        c = None
-        if candidate_id is not None:
-            c = project.candidates.get(candidate_id)
-            if kind == "finding" and c["status"] not in (REPRODUCED, RECORDED):
-                raise ValueError(f"candidate {candidate_id} is {c['status']}: replay it with "
-                                 f"run_word(candidate='{candidate_id}') first, or record it as a question")
+        c = project.candidates.get(candidate_id) if candidate_id is not None else None
         entry = project.record_finding(title, detail, kind, finding_id=id, inputs=inputs, jobs=job_ids,
                                        runs=run_ids, candidate=c)
         if c is not None:
-            project.candidates.update(c["id"], status=DISMISSED if kind == "retracted" else RECORDED,
+            project.candidates.update(c["id"], status=DISMISSED if entry["kind"] == "retracted" else RECORDED,
                                       finding=entry["id"])
             entry = entry | {"candidate": c["id"]}
         return entry

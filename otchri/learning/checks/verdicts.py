@@ -4,21 +4,31 @@ from __future__ import annotations
 
 from typing import Any
 
+from otchri.analysis import properties
 from otchri.analysis.model import equivalent_inputs
 from otchri.core.inputs import InputAbstraction
 
 
 def property_verdicts(specs: list[dict[str, Any]], violations: dict[str, dict[str, Any]],
-                      learned: bool) -> list[dict[str, Any]]:
-    """Each property's verdict: violated on the system, holds on the job's model, or open.
+                      learned: bool, alphabet: list[str]) -> list[dict[str, Any]]:
+    """Each property's verdict: violated on the system, holds on the job's model, open, or vacuous when its
+    pattern names no input of the job, so it can never fire.
 
     :param specs: The job's properties.
     :param violations: Violations the system confirmed, by property name.
     :param learned: Whether the job has a final model.
+    :param alphabet: The job's inputs.
     :return: One verdict per property.
     """
-    return [{"name": spec["name"], "verdict": "violated", **violations[spec["name"]]} if spec["name"] in violations
-            else {"name": spec["name"], "verdict": "holds" if learned else "open"} for spec in specs]
+    out = []
+    for spec in specs:
+        if spec["name"] in violations:
+            out.append({"name": spec["name"], "verdict": "violated", **violations[spec["name"]]})
+            continue
+        empty = properties.vacuity(spec["kind"], properties.unknown_inputs(spec, alphabet), alphabet)
+        verdict = "vacuous" if empty.pop("vacuous", False) else "holds" if learned else "open"
+        out.append({"name": spec["name"], "verdict": verdict, **empty})
+    return out
 
 
 def merge_candidates(model: dict[str, Any], abstraction: InputAbstraction) -> dict[str, Any] | None:

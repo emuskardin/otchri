@@ -157,7 +157,7 @@ def from_property(project: Project, kind: str, target: str, job_id: str, params:
     """
     outputs = [step["output"] for step in witness["steps"]]
     expect = [expected_run(params, witness["word"], outputs)]
-    title = f"{kind} {target!r} broken by {' '.join(witness['word'])}"
+    title = f"{kind} '{target}' broken by {' '.join(witness['word'])}"  # the pattern as written, not its repr
     return project.candidates.add(f"check_model:{kind}", title, expect, job_ids=[job_id])
 
 
@@ -220,7 +220,10 @@ def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str
                "word": ex["word"][:len(sent)], "outputs": outputs, **_concrete(sent),
                **({"error": True} if verdict == "error" else {})}]
     effect = ex.get("error") or f"{ex.get('input_at_divergence')}: {ex.get('output_at_divergence', '?')}"
-    title = f"fuzz {group['param']}={ex['value']!r} ({group['class']}): {effect}"[:200]
+    if not ex.get("error") and ex.get("class_value_gives") is not None:
+        effect += f", where the class value gives {ex['class_value_gives']}"
+    value = ex["value"] if len(ex["value"]) <= 40 else f"{ex['value'][:40]}…"  # keep room for the effect
+    title = f"fuzz {group['param']}={value} ({group['class']}): {effect}"[:300]
     status = REPRODUCED if ex.get("reproduced") else OPEN
     return project.candidates.add(f"fuzz:{verdict}", title, expect, job_ids=[job_id], status=status,
                                   run_ids=ex["run_ids"])["id"]
@@ -245,7 +248,7 @@ def from_violation(project: Project, job_id: str, params: dict[str, Any], name: 
         steps = record["steps"][:len(expect["word"])]
         if len(steps) == len(expect["word"]):
             expect.update(_context(params, record["adapter_id"]) | _concrete(steps))
-    return project.candidates.add("property", f"property {name!r} violated by {' '.join(word)}", [expect],
+    return project.candidates.add("property", f"property '{name}' violated by {' '.join(word)}", [expect],
                                   job_ids=[job_id], status=REPRODUCED,
                                   run_ids=[run_id] if run_id is not None else [])["id"]
 

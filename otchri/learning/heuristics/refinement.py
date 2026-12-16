@@ -109,7 +109,9 @@ def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[st
         if ab.params.get(sent[i][0]):
             step["sent"] = concrete_name(*sent[i])  # the class drawn for an input that stands for several
         steps.append(step)
-    report: dict[str, Any] = {"run_ids": [r["run_id"] for r in runs], "steps": steps}
+    report: dict[str, Any] = {"run_ids": [r["run_id"] for r in runs], "steps": steps,
+                              "note": "only the responses of these steps are compared; error responses can carry "
+                                      "their own changing fields (a request counter), so include a rejected input"}
     if project.mapper_id:
         symbols = [project.map_raws([s["raw"] for s in r["steps"]]) for r in runs]
         report["mapper_stable"] = all(s == symbols[0] for s in symbols)
@@ -371,8 +373,13 @@ def probe_params(project: Project, text: str, prefixes: list[list[str]] | None =
             else:
                 out = project.map_raws(raws) if mapper else [_clip(r, 300) for r in raws]
             sig.append(json.dumps(out))
-            table.append({"prefix": pre, "input": concrete_name(action, combo), "suffix": suf,
-                          "outputs": out, "run_id": res["run_id"]})
+            row = {"prefix": pre, "input": concrete_name(action, combo), "suffix": suf,
+                   "outputs": out, "run_id": res["run_id"]}
+            for field, word, steps in (("prefix", pre, before), ("suffix", suf, after)):
+                sent = [concrete_name(*step) for step in steps]
+                if sent != list(word):  # an input that stands for several classes: the one drawn, same for all rows
+                    row[f"{field}_sent"] = sent
+            table.append(row)
         groups.setdefault(tuple(sig), []).append(combo)
     proposal = {"_".join(combo_name(c) for c in cs[:3]) + ("_etc" if len(cs) > 3 else ""): cs
                 for cs in groups.values()}
@@ -385,5 +392,7 @@ def probe_params(project: Project, text: str, prefixes: list[list[str]] | None =
                  + ("One group: no evidence to split yet; try prefixes that reach other states."
                     if len(groups) == 1 else
                     f"Pass suggested_groups (renamed as you like) to input_groups(split={text!r}, groups=...)."))
-                + ("" if mapper else " Outputs are raw: no mapper is set yet."),
+                + (" Behaviour is compared through the current mapper: classes it maps alike are grouped, even if "
+                   "the system treats them differently in what the mapper leaves out, such as a stored size."
+                   if mapper else " Outputs are raw: no mapper is set yet."),
     }

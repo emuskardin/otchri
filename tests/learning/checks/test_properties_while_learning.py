@@ -25,7 +25,8 @@ ONE_BYE = {"name": "one bye", "kind": "absent_after", "trigger": "^bye / BYE", "
 def test_violations_are_confirmed_and_false_alarms_refine_the_model(project, tmp_path):
     # The one-state hypothesis breaks "one bye", which the system refutes; "no data" is violated for real.
     load_conn(project, tmp_path)
-    job = JobRegistry(project).start(walks_per_state=20, properties=[DATA, ONE_BYE])
+    renamed = {"name": "renamed", "kind": "never", "target": "^greet / HELLO"}  # names no input of the job
+    job = JobRegistry(project).start(walks_per_state=20, properties=[DATA, ONE_BYE, renamed])
     st = wait_job(job)
     assert st["status"] == "done", st
     assert "property: one bye" in st["counterexamples_by_oracle"]
@@ -35,8 +36,9 @@ def test_violations_are_confirmed_and_false_alarms_refine_the_model(project, tmp
     assert first["properties"].startswith("counterexample") and "equivalence_tests" not in first
     assert list(last) == ["state_budget", "growth", "properties", "equivalence_tests", "stored_traces"]
     assert all(outcome.startswith("ok") for outcome in last.values())
-    violated, holds = st["properties"]
+    violated, holds, vacuous = st["properties"]
     assert holds == {"name": "one bye", "verdict": "holds"}
+    assert vacuous["verdict"] == "vacuous" and vacuous["unmatched_inputs"] == {"target": "^greet"}
     assert violated["verdict"] == "violated" and violated["word"] == ["hello", "data"]
     assert violated["outputs"] == ["HELLO", "DATA"]
     assert project.store.run(violated["run_id"])["inputs"][:2] == ["hello", "data"]

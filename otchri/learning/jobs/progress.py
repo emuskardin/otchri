@@ -140,6 +140,8 @@ class JobProgress:
         violated = len(self.violations)
         if violated:
             summary += f", {violated} property violation{'s' if violated > 1 else ''} confirmed"
+            if self.status == "verified":
+                summary += " (the model matches the system; the system breaks the property)"
         limit = self.params.get("time_limit_s")
         if limit and self.status == "running":
             out["time_left_s"] = max(0, round(limit - elapsed))
@@ -249,7 +251,7 @@ class JobProgress:
             out["time_limit" if self.status == "time_limit" else "refinement_report"] = self.report
         if self.params.get("properties"):
             out["properties"] = verdicts.property_verdicts(self.params["properties"], self.violations,
-                                                         self.model is not None)
+                                                         self.model is not None, self.params["alphabet"])
         if self.status in ("done", "time_limit") and self.model and self.abstraction:
             merge = verdicts.merge_candidates(self.model, self.abstraction)
             if merge:
@@ -270,10 +272,8 @@ class JobProgress:
         :return: Its ID, title and status, and ``same_word_as`` when it has such earlier candidates.
         """
         row = {"id": c["id"], "title": c["title"], "status": c["status"]}
-        if c.get("same_word_as"):
-            earlier = {e["id"]: e for e in self.project.candidates.all()}
-            row["same_word_as"] = {cid: candidates.decision(earlier[cid]) or earlier[cid]["status"]
-                                   for cid in c["same_word_as"] if cid in earlier}
+        if same := self.project.candidates.same_word(c):
+            row["same_word_as"] = same
         return row
 
     def _after_learning(self, notes: dict[str, Any]) -> dict[str, Any]:

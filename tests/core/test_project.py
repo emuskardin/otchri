@@ -65,6 +65,9 @@ def test_the_view_picks_up_new_runs_and_drops_discarded_ones(project, tmp_path):
     view = project.view()
     assert [r.trace.run_id for r in view.runs] == [a, b]
     assert view.per_input() == {"hello": ["HELLO"], "data": ["DATA", "ERR"]}
+    capped = view.summary(top=1)  # a capped list says how much it leaves out
+    assert len(capped["outputs"]) == 1 and capped["outputs_shown"].startswith("the 1 most frequent of 3")
+    assert "outputs_shown" not in view.summary(top=None) and len(view.summary(top=None)["outputs"]) == 3
     project.discard_runs([a], INTERFERED)
     assert [r.trace.run_id for r in project.view().runs] == [b]
     assert project.store.run(a)["status"] == INTERFERED  # kept, but no longer evidence
@@ -225,3 +228,19 @@ def _write(tmp_path, name, text):
     path = tmp_path / name
     path.write_text(text)
     return path
+
+
+def test_an_update_by_id_keeps_what_it_does_not_give(project):
+    # Changing a finding's title keeps its word and runs; a finding never silently becomes a note.
+    first = project.record_finding("Edit after approval", "seen in job_1", inputs=["edit", "approve", "edit"],
+                                   jobs=["job_1"], runs=[3])
+    renamed = project.record_finding("Approved text can change", finding_id=first["id"])
+    assert renamed == first | {"title": "Approved text can change"}
+    with pytest.raises(ValueError, match="f1 is a finding: record the note without id"):
+        project.record_finding("about f1", "a cap at 64", "note", finding_id="f1")
+    asked = project.record_finding("May bob publish?", kind="question")
+    promoted = project.record_finding(None, "bob publishes in job_2", "finding", finding_id=asked["id"])
+    assert promoted["kind"] == "finding" and promoted["title"] == "May bob publish?"
+    withdrawn = project.record_finding(None, "allowed after all", "retracted", finding_id="f1")
+    assert withdrawn["inputs"] == first["inputs"] and withdrawn["runs"] == [3]
+    assert [f["kind"] for f in project.findings()] == ["retracted", "finding"]

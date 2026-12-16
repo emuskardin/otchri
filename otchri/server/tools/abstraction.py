@@ -70,8 +70,8 @@ def register(t: Tools) -> None:
         return res
 
     @t.tool("Install a mapper file (abstract(raw) -> str, see guide('mapper')). Every stored trace is re-abstracted "
-            "immediately, without querying the system: returns distinct outputs, symbols per input and conflicts "
-            "under the new mapper.", target=True)
+            "immediately, without querying the system: returns distinct outputs (each with the number of steps, "
+            "not traces, that gave it), symbols per input and conflicts under the new mapper.", target=True)
     def set_mapper(path: str) -> dict[str, Any]:
         """Install a mapper and reinterpret eligible stored traces.
 
@@ -120,8 +120,9 @@ def register(t: Tools) -> None:
             "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
             "input_groups(split=...). The reported outputs start at the probed input, after the prefix. "
             "Inputs are abstract or concrete; an input that stands for several classes "
-            "sends one of them at random (volatility draws once for all repeats and names it in `sent`), so spell "
-            "a concrete one such as `edit(text=short)` to choose.", target=True)
+            "sends one of them at random, drawn once for all repeats or all classes compared and named in `sent` "
+            "(volatility) or `prefix_sent`/`suffix_sent` (params), so spell a concrete one such as "
+            "`edit(text=short)` to choose.", target=True)
     def probe(kind: Literal["volatility", "params"], inputs: list[str] | None = None, repeats: int = 3,
               input: str | None = None, prefixes: list[list[str]] | None = None,  # noqa: A002
               suffixes: list[list[str]] | None = None) -> dict[str, Any]:

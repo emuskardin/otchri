@@ -92,10 +92,12 @@ candidates the specification allows. `project_summary(section='candidates')` lis
 
 6. **Analyze.** Inspect `get_hypothesis` and name meaningful states with its `labels`. Navigate the model with
    `query_model`: `predict` a word's outputs, find the `path` to an output, or `distinguish` two states. Call
-   `check_model(kind='suspicious')` for inputs that change the state although they report an error, or again
-   when repeated. Use `check_model(kind='same_state')` for expectations such as "logout undoes login" or "a
-   cancelled order leaves nothing behind", and the property kinds (`never`, `requires`, `absent_after`) for
-   requirements you did not pass to `start_learning`. Replay each witness with `run_word(candidate=...)`.
+   `check_model(kind='suspicious')` for inputs that change the state although they report an error, or again when
+   repeated. It does not list an error that leaves the state as it was, such as a server error or a crash: ask for
+   those with `never` and a pattern for that output. Use `check_model(kind='same_state')` for expectations such as
+   "logout undoes login" or "a cancelled order leaves nothing behind", and the property kinds (`never`, `requires`,
+   `absent_after`) for requirements you did not pass to `start_learning`. Replay each witness with
+   `run_word(candidate=...)`.
 
 7. **Fuzz values (optional).** The model covers only the declared parameter classes. On a finished job, `fuzz_values`
    sends, from every state, one value outside the classes: mutations of a class value (empty, padded, long, unicode,
@@ -105,10 +107,12 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    Results are grouped by parameter class and effect. A `new_output` deviation, such as a 500 or a crash, or an error
    where the target hangs or drops the connection, is a finding candidate (`candidate`): replay it with
    `run_word(candidate=...)`, which sends the same value again, before you record it. For fuzzing, drop size classes
-   and echoes of the value from the mapper. Keep relations such as whether a published copy is equal in size or shorter.
-   A deviation with known outputs usually means the value needs its own class, for example an unknown username. Add the
-   class to the adapter only if it matters for the feature. Fuzz runs are never learning evidence. Continue with
-   `start=next_start`.
+   and echoes of the value from the mapper. Keep relations such as whether a published copy is equal in size or
+   shorter. Each deviation names what the model predicts for the same word with the class's own value
+   (`class_value_gives`): the value, not the word, made the difference. With a known output it often means the value
+   needs its own class, for example an unknown username; a relation that changes (`equal` becomes `shorter`) is a bug
+   candidate like a new output. Add the class to the adapter only if it matters for the feature. Fuzz runs are never
+   learning evidence. Continue with `start=next_start`.
 
 8. **Compare implementations.** Learn each independently with matching input semantics, parameter
    classes, mapper, reset conditions, scenarios, and bounds. The `adapters` option can run these jobs in

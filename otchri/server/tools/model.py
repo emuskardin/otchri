@@ -8,18 +8,20 @@ from typing import Any, Literal
 from otchri.analysis import fuzz as fuzzing
 from otchri.analysis import model as analysis
 from otchri.analysis import properties, replay, structure
-from otchri.core.candidates import decision
+from otchri.core.candidates import Candidates, decision
 from otchri.learning.jobs.registry import differences
 from otchri.server.context import Tools, need
 
 PROPERTY_KINDS = ("never", "requires", "absent_after")
 
 
-def candidate_fields(candidate: dict[str, Any]) -> dict[str, str]:
-    """Show a witness's candidate ID and any prior decision."""
-    fields = {"candidate": candidate["id"]}
+def candidate_fields(candidates: Candidates, candidate: dict[str, Any]) -> dict[str, Any]:
+    """Show a witness's candidate ID, any prior decision, and the decisions on earlier candidates with its word."""
+    fields: dict[str, Any] = {"candidate": candidate["id"]}
     if decided := decision(candidate):
         fields["decision"] = decided
+    if same := candidates.same_word(candidate):
+        fields["same_word_as"] = same
     return fields
 
 
@@ -90,19 +92,21 @@ def register(t: Tools) -> None:
 
     @t.tool("Check a learned model for bugs (no system query). Each witness is kept as a finding candidate "
             "(`candidate`): run_word(candidate=...) replays it on the system, record_finding(candidate_id=...) "
-            "records it once reproduced. Decided candidates show a `decision` on the witness, such as 'recorded as f2' "
-            "or 'dismissed'. Safety properties, patterns being regexes searched in each transition written "
-            "'input / output': `never`: `target` never happens. `requires`: every `target` is preceded by "
-            "`requires` since the last `reset`. `absent_after`: after `trigger`, `target` does not happen until "
-            "`release`. A violation comes with the shortest witness word. "
-            "`suspicious`: without a property, inputs that answer with an error (`error` regex; default: error "
-            "words or a 4xx/5xx status, never an output that starts with a 1xx-3xx status, ok or success) yet "
-            "change the state, or that leave a different state when repeated; each entry is a question for the "
-            "specification, with words to replay. `same_state`: do `history_a` and `history_b` (from `start`; [] "
-            "is the state itself) reach the same state? e.g. ['login', 'logout'] vs [] asks whether logout ends "
-            "the session; if not, a shortest word that shows it and both words to replay. `equivalent`: compare "
-            "this job's model with `other_job`'s on their shared inputs; shortest witnesses grouped by the input "
-            "and outputs at the first divergence; a candidate replays each on both adapter versions.")
+            "records it once reproduced. Decided candidates show a `decision` on the witness, such as 'recorded as "
+            "f2' or 'dismissed'; `same_word_as` gives the decisions on earlier candidates with the same word. Safety"
+            " properties, patterns being regexes searched in each transition written 'input / output': `never`: "
+            "`target` never happens. `requires`: every `target` is preceded by `requires` since the last `reset`. "
+            "`absent_after`: after `trigger`, `target` does not happen until `release`. A violation comes with the "
+            "shortest witness word. `suspicious`: without a property, inputs that answer with an error (`error` "
+            "regex; default: error words or a 4xx/5xx status, never an output that starts with a 1xx-3xx status, ok "
+            "or success) yet change the state, or that leave a different state when repeated; each entry is a "
+            "question for the specification, with words to replay. An error that leaves the state as it was, such as"
+            " a server error or a crash, is not listed: ask for it with `never`. `same_state`: do `history_a` and "
+            "`history_b` (from `start`; [] is the state itself) reach the same state? e.g. ['login', 'logout'] vs []"
+            " asks whether logout ends the session; if not, a shortest word that shows it and both words to replay. "
+            "`equivalent`: compare this job's model with `other_job`'s on their shared inputs; shortest witnesses "
+            "grouped by the input and outputs at the first divergence; a candidate replays each on both adapter "
+            "versions.")
     def check_model(kind: Literal["never", "requires", "absent_after", "suspicious", "same_state", "equivalent"],
                     job_id: str | None = None, target: str | None = None, requires: str | None = None,
                     reset: str | None = None, trigger: str | None = None, release: str | None = None,
@@ -136,12 +140,13 @@ def register(t: Tools) -> None:
             if not res["holds"]:
                 witness = res["witness"]
                 candidate = replay.from_property(project, kind, target, job.id, job.params, witness)
-                witness.update(candidate_fields(candidate))
+                witness.update(candidate_fields(project.candidates, candidate))
             return res
         if kind == "suspicious":
             res = structure.suspicious(model, error, limit)
             for entry in res["entries"]:
-                entry.update(candidate_fields(replay.from_suspicious(project, job.id, job.params, entry)))
+                entry.update(candidate_fields(project.candidates,
+                                              replay.from_suspicious(project, job.id, job.params, entry)))
             return res
         if kind == "same_state":
             need(kind, history_a=history_a, history_b=history_b)
@@ -154,7 +159,7 @@ def register(t: Tools) -> None:
         for diff in res["differences"]:
             candidate = replay.from_difference(project, [job.id, other.id], job.params, other.params, diff)
             if candidate is not None:
-                diff.update(candidate_fields(candidate))
+                diff.update(candidate_fields(project.candidates, candidate))
         return res
 
     @t.tool("Optional, after learning: fuzz parameter values from every state of a finished model. Each test "
@@ -165,9 +170,10 @@ def register(t: Tools) -> None:
             "them), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
             "words). The value is used for the whole episode, access word included: every step using the same "
             "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Runs no "
-            "class's prediction matches are deviations: a missing class or a bug. Results are grouped by "
-            "parameter class and effect. For fuzzing, drop size classes and echoes of the value from the mapper. "
-            "Keep relations such as whether a published copy is equal in size or shorter. Fuzz runs are stored, never "
+            "class's prediction matches are deviations: a missing class or a bug; each names the model's output for "
+            "the same word with the class's own value (`class_value_gives`). Results are grouped by parameter "
+            "class and effect. For fuzzing, drop size classes and echoes of the value from the mapper. Keep "
+            "relations such as whether a published copy is equal in size or shorter. Fuzz runs are stored, never "
             "evidence. Continue with `start`.", target=True)
     def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
                     mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,

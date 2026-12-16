@@ -188,7 +188,8 @@ class JobRegistry:
                                  **({"verify": verify} if verify else {}),
                                  "adapter_id": self.project.adapter_id,
                                  "mapper_id": self.project.mapper_id,
-                                 "input_partition": self.project.store.get_meta("partition", {})}, scenarios,
+                                 # the groups as fitted to this adapter version, not as saved for an earlier one
+                                 "input_partition": self.project.input_abstraction().partition}, scenarios,
                   checked=checked)
         if owns_target:
             self.project.claim_target(job.id, job.stop_event.set)

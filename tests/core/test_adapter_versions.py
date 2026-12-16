@@ -59,6 +59,13 @@ def test_inputs_may_be_added_but_not_removed(project, tmp_path):
     removed = CONN.format(reopens=False).replace("    @action()\n    def bye(self):", "    def bye(self):")
     res = _version(project, tmp_path, "conn3.py", removed, same_as=old)["same_as"]
     assert not res["ok"] and "bye" in res["reason"]
+    # a parameter added to an existing action: earlier traces sent no value for it
+    param = CONN.format(reopens=False).replace(
+        "    @action()\n    def data(self):",
+        "    @action(params={'text': {'short': 'a', 'long': 'a' * 99}})\n    def data(self, text):")
+    assert "def data(self, text)" in param
+    res = _version(project, tmp_path, "conn4.py", param, same_as=old)["same_as"]
+    assert not res["ok"] and "'data' has new parameters ['text']" in res["reason"]
 
 
 def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):

@@ -93,6 +93,7 @@ class LearningJob(JobProgress):
         self._closed_phase_queries = 0
         self._eq_base: tuple[int, int] | None = None  # completed and passed before the latest hypothesis
         self._eq_planned = 0
+        self._oracle: Oracle | None = None  # the equivalence oracle, which counts the tests it has left
         self._cex_tests: list[int] = []  # per refuted hypothesis: equivalence tests it took to find the counterexample
         self._sul: ProjectSUL | None = None
         self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
@@ -127,7 +128,7 @@ class LearningJob(JobProgress):
                 job.round = event["round"]
                 if "compared" in event and "passed" in event:
                     job._eq_base = (event["compared"], event["passed"])
-                    job._eq_planned = job._planned_tests(event["states"])
+                    job._eq_planned = event.get("planned", job._planned_tests(event["states"]))
             if event["type"] == "independence":
                 job.independence = event.get("result")
                 if job.independence is None:  # Older job events kept only the flattened isolation result.
@@ -175,7 +176,7 @@ class LearningJob(JobProgress):
             self._finish_phase()
         if kind == "hypothesis":
             self._eq_base = (self.counts["compared"], self.counts["passed"])
-            self._eq_planned = self._planned_tests(event["states"])
+            self._eq_planned = event.get("planned", self._planned_tests(event["states"]))
         event = {"job": self.id, **event, "t": time.time(), **self.counts}
         event_id = self.project.store.log_event("learning", event)
         if "model" in event:
@@ -234,6 +235,7 @@ class LearningJob(JobProgress):
         chains = growth.pumps(model)  # no queries: the segments whose repetition reaches the most new states
         self._emit({"type": "hypothesis", "round": self.round, "learner_round": learner_round,
                     "states": len(model["states"]), "model": model,
+                    **({"planned": self._oracle.planned(hypothesis)} if self._oracle else {}),
                     "pumps": [{"segment": c["segment"], "tail": c["tail"]} for c in chains]})
         self.pipeline.on_hypothesis(model, chains)
 
@@ -442,6 +444,7 @@ class LearningJob(JobProgress):
                               walks_per_scenario=params.get("walks_per_scenario", oracles.DEFAULT_WALKS_PER_SCENARIO),
                               seed=params["seed"])
         self._emit({"type": "started", "params": params, "seeded_traces": len(view.runs)})
+        self._oracle = inner
         return sul, inner
 
     def _add_equivalence_checks(self, sul: ProjectSUL, inner: Oracle) -> None:

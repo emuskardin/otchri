@@ -131,6 +131,22 @@ class RandomW(Oracle):
         self.rng = rng
         self.source = "random_w"
 
+    def planned(self, hypothesis: MealyMachine) -> int:
+        """Count the walks the next check of a hypothesis runs.
+
+        AALpy does not repeat walks that earlier rounds ran from the same access word.
+
+        :param hypothesis: AALpy hypothesis about to be checked.
+        :return: Walks left over all its states.
+        """
+        total = 0
+        for state in hypothesis.states:
+            prefix = state.prefix
+            if prefix is None:  # as AALpy finds it
+                prefix = hypothesis.get_shortest_path(hypothesis.initial_state, state)
+            total += max(0, self.native.walks_per_state - self._budget.get(prefix, 0))
+        return total
+
     def find_cex(self, hypothesis: MealyMachine) -> tuple | None:
         """Check the hypothesis with the remaining random-W tests.
 
@@ -181,6 +197,14 @@ class ScenarioOracle(Oracle):
         super().__init__(alphabet, sul)
         self.scenarios = [s if isinstance(s, Scenario) else Scenario(tuple(s), {}) for s in scenarios if s]
         self.source = "scenario"
+
+    def planned(self, hypothesis) -> int:
+        """Count the tests the next check of a hypothesis runs: every scenario.
+
+        :param hypothesis: AALpy hypothesis about to be checked.
+        :return: Number of scenarios.
+        """
+        return len(self.scenarios)
 
     def find_cex(self, hypothesis):
         """Check the scenarios and record which one exposed a discrepancy.
@@ -251,6 +275,15 @@ class CombinedOracle(Oracle):
             walk = tuple(self.rng.choice(self.alphabet) for _ in range(self.rng.randint(1, self.walk_len)))
             suffix = self.rng.choice(hypothesis.characterization_set)
             yield Scenario(scenario.inputs + walk + tuple(suffix), scenario.choices)
+
+    def planned(self, hypothesis) -> int:
+        """Count the tests the next check of a hypothesis runs: scenarios, their walks, and random-W walks left.
+
+        :param hypothesis: AALpy hypothesis about to be checked.
+        :return: Number of tests.
+        """
+        scenarios = len(self.scenarios.scenarios)
+        return scenarios * (1 + self.walks_per_scenario) + self.random_w.planned(hypothesis)
 
     def find_cex(self, hypothesis):
         """Check scenarios, anchored walks, then random-W tests and record the source.

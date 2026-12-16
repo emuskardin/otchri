@@ -12,6 +12,7 @@ from otchri.analysis.model import model_from_dict
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.server.app import build_server
+from otchri.server.tools.model import candidate_fields
 
 
 def test_tools_end_to_end(shop_project):
@@ -34,6 +35,20 @@ def test_tool_errors_are_reported(project):
     (res,) = call_tools(project, [("run_word", {"inputs": ["login"]})])
     assert res.is_error
     assert "NoAdapter" in res.content[0].text
+
+
+def test_an_argument_the_tool_does_not_have_is_refused(project):
+    # A misspelled argument is an error naming the tool's arguments, not a silent default.
+    summary, check = call_tools(project, [("project_summary", {"sectionx": "jobs"}),
+                                          ("check_model", {"kind": "never", "target": "/ 500", "job": "job_1"})])
+    assert summary.is_error and "project_summary has no argument ['sectionx']" in summary.content[0].text
+    assert check.is_error and "no argument ['job']" in check.content[0].text and "'job_id'" in check.content[0].text
+
+    async def schemas():
+        async with Client(build_server(project)) as client:
+            return [tool.input_schema for tool in (await client.list_tools()).tools]
+
+    assert all(schema["additionalProperties"] is False for schema in anyio.run(schemas))
 
 
 def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
@@ -358,6 +373,8 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     finer = [dict(e, outputs=[f"{o} fine" for o in e["outputs"]]) for e in seen["expect"]]
     other = project.candidates.add("property", "finer", finer, job_ids=["job_c"], status="reproduced", run_ids=[2])
     assert other["id"] != never and other["same_word_as"] == [never]
+    assert candidate_fields(project.candidates, other)["same_word_as"] == {never: "reproduced"}
+    assert seen["title"].startswith("never '^data / DATA' broken by")  # the pattern as written, not its repr
     attach = {"candidate_id": other["id"], "id": finding["id"]}
     raw, joined, joined_again, repeated, status_a, dismissed, checked, summary = call_tools(project, [
         ("run_word", {"candidate": never, "raw": True, "raw_limit": 3}),

@@ -294,6 +294,6 @@ def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):
     (run,) = replayed.structured_content["runs"]
     assert replayed.structured_content["status"] == "reproduced" and run["matches"] and "crash" in run["observed"]
     assert any(s.get("values") == {"name": "alice\x00"} for s in project.store.run(run["run_id"])["steps"])
-    assert replayed.structured_content["title"].endswith("register(name=alice~nul): crash")
+    assert "register(name=alice~nul): crash, where the class value gives " in replayed.structured_content["title"]
     assert refused.is_error and f"mapper: {job.id} used" in refused.content[0].text
     assert "set_mapper(path=" in refused.content[0].text

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
-from otchri.core.candidates import Candidates
+from otchri.core.candidates import RECORDED, REPRODUCED, Candidates
 from otchri.core.inputs import Combo, InputAbstraction, Scenario, concrete_name
 from otchri.core.obstree import Conflict, ObservationTree
 from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
@@ -97,10 +97,10 @@ class View:
         """
         return Counter(sym for r in self.runs for sym in r.outputs)
 
-    def summary(self, top: int = 15, terminal: frozenset[str] = frozenset()) -> dict[str, Any]:
+    def summary(self, top: int | None = 30, terminal: frozenset[str] = frozenset()) -> dict[str, Any]:
         """Summarize the view and any terminal violations.
 
-        :param top: Maximum number of output symbols to display.
+        :param top: Maximum number of output symbols to display, each with the steps that gave it, or None for all.
         :param terminal: Mapper outputs declared absorbing.
         :return: Trace counts, examples, and refinement diagnostics.
         """
@@ -109,12 +109,14 @@ class View:
             "mapper_id": self.mapper_id,
             "traces": len(self.runs),
             "distinct_outputs": len(outputs),
-            "outputs": dict(outputs[:top]),
+            "outputs": dict(outputs[:top] if top is not None else outputs),
             "symbols_per_input": {a: len(syms) for a, syms in sorted(self.per_input().items())},
             "conflicts": len(self.conflicts),
             "first_conflicts": [{"inputs": list(c.inputs), "known": c.known, "observed": c.observed,
                                  "runs": [c.known_run, c.observed_run]} for c in self.conflicts[:3]],
         }
+        if top is not None and len(outputs) > top:
+            out["outputs_shown"] = f"the {top} most frequent of {len(outputs)}: observations(top=null) lists all"
         if terminal:
             violations = self.tree.terminal_violations(terminal)
             out["terminal"] = {"declared": sorted(terminal), "violations": len(violations),
@@ -446,9 +448,9 @@ class Project:
         for action in info["inputs"]:
             previous = info["params"].get(action, {})
             current = new["params"].get(action, {})
-            if previous.keys() != current.keys() or any(set(cs) - set(current[p]) for p, cs in previous.items()):
-                return {"ok": False, "reason": f"{action!r} no longer accepts all its previous parameter classes",
-                        "inherited_traces": 0}
+            reason = _params_changed(action, previous, current)
+            if reason:
+                return {"ok": False, "reason": reason, "inherited_traces": 0}
         prefixes: dict[int, int] = {}
         dropped = 0
         cutting = self._host is not None and self._host.info.get("reusable_prefix")
@@ -872,39 +874,53 @@ class Project:
         """
         return self.store.get_meta("findings", [])
 
-    def record_finding(self, title: str | None, detail: str = "", kind: str = "finding", *,
+    def record_finding(self, title: str | None, detail: str = "", kind: str | None = None, *,
                        finding_id: str | None = None, inputs: list[str] | None = None,
                        jobs: list[str] | None = None, runs: list[int] | None = None,
                        candidate: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Save a finding, replace one by ID, or attach a candidate's evidence.
+        """Save a finding, update one by ID, or attach a candidate's evidence.
+
+        An update keeps every field it does not give, the word, jobs and runs included, so changing a title
+        loses no evidence. A finding is never turned into a note or question: that would drop it silently.
 
         :param title: Short finding title.
         :param detail: Optional supporting detail.
-        :param kind: Category of the entry.
-        :param finding_id: ID of an existing finding to replace.
+        :param kind: Category of the entry; None keeps an updated entry's kind, and is ``finding`` for a new one.
+        :param finding_id: ID of an existing finding to update.
         :param inputs: Optional related input word.
         :param jobs: Optional supporting job IDs.
         :param runs: Optional supporting run IDs.
-        :param candidate: Candidate whose word and evidence support the finding.
+        :param candidate: Candidate whose word and evidence support the finding; a ``finding`` needs it
+                          reproduced.
         :return: The saved finding record.
         """
-        if kind not in FINDING_KINDS:
+        if kind is not None and kind not in FINDING_KINDS:
             raise ValueError(f"kind must be one of {FINDING_KINDS}")
         with self._findings_lock:
             found = self.findings()
             index = None
-            old = {}
+            old: dict[str, Any] = {}
             if finding_id is not None:
                 index = next((i for i, f in enumerate(found) if f["id"] == finding_id), None)
                 if index is None:
                     raise ValueError(f"no finding {finding_id}")
                 old = found[index]
+            kind = kind or old.get("kind", "finding")
+            if old.get("kind") == "finding" and kind in ("note", "question"):
+                raise ValueError(f"{finding_id} is a finding: record the {kind} without id to add it as its own "
+                                 f"entry, or kind='retracted' to withdraw {finding_id}")
             if candidate is not None:
+                if kind == "finding" and candidate["status"] not in (REPRODUCED, RECORDED):
+                    raise ValueError(f"candidate {candidate['id']} is {candidate['status']}: replay it with "
+                                     f"run_word(candidate='{candidate['id']}') first, or record it as a question")
                 title = title or old.get("title") or candidate["title"]
                 detail = "\n\n".join(filter(None, (old.get("detail"), detail)))
                 inputs = inputs or old.get("inputs") or candidate["expect"][0]["word"]
                 jobs = jobs or list(dict.fromkeys([*old.get("jobs", []), *candidate["job_ids"]]))
                 runs = runs or list(dict.fromkeys([*old.get("runs", []), *candidate["run_ids"]]))
+            else:  # an update keeps what it does not give
+                title, detail = title or old.get("title"), detail or old.get("detail", "")
+                inputs, jobs, runs = inputs or old.get("inputs"), jobs or old.get("jobs"), runs or old.get("runs")
             if not title:
                 raise ValueError("record_finding needs a title or a candidate_id")
             entry: dict[str, Any] = {"id": finding_id or f"f{len(found) + 1}", "kind": kind, "title": title}
@@ -1069,3 +1085,23 @@ class Project:
                 self._host = host
             return self._host
 
+
+def _params_changed(action: str, previous: dict[str, list[str]], current: dict[str, list[str]]) -> str | None:
+    """Why an action's earlier traces cannot be replayed on a new adapter version, or None if they can.
+
+    :param action: Adapter action.
+    :param previous: Its parameter classes in the earlier version.
+    :param current: Its parameter classes in the new version.
+    :return: The reason, with what to do, or None.
+    """
+    added, gone = sorted(current.keys() - previous.keys()), sorted(previous.keys() - current.keys())
+    if added:
+        return (f"{action!r} has new parameters {added}: its earlier traces sent no value for them, so they cannot "
+                "be replayed. Load it without same_as and learn again; the earlier version keeps its traces")
+    if gone:
+        return f"{action!r} lost the parameters {gone} that its earlier traces sent"
+    missing = {p: sorted(set(cs) - set(current[p])) for p, cs in previous.items() if set(cs) - set(current[p])}
+    if missing:
+        return (f"{action!r} no longer has the classes {missing} that its earlier traces used; classes may be "
+                "added, not removed or renamed")
+    return None
