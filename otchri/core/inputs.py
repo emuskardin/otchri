@@ -55,6 +55,8 @@ class InputAbstraction:
         self.dropped: list[str] = []  # partitioned actions whose groups do not fit this adapter's classes
         self.fitted: dict[str, list[str]] = {}  # action -> groups made for classes the saved partition lacks
         for action, groups in (partition or {}).items():
+            if action not in docs:  # groups of an action this adapter does not have
+                continue
             try:
                 self.partition[action] = self._groups(action, groups, self.all_combos(action))
             except ValueError:

@@ -116,8 +116,11 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    candidate like a new output. `other_class` lists values the system treated like another class, one group per
    mutation: right for a long mutation and a long class, a bug for a short text with a line break that is published
    like the long text. Compare the value with that class's own; each group is a candidate too. Add the class to the
-   adapter only if it matters for the feature. Fuzz runs are never learning evidence. Continue with
-   `start=next_start`.
+   adapter only if it matters for the feature. Fuzz runs are never learning evidence. The parameters take turns by
+   name, each mutation is tried once before it repeats on another entity's input, and every value is sent once,
+   each from the next state, before any is sent from a second state. A value shows a bug only from a state whose
+   episode uses its effect, such as publishing the text: `values_not_sent` counts the values no state has received
+   yet, and later pages send each value from the other states. Continue with `start=next_start`.
 
 8. **Compare implementations.** Learn each independently with matching input semantics, parameter
    classes, mapper, reset conditions, scenarios, and bounds. The `adapters` option can run these jobs in

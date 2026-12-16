@@ -63,9 +63,11 @@ def register(t: Tools) -> None:
             "the inputs that failed and why. Loading an unchanged file keeps its ID and also re-validates. "
             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
             "sample allows trace reuse under the current mapper, and raw-verified traces work with any mapper. "
-            "Input groups carry over. An uncovered class gets a group of its own. The `input_groups` field "
-            "lists groups added or dropped. `raw_limit` caps the characters shown per validation observation "
-            "(null: all; 0: none).", target=True)
+            "A refused `same_as` still loads the adapter, without the earlier traces. Each version keeps its own "
+            "input groups: loading it again restores them. A version loaded for the first time starts from the "
+            "groups of `same_as`, or of the adapter it replaces; a class they do not cover gets a group of its "
+            "own, and the `input_groups` field lists groups added or dropped. `raw_limit` caps the characters "
+            "shown per validation observation (null: all; 0: none).", target=True)
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20, validate: bool = True,
                      raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
@@ -110,7 +112,8 @@ def register(t: Tools) -> None:
             "class combination), e.g. `add_item[valid]`. `merge=[inputs]` joins groups of one action into one "
             "group; `name` names it (merge=['edit[a]', 'edit[b]'], name='ok' gives edit[ok]), e.g. on "
             "job_status's merge_candidates; merging all of them, or naming the action, "
-            "makes it one coarse input again. Stored traces and scenarios are re-abstracted, without queries.")
+            "makes it one coarse input again. The groups belong to the current adapter version. Stored traces and "
+            "scenarios are re-abstracted, without queries.")
     def input_groups(split: str | None = None, groups: dict[str, Any] | list[Any] | None = None,
                      merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:
         """List the current input groups, split an input, or merge groups of one action.

@@ -68,6 +68,19 @@ def test_inputs_may_be_added_but_not_removed(project, tmp_path):
     assert not res["ok"] and "'data' has new parameters ['text']" in res["reason"]
 
 
+def test_a_refused_same_as_still_loads_the_adapter(project, tmp_path):
+    # Add a parameter to an action, which refuses the earlier traces, and verify the result says the new version is
+    # loaded and current.
+    _conn(project, tmp_path, terminal=False)
+    old = project.adapter_id
+    param = CONN.format(reopens=False).replace(
+        "    @action()\n    def data(self):",
+        "    @action(params={'text': {'short': 'a', 'long': 'a' * 99}})\n    def data(self, text):")
+    res = _version(project, tmp_path, "conn2.py", param, same_as=old)
+    assert not res["same_as"]["ok"] and project.adapter_id == res["adapter_id"] != old
+    assert res["same_as"]["next"].startswith(f"{res['adapter_id']} is loaded and current, without the traces of {old}")
+
+
 def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):
     # Verify inheritance uses raw equality before a mapper exists and both runs become visible once one is set.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))

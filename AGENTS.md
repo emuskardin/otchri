@@ -170,6 +170,25 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
 - none
 
 **2026-12-16**
+- fix: a refused `load_adapter(same_as=...)` says in `same_as.next` that the adapter is loaded and current, without
+  the earlier traces. The reason for new parameters no longer ends "Load it without same_as and learn again"
+  (`core/project.py`).
+  - Bug found in the blind DocFlow runs (Haiku 8, Sonnet 1): both agents could not tell whether it had loaded.
+- fix: each adapter version keeps its own input groups (meta `partition:<adapter_id>`). Loading one again restores
+  them; a version loaded for the first time starts from the groups of `same_as`, or of the adapter it replaces,
+  fitted to its classes. Projects from before keep their one set (`partition`) as the fallback. `InputAbstraction`
+  ignores groups of actions the adapter does not have, so they are not listed in `coarse_again`.
+  - Bug found in the blind DocFlow run (Haiku 8): loading an earlier adapter again restored only some of its groups
+    (`edit_carol` lost), so `fuzz_values`, `probe` and verify refused until the agent split again by hand.
+- fix: `fuzz_values` plans the parameters in turns by name, tries each mutation of a parameter once before it
+  repeats on another input (entities' inputs share parameter names) or class, and sends every value once, each from
+  the next state, before it sends any from a second state. `values_not_sent` counts the values no state has
+  received yet, and `next` says to continue while it is not zero (`analysis/fuzz.py`).
+  - Bug found in the blind DocFlow run (Sonnet 1): tests went by input, then parameter by name, then mutation. With
+    the default `max_runs` (100), one call ran 25 tests, all mutations of the first parameter (`rev`) plus
+    `text~empty`, and never reached `text~newline`, the test that shows B6.
+  - Replayed on that run's store, the same call reaches `text~newline` at test 13, but sends it from s2, whose
+    episode never publishes; it shows B6 from 4 of the 11 states (s3, s5, s6, s8), reached on later pages.
 - fix: `record_finding(id=..., candidate_id=...)` without `kind` on a retracted entry brings it back as a finding.
   Since an omitted `kind` keeps the entry's kind, the entry stayed retracted and the reproduced candidate was
   dismissed with it (`core/project.py`).

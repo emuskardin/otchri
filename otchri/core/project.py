@@ -380,6 +380,7 @@ class Project:
                 raise ValueError(f"no adapter {same_as}: project_summary(section='adapters') shows the versions; "
                                  "nothing was loaded")
             with self._lock:
+                previous = self.adapter_id
                 aid = adapter_id(source, config)
                 copy = self.root / "adapters" / f"{aid}.py"
                 copy.write_text(source)
@@ -392,8 +393,15 @@ class Project:
                 self.store.set_meta("current_adapter", aid)
                 self.store.log_event("adapter", {"adapter_id": aid, "path": str(origin), "source": source,
                                                  "inputs": info["inputs"]})
+                if self.store.get_meta(f"partition:{aid}") is None:
+                    # a version loaded for the first time starts from the groups of the one it replaces, fitted to
+                    # its classes; a version loaded before keeps its own
+                    base = same_as or previous
+                    ab = self._abstraction(aid, self._partition(base) if base else {})
+                    self.store.set_meta(f"partition:{aid}", ab.partition)
+                else:
+                    ab = self.input_abstraction()
             log.info("adapter %s loaded: %d actions", aid, len(info["inputs"]))
-            ab = self.input_abstraction()
             inputs = ab.symbols() if ab.partition else info["inputs"]
             out = {"adapter_id": aid, "class": info["adapter"], "inputs": inputs}
             if info.get("params"):
@@ -411,6 +419,8 @@ class Project:
                     with self._lock:
                         self.store.revoke_inheritance(aid, same_as, self.mapper_id)
                         self._traces.clear()
+                    result["next"] = (f"{aid} is loaded and current, without the traces of {same_as} (they stay "
+                                      "with it): start_learning collects new ones")
             return out
 
     def adapters(self) -> list[dict[str, Any]]:
@@ -705,12 +715,31 @@ class Project:
         return self.input_abstraction().symbols()
 
     def input_abstraction(self) -> InputAbstraction:
-        """Build the active adapter's input abstraction from the saved partition.
+        """Build the active adapter's input abstraction from its saved groups.
 
-        :return: An input abstraction for the current adapter and partition.
+        :return: An input abstraction for the current adapter and its groups.
         """
-        meta = self.store.adapter(self._require_adapter())
-        return InputAbstraction(meta["inputs"], meta["params"], self.store.get_meta("partition", {}))
+        aid = self._require_adapter()
+        return self._abstraction(aid, self._partition(aid))
+
+    def _abstraction(self, aid: str, partition: dict[str, Any]) -> InputAbstraction:
+        """Build an adapter version's input abstraction under some groups.
+
+        :param aid: Adapter version.
+        :param partition: Groups by action, fitted to the version's classes.
+        :return: The input abstraction.
+        """
+        meta = self.store.adapter(aid)
+        return InputAbstraction(meta["inputs"], meta["params"], partition)
+
+    def _partition(self, aid: str) -> dict[str, Any]:
+        """Read the input groups saved for an adapter version.
+
+        :param aid: Adapter version.
+        :return: Its groups by action; a project from before groups were kept per version has one set for all.
+        """
+        saved = self.store.get_meta(f"partition:{aid}")
+        return saved if saved is not None else self.store.get_meta("partition", {})
 
     def set_partition(self, partition: dict[str, Any], *, reason: str) -> dict[str, Any]:
         """Save a partition and re-abstract the eligible evidence.
@@ -721,9 +750,11 @@ class Project:
         """
         with self.target_access():
             with self._lock:
-                self.store.set_meta("partition", partition)
+                aid = self._require_adapter()
+                self.store.set_meta(f"partition:{aid}", partition)
                 inputs = self.inputs()
-                self.store.log_event("inputs", {"partition": partition, "reason": reason, "inputs": sorted(inputs)})
+                self.store.log_event("inputs", {"adapter_id": aid, "partition": partition, "reason": reason,
+                                                "inputs": sorted(inputs)})
             out: dict[str, Any] = {"inputs": inputs}
             if self.mapper_id:
                 out["view"] = self.view().summary(terminal=self.terminal_outputs())
@@ -1104,7 +1135,7 @@ def _params_changed(action: str, previous: dict[str, list[str]], current: dict[s
     added, gone = sorted(current.keys() - previous.keys()), sorted(previous.keys() - current.keys())
     if added:
         return (f"{action!r} has new parameters {added}: its earlier traces sent no value for them, so they cannot "
-                "be replayed. Load it without same_as and learn again; the earlier version keeps its traces")
+                "be replayed")
     if gone:
         return f"{action!r} lost the parameters {gone} that its earlier traces sent"
     missing = {p: sorted(set(cs) - set(current[p])) for p, cs in previous.items() if set(cs) - set(current[p])}

@@ -14,10 +14,12 @@ learning evidence.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import random
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
@@ -130,8 +132,10 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
          ) -> tuple[list[_Test], dict[str, Any]]:
     """List the tests: every fuzz value of every parametrized input, from every state.
 
-    The given values come first, then the mutations. The order within each is diagonal (each round sends a
-    different value from each state), so a budget that ends early still covers many states and many values.
+    The given values come first, then the mutations. The parameters take turns by name, so none waits for another's
+    mutations, and each mutation of a parameter is tried once before it repeats on another input (inputs of
+    several entities share parameter names) or class. Every value is sent once, each from the next state, before
+    any is sent from a second state: a budget that ends early still covers many values and many states.
 
     :param model: Persisted model snapshot.
     :param ab: Input abstraction the model's inputs are spelled in.
@@ -169,7 +173,10 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
                 samples[key] = str(exc).partition("\n")[0]
         return samples[key]
 
-    specs: list[_Spec] = []
+    # the mutations of each parameter name (inputs of several entities share them), with how often the same mutation
+    # of that parameter came before, on another input or class
+    streams: dict[str, list[tuple[int, _Spec]]] = {}
+    tried: Counter[tuple[str, str]] = Counter()
     given: list[_Spec] = []  # the agent's own values: every state gets them before any mutation
     for symbol in model["inputs"]:
         action, combos = ab.resolve(symbol)
@@ -203,7 +210,9 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
                         continue
                     if key not in seen:  # a mutation that gives a class value (or an earlier mutation's) is no test
                         seen.add(key)
-                        specs.append(_Spec(symbol, action, param, cls, dict(combo), kind, name))
+                        streams.setdefault(param, []).append(
+                            (tried[param, name], _Spec(symbol, action, param, cls, dict(combo), kind, name)))
+                        tried[param, name] += 1
             for value in (values or {}).get(param, []):
                 if _key(value) not in in_class:
                     given.append(_Spec(symbol, action, param, classes[0],
@@ -220,8 +229,12 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
         chosen.append(st)
     if states is not None and set(states) - {s["id"] for s in model["states"]}:
         raise ValueError(f"no states {sorted(set(states) - {s['id'] for s in model['states']})} in the model")
-    tests = [_Test(chosen[j]["id"], list(chosen[j]["access"]), group[(d + j) % len(group)])
-             for group in (given, specs) for d in range(len(group)) for j in range(len(chosen))]
+    # each mutation of a parameter is tried once before it repeats on another input or class
+    ordered = [[spec for _, spec in sorted(stream, key=lambda r: r[0])] for stream in streams.values()]
+    specs = [s for turn in itertools.zip_longest(*ordered) for s in turn if s is not None]
+    n = len(chosen)
+    tests = [_Test(chosen[(i + r) % n]["id"], list(chosen[(i + r) % n]["access"]), spec)
+             for group in (given, specs) for r in range(n) for i, spec in enumerate(group)]
     return tests, notes
 
 
@@ -434,6 +447,9 @@ def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] 
     report = _report(groups, counts, limit)
     report.update({"job_id": job_id, "tests": len(tests), "start": start, "ran": index - start, "runs": fz.runs,
                    "suffixes": words, "next_start": index if index < len(tests) else None, **notes})
+    unsent = len({id(t.spec) for t in tests[index:]} - {id(t.spec) for t in tests[:index]})
+    if unsent:
+        report["values_not_sent"] = unsent  # fuzz values not yet sent from any state
     if stop:
         report["stopped"] = stop
     if report["next_start"] is not None or (not start and saved_samples is not None):
@@ -618,7 +634,13 @@ def _next(report: dict[str, Any]) -> str:
                      "a bug when it does not (a short text with a line break published like the long text): "
                      "compare the value with the class's own and output_at_divergence with class_value_gives. Each "
                      "group is a candidate.")
-    parts.append("Continue with start=next_start." if report["next_start"] is not None
-                 else "Reached the end of the test plan.")
+    if report.get("values_not_sent"):
+        parts.append(f"{report['values_not_sent']} fuzz values have not been sent from any state yet: continue with "
+                     "start=next_start.")
+    elif report["next_start"] is not None:
+        parts.append("Every fuzz value was sent from some state; continue with start=next_start to send each from "
+                     "the other states.")
+    else:
+        parts.append("Reached the end of the test plan.")
     parts.append("Fuzz runs are stored with status 'fuzz' and are never evidence.")
     return " ".join(parts)

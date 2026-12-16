@@ -43,8 +43,11 @@ flowchart TD
 ```
 
 By default, `load_adapter` runs each concrete input from reset to validate it. `load_adapter(same_as=...)` can
-reuse earlier adapter evidence after comparing a replay sample. Mapped comparisons scope reuse to the mapper,
-while raw-verified traces can remain eligible under other mappers. An adapter can also limit reuse to a prefix.
+reuse earlier adapter evidence after comparing a replay sample; when it is refused, the adapter is still loaded,
+without that evidence. Mapped comparisons scope reuse to the mapper, while raw-verified traces can remain eligible
+under other mappers. An adapter can also limit reuse to a prefix. Each adapter version keeps its own input groups:
+loading it again restores them, and a version loaded for the first time starts from the groups of `same_as` or of
+the adapter it replaces.
 `set_mapper` and `input_groups` re-abstract eligible stored observations without querying the SUL. Successful
 validation and probing runs can seed the job. Raw observations and failed runs remain available for inspection.
 

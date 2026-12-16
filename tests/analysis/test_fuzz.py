@@ -10,6 +10,7 @@ from mcp import Client
 
 from otchri.adapter.host import AdapterError
 from otchri.analysis import fuzz as fuzzing
+from otchri.core.inputs import InputAbstraction
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.server.app import build_server
 
@@ -109,6 +110,44 @@ def test_one_fuzzed_value_for_the_whole_episode(accounts):
     steps = project.store.run(run_id)["steps"]
     assert [s.get("values") for s in steps] == [{"name": " alice "}, {"name": " alice "}, None]
     assert [s["raw"]["r"] for s in steps] == ["ok", "ok", "ok"]
+
+
+def _two_editors():
+    """A plan for two entities' edit inputs, both with parameters `rev` and `text`, from two states."""
+    params = {"rev": ["current"], "text": ["short"]}
+    ab = InputAbstraction({"edit_a": "", "edit_b": ""}, {"edit_a": params, "edit_b": params})
+    model = mealy("s0", [("s0", "edit_a", "ok", "s1"), ("s1", "edit_a", "ok", "s1"),
+                         ("s0", "edit_b", "ok", "s0"), ("s1", "edit_b", "ok", "s1")])
+    model["states"][1]["access"] = ["edit_a"]
+    tests, _ = fuzzing.plan(model, ab, lambda action, param, cls: {"value": param, "fresh": False})
+    return tests
+
+
+def test_parameters_take_turns_and_a_mutation_repeats_on_another_input_last():
+    # The plan alternates rev and text, and tries every mutation of text once before it repeats one on the other
+    # entity's input.
+    tests = _two_editors()
+    text = [t.spec for t in tests[:len(tests) // 2] if t.spec.param == "text"]  # each text value once
+    first = [s.mutation for s in text if s.action == text[0].action]
+    assert [t.spec.param for t in tests[:4]] == ["rev", "text", "rev", "text"]
+    assert [s.mutation for s in text[:len(first)]] == first and len(set(first)) == len(first)
+
+
+def test_each_value_is_sent_from_one_state_before_any_repeats():
+    # Every value is sent once, from rotating states, before the second half sends each from the other state.
+    tests = _two_editors()
+    half = len(tests) // 2
+    assert [t.state for t in tests[:4]] == ["s0", "s1", "s0", "s1"]
+    assert len({id(t.spec) for t in tests[:half]}) == half
+    assert all(b.spec is a.spec and b.state != a.state for a, b in zip(tests[:half], tests[half:], strict=True))
+
+
+def test_a_page_says_how_many_values_no_state_has_been_sent(accounts):
+    # Stop after the first of two given values: one value has not been sent from any state yet.
+    project, job = accounts
+    page = fuzzing.fuzz(project, job.model, job_id=job.id, inputs=["buy[one]"], mutations=[],
+                        values={"qty": [2**40, 7]}, suffix="none", max_runs=1, confirm=False)
+    assert page["ran"] == 1 and page["values_not_sent"] == 1 and "1 fuzz values have not been sent" in page["next"]
 
 
 def test_given_values_and_paging(accounts):

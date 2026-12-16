@@ -203,7 +203,10 @@ def register(t: Tools) -> None:
             "fuzzing, drop size classes and echoes of the value from the mapper. Keep relations such as whether a "
             "published copy is equal in size or shorter. Fuzz runs are stored, never evidence. A model whose job "
             "did not finish its checks is named in `provisional`: a deviation from it can be a learning gap "
-            "rather than a fuzz finding. At most 500 runs per call; continue with `start`.", target=True)
+            "rather than a fuzz finding. The parameters take turns by name, each mutation is tried once before it "
+            "repeats on another input, and every value is sent once, from rotating states, before any is sent from "
+            "a second state; `values_not_sent` counts the values no state has received yet. At most 500 runs per "
+            "call; continue with `start`.", target=True)
     def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
                     mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
                     suffix: str | list[list[str]] = "w", start: int = 0, max_runs: int = 100,
