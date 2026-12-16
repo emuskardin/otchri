@@ -1,12 +1,13 @@
-# DocFlow: one system at three levels of abstraction
+# DocFlow: one system at five levels of abstraction
 
-A small document review service ([target.py](target.py)) is learned three times: with a coarse abstraction, a
-middle one and a fine one. Each level sees more of the system and finds more of its three planted bugs. No level is
-learned in one go: each one first stops on a conflict that its abstraction causes, and learns a verified model
-only after the change the conflict report asks for.
+A small document review service ([target.py](target.py)) is learned five times, each time with a finer
+abstraction, and each level finds more of its six planted bugs. The first four levels are not learned in one go:
+each one first stops on a problem that its abstraction causes, and learns a verified model only after the change
+the report asks for. The fifth loads a later adapter version that inherits the stored traces, and ends by fuzzing
+values from every state of its model.
 
-This demo is scripted. The adapter and the mappers are hand-written, and [driver.py](driver.py) plays the agent: it
-calls Otchri's MCP tools in-process, reads each refinement report and makes the change the report names. It is
+This demo is scripted. The adapters and the mappers are hand-written, and [driver.py](driver.py) plays the agent:
+it calls Otchri's MCP tools in-process, reads each refinement report and makes the change the report names. It is
 also an end-to-end test of Otchri ([tests/e2e/test_levels.py](../../tests/e2e/test_levels.py)).
 
 ```bash
@@ -14,45 +15,83 @@ also an end-to-end test of Otchri ([tests/e2e/test_levels.py](../../tests/e2e/te
 .venv/bin/python -m pytest -q -p no:cacheprovider tests/e2e/test_levels.py
 ```
 
-Both take under 20 seconds. The system is pure Python, with no network and no timing.
+Both take about 25 seconds. The system is pure Python, with no network and no timing.
 
 ## The system
 
 One document, two users: alice writes it, bob reviews it. The document goes draft → in_review → approved →
-published; bob can also reject it, and then alice has to edit it before she can submit it again. alice can withdraw
-it from review or approval. An empty text is refused, alice cannot review her own document, and nothing changes
-after publishing. The docstring of [target.py](target.py) has the full specification. Every error response has a
-code and a message; the message ends with a request number that the server counts up and never resets.
+published; bob can also reject it, and then it has to be edited before it can be submitted again. alice can withdraw
+it from review or approval. An empty text is refused, the author cannot review the document, and nothing changes
+after publishing.
 
-Planted bugs:
+`DocFlow(revisions=True)`, which only the last two levels use, adds revisions and a co-author. carol edits the
+text too. Every accepted edit makes a new revision: the document view shows its number (`rev`), and, while there is
+a review, the revision under review (`review_rev`). An edit may name the revision it is based on; if that is not the
+current one, the edit is refused. Anyone can read the document. Without revisions the service answers exactly as it
+did before they were added: no `rev`, no `review_rev`, and carol is refused like any other user who is not the
+author.
+
+The calls are `edit(user, text, rev=None)`, `submit(user)`, `review(user, verdict)`, `withdraw(user)`,
+`publish(user)` and `read(user)`. The docstring of [target.py](target.py) has the full specification; its list of
+planted bugs comes after it, so a copy for a blind run can leave the list out. Every error response has a code and a
+message; the message ends with a request number that the server counts up and never resets.
+
+## Planted bugs
 
 | bug | what happens | the specification says |
 |---|---|---|
 | B1 | an approved document can still be edited; it stays approved, so the new text is published unreviewed | 409 locked |
 | B2 | submitting an approved document answers `500 internal` | 409 already_submitted |
 | B3 | publishing keeps only the first 64 characters of the text | the whole text is published |
+| B4 | a document rejected, edited and submitted again gets the old review back: `review_rev` names the rejected revision | every submission opens a review of the current revision |
+| B5 | an edit of a rejected document skips the revision check: an author whose revision is old overwrites a newer text she has not seen | 409 stale_rev |
+| B6 | publishing a text with a line break keeps only its first line | the whole text is published |
+
+Behaviour that is not a bug, though an agent may report it:
+
+- The request number in error messages changes on every run and is never reset. The mapper must drop it.
+- bob and carol can submit, withdraw and publish. The specification names alice for these and is silent on the
+  others; record it as a question.
+- bob's edit answers `403 not_author`, as the specification says.
+- An edit without `rev` is not checked, as the specification says; only an edit that names a revision can be stale.
+- A text of only spaces is accepted: the specification refuses only an empty text. Fuzzing `edit[empty]` shows it
+  as `other_class` (behaves like `short`).
+- An edit of an approved document with an old revision answers `409 stale_rev`, not `409 locked`. That is B1: the
+  approved document is not locked, so the revision check runs.
 
 ## The abstraction levels
 
-All levels use one adapter ([adapter.py](adapter.py)). It has one input per user and action (`approve_bob`,
-`approve_alice`), fixed texts, and one parameter: the text of `edit`, with the classes `short` (32 characters),
-`long` (130 characters) and `empty`. The levels differ in their alphabet, their mapper and how the classes of
-`edit` are grouped. A split of `edit` carries over to the next level.
+The first four levels use one adapter ([adapter.py](adapter.py)). It has one input per user and action
+(`approve_bob`, `approve_alice`), fixed texts, and one parameter: the text of `edit`, with the classes `short`
+(32 characters), `long` (130 characters) and `empty`. Its edits name no revision. The first three levels run the
+service without revisions. The revisions level loads the same file again with `config={"revisions": true}`: a new
+configuration is a new adapter, with no stored traces, which is right, since every response now carries `rev`. The
+fifth level uses [adapter_coauthors.py](adapter_coauthors.py), a later version of that one with two more inputs for carol, `edit_carol` (her
+own fixed text) and `read_carol`. Each author there keeps the revision she last saw, from every document view she
+gets back, and sends it with her edits. A split of `edit` carries over to the next level.
 
 | level | inputs | mapper | outputs |
 |---|---|---|---|
 | coarse | edit, submit, approve_bob, publish | [coarse.py](mappers/coarse.py): `ok` or `error` | 2 |
 | middle | coarse + reject, withdraw | [middle.py](mappers/middle.py): status and error code | 11 |
 | fine | middle + approve_alice | [fine.py](mappers/fine.py): on success the document's state, the text's size class (short, long), and `truncated` if the published copy is shorter | 21 |
+| revisions | fine | [revisions.py](mappers/revisions.py): fine, and `stale_review` if `review_rev` is older than `rev` | 29 |
+| coauthors | revisions + edit_carol, read_carol | revisions.py | 31 |
 
-Each level gets the same three properties, one per bug, in `start_learning(checks={properties})`
-([levels.py](levels.py)):
+Each level gets the properties of the bugs its model can show, in `start_learning(checks={properties})`
+([levels.py](levels.py)): B1 to B3 for the first three levels, B1 to B4 for revisions, all five for coauthors.
 
 | bug | property |
 |---|---|
 | B1 | `requires`: `^publish / ok` needs `^approve_bob / ok` since the last `^edit.* / ok` |
 | B2 | `never`: `/ 500` |
 | B3 | `never`: `truncated` |
+| B4 | `never`: `^submit / .*stale_review` |
+| B5 | `absent_after`: after `^edit\[.*\] / ok` (alice's accepted edit), no `^edit_carol / ok` until `^read_carol / ok` |
+
+B6 depends on the text, not on the state, so no property over the model shows it. The coauthors level fuzzes
+`edit[short]` from every state with `fuzz_values` and takes a reproduced deviation whose output says `truncated` as
+B6.
 
 ## What happens at each level
 
@@ -95,7 +134,37 @@ text behave the same, because the next edit overwrites the text, so they are one
 violated by `edit[long] submit approve_bob publish`, which ends in `ok published long truncated`. B1 and B2 are
 found again.
 
-After it converges, every level is checked with `start_learning(verify=job_id)` and a larger random-W budget, and
+**Revisions.** The revision numbers are counters: they grow with every edit. The first mapper,
+[revisions_first.py](mappers/revisions_first.py), shows how many revisions the text is ahead of its review
+(`ok approved short ahead_2`). In a correct service that number is always 0, but B1 (edits of an approved document)
+and B4 (a reopened old review) let it grow without bound. After 232 queries the first job has seen 41 distinct
+outputs, more than the default limit of 40, and stops with `kind: output_variety, cause: outputs_too_fine`: an unbounded counter reached the symbols, map it to classes or drop
+it. [revisions.py](mappers/revisions.py) keeps the relation instead of the number, `stale_review` when the review is
+older than the text, and learning gives 15 states: the fine 9, plus a short or long draft edited after a rejection
+(its old review is still on file), and in review and approved with a stale review, short or long. The B4 property is
+violated by `edit[long] submit reject edit[long] submit`, which ends in `ok in_review long stale_review`. B1 now
+also shows as `ok approved long stale_review` after the edit. B1 to B3 are found again.
+
+To get here an agent has to see that `rev` and `review_rev` cannot go into the symbols as numbers, and that the
+specification relates them: every submission is reviewed at its current revision.
+
+**Coauthors.** [adapter_coauthors.py](adapter_coauthors.py) is loaded with `same_as` the revisions level's adapter:
+alice on her own always sends the current revision, so the sample of stored traces replays the same and 2199 traces
+carry over. The alphabet adds carol's two inputs, and learning gives 36 states in one job: the document's states, each
+with whether alice's and carol's revisions are current, as far as that changes an answer. The B5 property is
+violated by `edit[long] submit reject edit_carol`, which ends in `ok draft short`: carol's edit, based on revision
+0, replaces alice's revision 1, which carol never saw. In a draft the same edit answers `409 stale_rev`. B1 to B4
+are found again, now partly through carol's edits.
+
+Then `fuzz_values` sends, from each of the 36 states, mutations of the `short` text that no class covers (1616 runs).
+One group deviates: with the `newline` mutation (`"Quarterly report: revenue up 4%.\r\nX"`) publishing answers
+`ok published short truncated`, an output the model never shows, where the class's own value gives `ok published
+short`. `run_word(candidate=...)` sends the same value again and reproduces it: B6.
+
+To get here an agent has to model carol as an entity of her own, with her own inputs and her own last-seen revision
+kept in the adapter, and give the fuzzed text a mapper that keeps the published copy's relation to the text.
+
+Every level, after it converges, is checked with `start_learning(verify=job_id)` and a larger random-W budget, and
 ends `verified`. Each violated property's candidate is replayed with `run_word(candidate=...)` and comes back
 `reproduced`. Each bug is recorded once, at the first level that finds it, with `record_finding(candidate_id=...)`.
 
@@ -108,15 +177,35 @@ From `python -m demo.docflow.run`; the numbers are the same on every run (fixed 
 | coarse | 5 | 197 | 639 | split `edit` into `edit[short_long]`, `edit[empty]` | B1 |
 | middle | 6 | 201 | 734 | mapper keeps the error code, not the message | B1, B2 |
 | fine | 9 | 334 | 1153 | split `edit[short_long]` into `edit[short]`, `edit[long]` | B1, B2, B3 |
+| revisions | 15 | 538 | 2199 | a new adapter, with revisions; mapper keeps whether the review is stale, not how far | B1, B2, B3, B4 |
+| coauthors | 36 | 2022 | 7064 | none; a later adapter version, 2199 traces inherited | B1, B2, B3, B4, B5, B6 |
 
 "Queries for the level" counts everything that level ran on the system: learning, the verify job, probes,
-determinism replays and candidate replays. None of the refinements re-queries the system for traces it already has:
-a new mapper or a new input split re-abstracts the stored traces, and the next job starts from them.
+determinism replays, candidate replays and, for coauthors, the inheritance check and the fuzzing. None of the
+refinements re-queries the system for traces it already has: a new mapper or a new input split re-abstracts the
+stored traces, and the next job starts from them. The run takes about 20 seconds: about 2 for each of the first
+three levels, 4 for revisions and 9 for coauthors, half of it the verify job.
 
 ## Notes
 
 - `check_model(kind='suspicious')` on the fine model reports `reject` as an input that "answers with an error yet
   changes the state". That is because the default error pattern matches the word `rejected` in `ok rejected long`.
   Pass `error='^[45]\d\d'` for this mapper.
-- Only bug B3 depends on a parameter class. B1 and B2 are visible to every level that has the inputs involved;
-  B2 needs error codes in the outputs to tell `500 internal` from the expected `409`.
+- B1 and B2 are visible to every level that has the inputs involved; B2 needs error codes in the outputs to tell
+  `500 internal` from the expected `409`. B3 needs the `long` class and the published relation. B4 needs
+  `review_rev` in the mapper, as a relation. The first three levels run the service without revisions, so they see
+  neither `rev` nor `review_rev`, and carol is not an author there. B5 needs edits that name a revision, which adapter.py never sends; an agent can also show it with a
+  single author and a parameter class for an old revision.
+- B6 needs a text outside the classes. Fuzzing the fine or the revisions model would find it as well; the demo
+  fuzzes only the last level.
+- The fuzz guidance says to drop size classes from the mapper. Here that hides B6: without the size class, the
+  multi-line short text is published `truncated` just like a long text (B3), so `fuzz_values` lists the `newline`
+  mutation together with `long` under `other_class` (behaves like `long`) and makes no candidate. Keep the size
+  class, or read `other_class` against the value's real length.
+- The `outputs_too_fine` report at the revisions level does not point at the counter: its examples compare the first
+  two symbols of an input (`409 empty_doc` and `ok in_review short`), and its `next` suggests
+  `probe(kind='volatility')`, which finds nothing, since the revision numbers are the same on every run. The output
+  list of `set_mapper` (`ahead_1`, `ahead_2`, `ahead_3`) shows it. The counter check of a learning job
+  (`unbounded_state`) never runs here: the output limit stops the job first. With `max_outputs` 200 that happens
+  after 7 seconds; with 1000 after almost four minutes, at 39 queries per second, still at the first, one-state
+  hypothesis.

@@ -1,8 +1,8 @@
-"""Learn DocFlow at three levels of abstraction through Otchri's MCP tools and print what each level found.
+"""Learn DocFlow at five levels of abstraction through Otchri's MCP tools and print what each level found.
 
     .venv/bin/python -m demo.docflow.run [--project DIR]
 
-Without --project, a fresh project is made under demo/docflow/project/. Takes a few seconds.
+Without --project, a fresh project is made under demo/docflow/project/. Takes about 20 seconds.
 """
 
 from __future__ import annotations
@@ -27,17 +27,23 @@ def show(summary: dict) -> None:
     """
     print(f"\n== {summary['level']}: {summary['states']} states, {summary['learning_queries']} learning queries "
           f"({summary['level_queries']} for the level), {summary['seconds']} s")
+    if summary["inherited_traces"] is not None:
+        print(f"   adapter: {summary['adapter_id']}, a later version: {summary['inherited_traces']} traces inherited")
+    elif summary["new_adapter"] is not None:
+        print(f"   adapter: {summary['adapter_id']}, a new adapter with {summary['new_adapter']}, no stored traces")
     print(f"   inputs:  {', '.join(summary['inputs'])}")
     print(f"   outputs: {', '.join(summary['outputs'])}")
     for change in summary["refinements"]:
         print(f"   refined: {change}")
     print("   properties: " + ", ".join(f"{bug} {verdict}" for bug, verdict in summary["properties"].items()))
+    if summary["fuzzed"]:
+        print(f"   fuzzing: {', '.join(summary['fuzzed'])} reproduced")
     new = f" (new: {', '.join(summary['new_bugs'])})" if summary["new_bugs"] else ""
     print(f"   bugs confirmed on the system: {', '.join(summary['bugs']) or 'none'}{new}")
 
 
 def main() -> None:
-    """Parse arguments, learn the three levels, print the summaries.
+    """Parse arguments, learn the levels, print the summaries.
 
     :return: None.
     """

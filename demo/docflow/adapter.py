@@ -1,8 +1,11 @@
-"""Adapter for DocFlow, shared by the three abstraction levels.
+"""Adapter for DocFlow, shared by the first four abstraction levels.
 
-The target runs inside the adapter process: ``config["target"]`` is the path of ``target.py``. alice and bob each
-have their own inputs (approve_bob, approve_alice); the text of an edit is a parameter with three classes. The
-levels differ in their mapper, their alphabet and how the classes of ``edit`` are grouped, never in this file.
+The target runs inside the adapter process: ``config["target"]`` is the path of ``target.py``, and
+``config["revisions"]`` (default false) turns on the service's revisions, for the revisions level only: without them
+responses show no rev or review_rev. alice and bob each have their own inputs (approve_bob, approve_alice); the text
+of an edit is a parameter with three classes. The edits send no revision, so the service checks none. The levels
+differ in their mapper, their alphabet, how the classes of ``edit`` are grouped and the revisions setting, never in
+this file. adapter_coauthors.py is its later version for the fifth level.
 """
 
 import importlib.util
@@ -19,7 +22,7 @@ class DocFlowAdapter(Adapter):
         spec = importlib.util.spec_from_file_location("docflow_target", self.config["target"])
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.service = module.DocFlow()
+        self.service = module.DocFlow(revisions=self.config.get("revisions", False))
 
     def reset(self):
         self.service.reset()
