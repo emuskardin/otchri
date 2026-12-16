@@ -102,7 +102,7 @@ class JobProgress:
         """
         events = [e for e in self.events if e["type"] == "hypothesis"]
         hyps = [e["states"] for e in events]
-        elapsed = time.time() - self.started_at
+        elapsed = (self.ended_at or time.time()) - self.started_at
         if real is None:
             real = sum(row["queries"] for row in self._live_usage().values())
         out: dict[str, Any] = {"phase": self.phase, "round": self.round, "elapsed_s": round(elapsed),

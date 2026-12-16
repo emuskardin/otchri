@@ -216,13 +216,16 @@ def differences(a: dict[str, Any], b: dict[str, Any], *, start_a: str | None = N
                 limit: int = 10) -> dict[str, Any]:
     """Group first output differences on the shared alphabet.
 
-    Each group's witness matches on every step before its final input.
+    Each group's witness matches on every step before its final input. A group (an input and the two outputs) can
+    occur in several pairs of states: ``contexts`` counts them and ``also`` gives the shortest word to the others,
+    since the same outputs after other inputs can have another cause (an insert committed at once from the start,
+    and also inside a transaction).
 
     :param a: First persisted model snapshot.
     :param b: Second persisted model snapshot.
     :param start_a: Starting state ID in the first model, or None for its initial state.
     :param start_b: Starting state ID in the second model, or None for its initial state.
-    :param limit: Maximum number of witness groups to include.
+    :param limit: Maximum number of witness groups to include, and of further words (``also``) per group.
     :return: Equivalence on shared inputs, alphabet differences, and shortest witnesses by group.
     """
     in_a, in_b = set(a["inputs"]), set(b["inputs"])
@@ -237,19 +240,21 @@ def differences(a: dict[str, Any], b: dict[str, Any], *, start_a: str | None = N
         pair = queue.popleft()
         for x in inputs:
             sa, sb = pair
-            if sa.output_fun[x] != sb.output_fun[x]:
-                key = (x, sa.output_fun[x], sb.output_fun[x])
-                if key not in found:
-                    found[key] = _backtrack(prev, pair) + [x]
+            if sa.output_fun[x] != sb.output_fun[x]:  # each pair is reached once, by a shortest word
+                found.setdefault((x, sa.output_fun[x], sb.output_fun[x]), []).append(_backtrack(prev, pair) + [x])
                 continue  # behaviour already differs here; what follows is not informative
             nxt = (sa.transitions[x], sb.transitions[x])
             if nxt not in prev:
                 prev[nxt] = (pair, x)
                 queue.append(nxt)
-    groups = sorted(found.items(), key=lambda kv: (len(kv[1]), kv[1]))
-    out = [{"word": w, "input": k[0], "output_a": k[1], "output_b": k[2],
-            "outputs_a": ma.compute_output_seq(origin[0], w),
-            "outputs_b": mb.compute_output_seq(origin[1], w)} for k, w in groups[:limit]]
+    groups = sorted(found.items(), key=lambda kv: (len(kv[1][0]), kv[1][0]))
+    out = []
+    for k, (w, *more) in groups[:limit]:
+        group = {"word": w, "input": k[0], "output_a": k[1], "output_b": k[2],
+                 "outputs_a": ma.compute_output_seq(origin[0], w), "outputs_b": mb.compute_output_seq(origin[1], w)}
+        if more:
+            group["contexts"], group["also"] = 1 + len(more), more[:limit]
+        out.append(group)
     return {"equivalent": not found, "shared_inputs": inputs,
             "only_in_a": [x for x in a["inputs"] if x not in inputs],
             "only_in_b": [x for x in b["inputs"] if x not in in_a],

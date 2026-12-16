@@ -125,9 +125,14 @@ def suspicious(model: dict[str, Any], error: str = ERROR, limit: int = 10) -> di
         add("error_changes_state", letter, errors, error_hits)
         add("repeat_differs", letter, repeats, repeat_hits)
     entries.sort(key=lambda e: (e["rule"], -e["states"]))
-    outputs = sorted({t["output"] for t in model["transitions"] if is_error(t["output"])})
-    return {"found": len(entries), "entries": entries[:limit], "error_outputs": outputs[:ERROR_OUTPUTS_SHOWN],
-            "error_outputs_total": len(outputs)}
+    every = sorted({t["output"] for t in model["transitions"]})
+    outputs = [o for o in every if is_error(o)]
+    out = {"found": len(entries), "entries": entries[:limit], "error_outputs": outputs[:ERROR_OUTPUTS_SHOWN],
+           "error_outputs_total": len(outputs)}
+    if not outputs:
+        out["note"] = ("no output matched the error pattern, so no error was tested: give `error` a regular "
+                       f"expression that matches this model's error outputs, among {every[:ERROR_OUTPUTS_SHOWN]}")
+    return out
 
 
 def compare_histories(model: dict[str, Any], history_a: list[str], history_b: list[str],

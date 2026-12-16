@@ -40,6 +40,9 @@ def test_a_successful_repeat_that_changes_the_state_is_reported():
     res = suspicious(cart)
     assert [(e["rule"], e["input"], e["states"], e["of"]) for e in res["entries"]] == [("repeat_differs", "add", 1, 3)]
     assert res["entries"][0]["example"]["word"] == ["add", "add"] and res["error_outputs"] == []
+    # 'full' is this model's error, which the default pattern does not know: the result says no error was tested
+    assert "no error was tested" in res["note"] and "['full', 'ok']" in res["note"]
+    assert "note" not in suspicious(cart, error="^full$")
 
 
 def test_equivalent_states_are_not_a_change():

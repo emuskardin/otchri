@@ -35,6 +35,20 @@ def test_shortest_difference_per_kind():
     assert d["outputs_a"] == ["ok", "ok"] and d["outputs_b"] == ["ok", "fail"]
 
 
+def test_a_difference_in_several_contexts_shows_more_words():
+    # A write that is kept at once, from the start and also inside a (nested) transaction: one group, every context
+    # shown up to the caller's limit.
+    def writes(kept):
+        return mealy("idle", [(s, "write", f"ok kept={kept}", s) for s in ("idle", "txn", "nested")]
+                     + [("idle", "begin", "ok", "txn"), ("txn", "begin", "ok", "nested"),
+                        ("nested", "begin", "error", "nested")])
+    (group,) = differences(writes("yes"), writes("no"))["differences"]
+    assert group["word"] == ["write"] and group["contexts"] == 3
+    assert group["also"] == [["begin", "write"], ["begin", "begin", "write"]]
+    assert differences(writes("yes"), writes("no"), limit=1)["differences"][0]["also"] == [["begin", "write"]]
+    assert "contexts" not in differences(A, B)["differences"][0]
+
+
 def test_distinguishing_states_of_one_model():
     # Compare both toggle states and verify the shortest witness, then check that a state equals itself.
     res = differences(A, A, start_a="s0", start_b="s1")

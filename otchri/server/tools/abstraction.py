@@ -3,6 +3,7 @@ them, and scenarios."""
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from otchri.learning.heuristics.refinement import probe_params, volatility
@@ -22,6 +23,32 @@ def with_hint(summary: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def validation(report: dict[str, Any], raw_limit: int | None) -> dict[str, Any]:
+    """Group a validation report by what the inputs returned: each raw observation once.
+
+    :param report: ``Project.validate_adapter`` result.
+    :param raw_limit: Preview characters per observation, None for all, 0 for none (only which inputs answered alike).
+    :return: ``all_ok``, ``observed`` (a raw and the run of each input that returned it) and ``failed`` inputs.
+    """
+    observed: dict[str, dict[str, Any]] = {}
+    failed = {}
+    for name, entry in report["inputs"].items():
+        if not entry["ok"]:
+            failed[name] = {"error": entry["error"], "run_id": entry["run_id"]}
+            continue
+        group = observed.setdefault(json.dumps(entry["raw"], sort_keys=True), {"raw": entry["raw"], "runs": {}})
+        group["runs"][name] = entry["run_id"]
+    for group in observed.values():
+        if raw_limit == 0:
+            del group["raw"]
+        else:
+            group["raw"] = clip(group["raw"], raw_limit)
+    out: dict[str, Any] = {"all_ok": report["all_ok"], "observed": list(observed.values())}
+    if failed:
+        out["failed"] = failed
+    return out
+
+
 def register(t: Tools) -> None:
     """Register the abstraction tools.
 
@@ -31,13 +58,14 @@ def register(t: Tools) -> None:
     project = t.project
 
     @t.tool("Load and version a Python adapter with its config (see guide('adapter')). Returns its ID and the "
-            "current learning inputs. With `validate` (default), runs each concrete input from reset and reports "
-            "what it returns or why it failed. Loading an unchanged file keeps its ID and also re-validates. "
+            "current learning inputs. With `validate` (default), runs each concrete input from reset: `observed` "
+            "gives each distinct raw observation once with the inputs that returned it (input: run_id), `failed` "
+            "the inputs that failed and why. Loading an unchanged file keeps its ID and also re-validates. "
             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
             "sample allows trace reuse under the current mapper, and raw-verified traces work with any mapper. "
             "Input groups carry over. An uncovered class gets a group of its own. The `input_groups` field "
             "lists groups added or dropped. `raw_limit` caps the characters shown per validation observation "
-            "(null: all).", target=True)
+            "(null: all; 0: none).", target=True)
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20, validate: bool = True,
                      raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
@@ -48,7 +76,7 @@ def register(t: Tools) -> None:
         :param same_as: Earlier version whose evidence to verify.
         :param sample: Maximum traces to replay.
         :param validate: Run every input once from the initial state.
-        :param raw_limit: Preview characters per validation observation, or None for the full value.
+        :param raw_limit: Preview characters per validation observation, None for the full value, 0 for none.
         :return: Adapter identity, inputs, any inheritance result, and the validation report.
         """
         before = project.store.adapter(project.adapter_id) if project.adapter_id else None
@@ -61,11 +89,7 @@ def register(t: Tools) -> None:
             if before["params"] == res.get("params"):
                 res.pop("params", None)
         if validate:
-            report = project.validate_adapter()
-            for entry in report["inputs"].values():
-                if "raw" in entry:
-                    entry["raw"] = clip(entry["raw"], raw_limit)
-            res["validation"] = {"all_ok": report["all_ok"], "inputs": report["inputs"]}
+            res["validation"] = validation(project.validate_adapter(), raw_limit)
         t.shown_inputs[res["adapter_id"]] = inputs
         return res
 

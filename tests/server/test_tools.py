@@ -12,6 +12,7 @@ from otchri.analysis.model import model_from_dict
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.server.app import build_server
+from otchri.server.tools.abstraction import validation
 from otchri.server.tools.model import candidate_fields
 
 
@@ -87,6 +88,20 @@ def test_listing_tools_work_without_adapter(project, tool, args):
     assert not res.is_error, res.content
 
 
+def test_validation_shows_each_observation_once():
+    # Inputs that answered alike from reset share one raw; a failure is listed apart; raw_limit 0 drops the raws.
+    report = {"all_ok": False, "inputs": {
+        "begin": {"ok": True, "raw": {"ok": True, "rows": ""}, "run_id": 1},
+        "commit": {"ok": True, "raw": {"rows": "", "ok": True}, "run_id": 2},
+        "insert": {"ok": True, "raw": {"ok": True, "rows": "a"}, "run_id": 3},
+        "boom": {"ok": False, "error": "ValueError: no", "run_id": 4}}}
+    assert validation(report, None) == {"all_ok": False, "observed": [
+        {"raw": {"ok": True, "rows": ""}, "runs": {"begin": 1, "commit": 2}},
+        {"raw": {"ok": True, "rows": "a"}, "runs": {"insert": 3}}],
+        "failed": {"boom": {"error": "ValueError: no", "run_id": 4}}}
+    assert validation(report, 0)["observed"] == [{"runs": {"begin": 1, "commit": 2}}, {"runs": {"insert": 3}}]
+
+
 def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
     # Check preview sizes and full retrieval, and verify an invalid limit is rejected before charging a run.
     load_conn(project, tmp_path)
@@ -95,7 +110,8 @@ def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
         ("run_word", {"inputs": ["hello"], "raw": True, "raw_limit": 0}),
         ("run_word", {"inputs": ["hello"], "raw": True, "raw_limit": -1}),
     ])
-    assert len(loaded.structured_content["validation"]["inputs"]["hello"]["raw"]["head"]) == 3
+    (hello,) = [g for g in loaded.structured_content["validation"]["observed"] if "hello" in g["runs"]]
+    assert len(hello["raw"]["head"]) == 3
     assert run.structured_content["steps"][0]["raw"]["head"] == ""
     assert invalid.is_error and "raw_limit" in invalid.content[0].text
     run_id = run.structured_content["run_id"]

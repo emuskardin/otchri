@@ -78,7 +78,8 @@ def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_pa
         ("fuzz_values", {"inputs": ["edit[long]"], "states": ["s0"], "mutations": ["long"], "suffix": [suffix]}),
     ])
     validation = loaded.structured_content["validation"]
-    assert validation["all_ok"] and validation["inputs"]["edit(text=long)"]["raw"]["body"]["doc"]["size"] == 37
+    (long_edit,) = [g for g in validation["observed"] if "edit(text=long)" in g["runs"]]
+    assert validation["all_ok"] and long_edit["raw"]["body"]["doc"]["size"] == 37
     assert learned.structured_content["status"] == "done"
     assert predicted.structured_content["steps"][-1]["output"] == "published equal"
     assert path.structured_content["word"] is None

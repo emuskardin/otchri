@@ -106,7 +106,8 @@ def register(t: Tools) -> None:
             " asks whether logout ends the session; if not, a shortest word that shows it and both words to replay. "
             "`equivalent`: compare this job's model with `other_job`'s on their shared inputs; shortest witnesses "
             "grouped by the input and outputs at the first divergence; a candidate replays each on both adapter "
-            "versions.")
+            "versions. A group found in several pairs of states gives `contexts` and `also`, shortest words to "
+            "the others (at most `limit`): the same outputs after other inputs can be another bug.")
     def check_model(kind: Literal["never", "requires", "absent_after", "suspicious", "same_state", "equivalent"],
                     job_id: str | None = None, target: str | None = None, requires: str | None = None,
                     reset: str | None = None, trigger: str | None = None, release: str | None = None,
@@ -127,7 +128,8 @@ def register(t: Tools) -> None:
         :param history_b: Second input word (same_state).
         :param start: Starting state (same_state).
         :param other_job: Job whose model to compare with (equivalent).
-        :param limit: Most entries or witness groups (suspicious, equivalent).
+        :param limit: Most entries or witness groups (suspicious, equivalent), and most further words per group
+            (equivalent's `also`).
         :return: The check's verdict with words to replay.
         """
         job = jobs.get(job_id)

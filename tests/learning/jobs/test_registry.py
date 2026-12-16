@@ -2,6 +2,7 @@
 
 import textwrap
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -64,6 +65,20 @@ def test_job_lookup(project, tmp_path):
     assert jobs.get() is job and jobs.get(job.id) is job
     with pytest.raises(ValueError, match="no job job_nope"):
         jobs.get("job_nope")
+
+
+def test_a_finished_jobs_duration_stops_when_it_ends(project, tmp_path, monkeypatch):
+    # The duration and query rate of a finished job, live or reloaded later, do not grow with the time since.
+    load_conn(project, tmp_path)
+    job = JobRegistry(project).start(walks_per_state=5)
+    wait_job(job)
+    jobs = (job, JobRegistry(project).get(job.id))
+    before = [j.progress() for j in jobs]
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 3600)
+    for j, was in zip(jobs, before, strict=True):
+        after = j.progress()
+        assert after["elapsed_s"] == was["elapsed_s"] < 60 and after["queries_per_s"] == was["queries_per_s"]
 
 
 def test_target_is_reserved_across_job_registries(project, tmp_path, monkeypatch):

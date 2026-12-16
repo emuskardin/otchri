@@ -85,6 +85,7 @@ class LearningJob(JobProgress):
         self.round = 0
         self._latest: dict[str, Any] | None = None  # the latest hypothesis (earlier ones are in the event log)
         self.started_at = time.time()
+        self.ended_at: float | None = None  # when the job reached its final status: its duration stops there
         limit = params.get("time_limit_s")
         self.deadline = self.started_at + limit if limit else None
         self.phase = "starting"
@@ -118,6 +119,7 @@ class LearningJob(JobProgress):
         first, last = events[0]["data"], events[-1]["data"]
         job = cls(project, first["params"])
         job.id, job.earlier, job.started_at = job_id, True, first["t"]
+        job.ended_at = last["t"]  # an earlier job is never running: it ended with its last event
         job.counts.update({k: last.get(k, 0) for k in job.counts})
         for record in events:
             event = record["data"]
@@ -178,6 +180,8 @@ class LearningJob(JobProgress):
             self._eq_base = (self.counts["compared"], self.counts["passed"])
             self._eq_planned = event.get("planned", self._planned_tests(event["states"]))
         event = {"job": self.id, **event, "t": time.time(), **self.counts}
+        if kind in END_STATUS:
+            self.ended_at = event["t"]
         event_id = self.project.store.log_event("learning", event)
         if "model" in event:
             self._latest = event["model"]
@@ -413,6 +417,7 @@ class LearningJob(JobProgress):
                 self._sul = None
                 with self.project._target:
                     self.status = status
+                    self.ended_at = self.ended_at or time.time()
                     self.project.release_target(self.id)
 
     def _setup(self) -> tuple[ProjectSUL, Oracle]:

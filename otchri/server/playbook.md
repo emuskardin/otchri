@@ -33,10 +33,10 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    `start_learning(alphabet=[...])`.
 
 2. **Build the adapter.** Read `guide('adapter')`, then `load_adapter`: it validates every input once and
-   reports what each returns. Reset both the target and the adapter's per-run state. Act like a real client by
-   reusing tokens and IDs it received. Return raw observations. Fix each constant to its input; entities of one
-   kind (two clients) each get their own constants and inputs. Use `same_as` for revisions that preserve earlier
-   behavior so verified traces can be reused.
+   shows each distinct raw observation once, with the inputs that returned it. Reset both the target and the
+   adapter's per-run state. Act like a real client by reusing tokens and IDs it received. Return raw observations.
+   Fix each constant to its input; entities of one kind (two clients) each get their own constants and inputs. Use
+   `same_as` for revisions that preserve earlier behavior so verified traces can be reused.
 
 3. **Map outputs.** Read `guide('mapper')` and use `probe(kind='volatility')` to identify noisy fields. Start
    with coarse symbols such as status, error, or entity state. Drop volatile IDs and timestamps and group raw
