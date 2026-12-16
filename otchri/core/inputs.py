@@ -166,7 +166,7 @@ class InputAbstraction:
         if action not in self.params:
             raise ValueError(f"{action!r} has no parameter classes to split on; actions with parameters: "
                              f"{sorted(self.params)}. Declare them with @action(params=...) in the adapter.")
-        if not groups:
+        if groups is None or groups == {}:
             groups = {combo_name(c): [c] for c in combos}
         return self._regroup(action, combos, self._groups(action, groups, combos))
 
@@ -264,11 +264,13 @@ class InputAbstraction:
         :param cover: Exactly the combinations that this grouping must cover.
         :return: Expanded combinations keyed by group name.
         """
+        if not isinstance(groups, dict):
+            raise ValueError(f"{action!r} groups must be an object keyed by group name")
         out, seen = {}, {}
         for name, spec in groups.items():
-            if not _GROUP_NAME.fullmatch(name):
+            if not isinstance(name, str) or not _GROUP_NAME.fullmatch(name):
                 raise ValueError(f"group name {name!r}: use letters, digits, _ . -")
-            out[name] = self._expand(action, spec)
+            out[name] = self._expand(action, name, spec)
             if not out[name]:
                 raise ValueError(f"group {name!r} of {action!r} has no class combinations")
             for c in out[name]:
@@ -284,10 +286,11 @@ class InputAbstraction:
                              f"not part of it {extra[:5]}")
         return out
 
-    def _expand(self, action: str, spec: dict[str, list[str]] | list[Combo]) -> list[Combo]:
+    def _expand(self, action: str, name: str, spec: Any) -> list[Combo]:
         """Expand a group definition for an action.
 
         :param action: Adapter action name.
+        :param name: Group name used in shape errors.
         :param spec: Class filters or a list of explicit combinations.
         :return: The concrete combinations in the group.
         """
@@ -295,15 +298,22 @@ class InputAbstraction:
         if isinstance(spec, list):
             out = []
             for c in spec:
+                if not isinstance(c, dict):
+                    raise ValueError(f"group {name!r}: each combination must be an object mapping "
+                                     "parameters to class names")
                 full = self.complete(action, c)
                 if set(c) - set(ps) or any(full[p] not in ps[p] for p in ps):
                     raise ValueError(f"{action!r}: {c} is not a combination of its classes {ps}")
                 out.append(full)
             return out
+        if not isinstance(spec, dict):
+            raise ValueError(f"group {name!r}: give a parameter-to-classes object or a list of combinations")
         unknown = sorted(set(spec) - set(ps))
         if unknown:
             raise ValueError(f"{action!r} has no parameters {unknown}; parameters: {ps}")
         for p, classes in spec.items():
+            if not isinstance(classes, list) or not all(isinstance(c, str) for c in classes):
+                raise ValueError(f"group {name!r}: {p!r} must be a list of class names")
             bad = [c for c in classes if c not in ps[p]]
             if bad:
                 raise ValueError(f"{action!r}.{p} has no classes {bad}; classes: {ps[p]}")

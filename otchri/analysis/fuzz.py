@@ -29,6 +29,7 @@ from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis.model import model_from_dict
 from otchri.core.inputs import Combo, InputAbstraction, unknown_inputs
 from otchri.core.project import BudgetExceeded
+from otchri.learning.heuristics.bounds import Bounds
 
 MAX_RUNS = 500  # most runs one call may make
 LONG = 1000  # characters the `long` mutation appends
@@ -126,7 +127,8 @@ class _Test:
 
 
 def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str, str], dict[str, Any]], *,
-         terminal: frozenset[str] = frozenset(), inputs: list[str] | None = None, states: list[str] | None = None,
+         terminal: frozenset[str] = frozenset(), bounds: Bounds | None = None,
+         inputs: list[str] | None = None, states: list[str] | None = None,
          mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
          samples: dict[str, dict[str, Any] | str] | None = None,
          ) -> tuple[list[_Test], dict[str, Any]]:
@@ -141,6 +143,7 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
     :param ab: Input abstraction the model's inputs are spelled in.
     :param sample: Draws a concrete value of ``(action, param, class)``.
     :param terminal: Terminal outputs: states reached through one are left out.
+    :param bounds: Saved learning bounds. Omit tests whose target input would be blocked.
     :param inputs: Model inputs or actions to fuzz; default every input with parameters.
     :param states: State IDs to fuzz from; default every state.
     :param mutations: Mutation names to use; default all; ``[]`` for only the given values.
@@ -235,6 +238,18 @@ def plan(model: dict[str, Any], ab: InputAbstraction, sample: Callable[[str, str
     n = len(chosen)
     tests = [_Test(chosen[(i + r) % n]["id"], list(chosen[(i + r) % n]["access"]), spec)
              for group in (given, specs) for r in range(n) for i, spec in enumerate(group)]
+    if bounds:
+        symbols = {test.spec.symbol for test in tests}
+        blocked = set()
+        for st in chosen:
+            tracker = bounds.tracker()
+            for letter in st["access"]:
+                tracker.blocked(letter)
+            blocked.update((st["id"], symbol) for symbol in symbols if bounds.advance(tracker.depth, symbol) is None)
+        eligible = [test for test in tests if (test.state, test.spec.symbol) not in blocked]
+        if len(eligible) != len(tests):
+            notes["bounded_tests_skipped"] = len(tests) - len(eligible)
+        tests = eligible
     return tests, notes
 
 
@@ -263,8 +278,10 @@ def suffixes(model: dict[str, Any], which: str | list[list[str]] = "w") -> list[
 class _Fuzzer:
     """Runs tests on the system and compares each run with the model's predictions per class."""
 
-    def __init__(self, project: Any, model: dict[str, Any], ab: InputAbstraction, seed: int):
+    def __init__(self, project: Any, model: dict[str, Any], ab: InputAbstraction, seed: int,
+                 bounds: Bounds | None):
         self.project, self.model, self.ab, self.seed = project, model, ab, seed
+        self.bounds = bounds
         self.machine = model_from_dict(model)
         self.alphabet = set(model["inputs"])
         self.outputs = {t["output"] for t in model["transitions"]}
@@ -308,8 +325,11 @@ class _Fuzzer:
         steps: list[tuple[str, Combo]] = []
         vals: list[dict[str, Any] | None] = []
         symbols: list[str] = []
+        tracker = self.bounds.tracker() if self.bounds else None
 
         def add(sym: str, combo: Combo | None = None) -> None:
+            if tracker is not None and tracker.blocked(sym):
+                return
             action, combos = ab.resolve(sym)
             if combo is None:  # where the input allows it, use the fuzzed entity: one entity for the whole episode
                 combo = rng.choice([c for c in combos if c.get(spec.param) == spec.cls] or combos)
@@ -353,7 +373,7 @@ class _Fuzzer:
                     break
                 word[i] = self.ab.abstract(action, {**combo, spec.param: k})
             else:
-                if all(a in self.alphabet for a in word):
+                if all(a in self.alphabet for a in word) and not (self.bounds and any(self.bounds.mask(word))):
                     out[k] = self.predict(word)
         return out
 
@@ -373,7 +393,8 @@ def _marked(run: dict[str, Any], spec: _Spec) -> list[str]:
     return word
 
 
-def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] | None = None,
+def fuzz(project: Any, model: dict[str, Any], *, job_id: str, bounds: Bounds | None = None,
+         inputs: list[str] | None = None,
          states: list[str] | None = None, mutations: list[str] | None = None,
          values: dict[str, list[Any]] | None = None, suffix: str | list[list[str]] = "w", start: int = 0,
          max_runs: int = 100, confirm: bool = True, seed: int = 0, limit: int = 10) -> dict[str, Any]:
@@ -382,6 +403,7 @@ def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] 
     :param project: Project whose adapter and mapper run the tests.
     :param model: The learned model.
     :param job_id: The model's job, for the report.
+    :param bounds: The model's learning bounds, applied to each episode.
     :param inputs: Model inputs or actions to fuzz.
     :param states: States to fuzz from.
     :param mutations: Mutation names to use.
@@ -407,14 +429,16 @@ def fuzz(project: Any, model: dict[str, Any], *, job_id: str, inputs: list[str] 
     # A numeric cursor refers to the plan made with the original class samples. Episode samples can still be fresh.
     parameters = (job_id, project.adapter_id, project.mapper_id, model, ab.partition, sorted(terminal),
                   inputs, states, mutations, values, words, seed)
+    if bounds:
+        parameters += (bounds.specs,)
     plan_key = "fuzz_plan:" + sha256(_key(parameters).encode()).hexdigest()
     saved_samples = project.store.get_meta(plan_key)
     samples = (saved_samples or {}) if start else {}
-    tests, notes = plan(model, ab, project.sample_value, terminal=terminal, inputs=inputs,
+    tests, notes = plan(model, ab, project.sample_value, terminal=terminal, bounds=bounds, inputs=inputs,
                         states=states, mutations=mutations, values=values, samples=samples)
     if start > len(tests):
         raise ValueError(f"start {start} is past the end of the plan ({len(tests)} tests)")
-    fz = _Fuzzer(project, model, ab, seed)
+    fz = _Fuzzer(project, model, ab, seed, bounds)
     groups: dict[tuple, dict[str, Any]] = {}
     counts = {"same_class": 0, "other_class": 0, "deviation": 0, "error": 0, "skipped": 0}
     index, stop = start, None
@@ -625,9 +649,9 @@ def _next(report: dict[str, Any]) -> str:
                      "run_word(candidate=...) sends the value again, record_finding(candidate_id=...) records it. A "
                      "new_output is an output the model never showed, often an error the target should not give.")
     if report.get("errors"):
-        parts.append("Errors: the adapter or the target failed on the value. Read the run (runs(run_id)): an adapter "
-                     "that cannot send the value is the adapter's limit; a target that hangs, drops the "
-                     "connection, or crashes is a finding candidate.")
+        parts.append("Read errors with runs(run_id). For a mapper error, check the raw observation and adjust "
+                     "the mapper. An adapter that cannot send the value is the adapter's limit. A target that "
+                     "hangs, drops the connection, or crashes is a finding candidate.")
     if report.get("other_class"):
         parts.append("other_class: the system treated the value like another class (behaves_like), one group per "
                      "mutation. That is right when the value belongs there (a long mutation like the long class) and "

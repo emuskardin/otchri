@@ -1,10 +1,10 @@
 """The adapter contract: the code an agent writes so Otchri can drive a target system.
 
-An adapter is one Python file with one ``Adapter`` subclass. Each method decorated with ``@action`` is an
-*abstract input*: calling it concretizes the input (builds and sends a real request) and returns the raw
-observation, any JSON-serializable value. ``reset`` brings the target back to its initial state; Otchri calls it
-before every query. The adapter may keep per-run concrete state (a session token, the last order id) on ``self``;
-it must clear that state in ``reset``.
+An adapter is one Python file with one ``Adapter`` subclass. Each method decorated with ``@action`` or
+``@action(...)`` is an *abstract input*. Calling it concretizes the input (builds and sends a real request)
+and returns the raw observation, any JSON-serializable value. Otchri calls ``reset`` before each query to restore
+the target's initial state. The adapter may keep per-run concrete state (a session token, the last order id)
+on ``self`` and must clear it in ``reset``.
 
 The adapter never abstracts outputs: it returns what it saw. Abstraction is the mapper's job, so raw observations
 can be re-abstracted later without querying the system again.
@@ -93,14 +93,14 @@ class Adapter:
         return len(raws)
 
 
-def action(name: str | None = None, *, doc: str = "",
-           params: dict[str, dict[str, Any]] | None = None) -> Callable[[Callable], Callable]:
+def action(name: str | Callable | None = None, *, doc: str = "",
+           params: dict[str, dict[str, Any]] | None = None) -> Callable:
     """Mark a method as an abstract input.
 
-    :param name: Input name. Defaults to the method name.
+    :param name: Input name, or the method itself when used as ``@action``. Defaults to the method name.
     :param doc: Input description. Defaults to the method docstring.
     :param params: Mapping from parameter names to class names and their values or zero-argument factories.
-    :return: Decorator that marks the method with the input metadata.
+    :return: The marked method for bare ``@action``, or a decorator for the parenthesized form.
     """
     params = params or {}
     for p, classes in params.items():
@@ -116,11 +116,12 @@ def action(name: str | None = None, *, doc: str = "",
         :param fn: Adapter method to expose.
         :return: The same method with metadata attached.
         """
-        setattr(fn, ACTION_ATTR, {"name": name or fn.__name__, "doc": doc or (fn.__doc__ or "").strip(),
+        label = name if isinstance(name, str) and name else fn.__name__
+        setattr(fn, ACTION_ATTR, {"name": label, "doc": doc or (fn.__doc__ or "").strip(),
                                   "params": params})
         return fn
 
-    return deco
+    return deco(name) if callable(name) else deco
 
 
 def collect_actions(cls: type) -> dict[str, dict[str, Any]]:

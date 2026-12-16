@@ -123,6 +123,38 @@ def test_comparison_replays_each_adapter_with_its_own_abstraction(project, tmp_p
     assert project.input_abstraction().partition == {}
 
 
+def test_comparison_of_different_bounds_keeps_the_context_without_a_candidate(project, paint):
+    # Learn two copies of the same adapter with different bounds and check the synthetic difference stays model-only.
+    adapter, finish = paint
+    project.add_scenarios([{"inputs": WORD * 2}])
+    first = _learn(project, oracle="scenarios", bounds=[{"up": WORD, "max": 1}])
+    adapter.write_text(PAINT + "\n# Same actions and outputs.\n")
+    project.load_adapter(adapter, {"finish": str(finish)})
+    second = _learn(project, oracle="scenarios")
+
+    result = _tool(project, model, "check_model", kind="equivalent", job_id=first.id, other_job=second.id)
+    witness = next(d for c in result["contexts"] for d in c["differ"] if d["output_a"] == "(bounded)")
+    assert witness["output_b"] == "original:red"
+    assert "candidate" not in witness and project.candidates.all() == []
+
+
+@pytest.mark.parametrize("operation", ["replay", "record"])
+def test_legacy_comparison_with_different_replay_words_cannot_confirm(project, paint, operation):
+    # Reject an older candidate with unequal projected words before replaying or recording it.
+    job = _learn(project)
+    short = replay.expected_run(job.params, WORD, ["original:red"])
+    long = replay.expected_run(job.params, WORD * 2, ["original:red"] * 2)
+    candidate = project.candidates.add("check_model:equivalent", "old comparison", [short, long],
+                                       job_ids=[job.id], status="reproduced")
+    count = project.store.counts()["queries"]
+    with pytest.raises(ValueError, match="differing outputs on the same replay word"):
+        if operation == "replay":
+            replay.replay(project, candidate["id"])
+        else:
+            project.record_finding(None, candidate=candidate)
+    assert project.store.counts()["queries"] == count and project.findings() == []
+
+
 def test_legacy_job_context_preserves_candidate_identity_and_decision(project, tmp_path, paint):
     job = _learn(project)
     cid = _witness(project, job)

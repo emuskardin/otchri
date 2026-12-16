@@ -1,7 +1,8 @@
 Rules:
-- One file, exactly one Adapter subclass, at least one @action.
+- One file, exactly one Adapter subclass, and at least one action method. Use `@action` or `@action()`
+  for default metadata, and `@action(...)` to set a name, description, or parameter classes.
 - reset() must restore the target's initial state AND clear per-run state kept on self.
-- Each @action is one abstract input. Return the raw observation (JSON-serializable): status, body,
+- Each decorated method is one abstract input. Return the raw observation (JSON-serializable): status, body,
   relevant headers. Do NOT abstract or filter here; the mapper does that later, re-appliable to
   stored traces.
 - Behave like a real client: keep the credentials/ids you were given and keep using them (e.g. still

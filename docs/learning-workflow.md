@@ -42,16 +42,23 @@ flowchart TD
     Plan --> Start["start_learning"]
 ```
 
-By default, `load_adapter` runs each concrete input from reset to validate it. `load_adapter(same_as=...)` can
+Both `@action` and `@action()` register methods with default input metadata. By default, `load_adapter` runs
+each concrete input from reset to validate it. `load_adapter(same_as=...)` can
 reuse earlier adapter evidence after comparing a replay sample; when it is refused, the adapter is still loaded,
 without that evidence. Mapped comparisons scope reuse to the mapper, while raw-verified traces can remain eligible
 under other mappers. An adapter can also limit reuse to a prefix. Each adapter version keeps its own input groups:
 loading it again restores them, and a version loaded for the first time starts from the groups of `same_as` or of
-the adapter it replaces.
-`set_mapper` and `input_groups` re-abstract eligible stored observations without querying the SUL. Successful
-validation and probing runs can seed the job. Raw observations and failed runs remain available for inspection.
+the adapter it replaces. An existing version in an older project takes its initial groups from the project's
+legacy partition, fitted to that version's inputs.
+`set_mapper` and `input_groups` re-abstract eligible stored observations without querying the SUL. Pass
+`probe(kind='params')`'s `suggested_groups` directly to `input_groups(split=..., groups=...)`. A malformed
+group request returns a validation error before it changes the partition. Successful validation and probing runs
+can seed the job. Raw observations and failed runs remain available for inspection.
 
 ## During a job
+
+`start_learning(verify=...)` uses the saved model's alphabet and bounds. Omit `checks.bounds` when verifying.
+A different bound requires a new learning job.
 
 ```mermaid
 flowchart TD
@@ -109,8 +116,12 @@ flowchart TD
 | Hypothesis and growth | On each new learned hypothesis | Snapshot the model and inspect its state count and growing chains. The state budget is checked before optional growth confirmation, which can reuse traces or query the SUL. |
 | Properties | Before the equivalence tests, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch refutes the model. Agreement confirms the violation and checking continues. |
 | Equivalence | After property checks | Compare scenario or random-W outputs using cached or live answers. Combined mode runs scenarios, scenario-seeded walks, then random-W. Live work can run in parallel. Comparisons consume results in test order. |
-| Stored traces | After the oracle returns without a counterexample | Check the hypothesis against the job's observation tree without live queries. A disagreement supplies a counterexample. |
+| Stored traces | After the oracle returns without a counterexample | Compare the hypothesis with the observation tree. A disagreement supplies a counterexample. |
 | Conflict diagnosis | When evidence contains a conflict | Classify differences in input classes or, when needed, replay the concrete inputs from reset. A parallel conflict can trigger sequential confirmation. These live runs count even if preflight found the conflict. |
+
+For an oracle or stored-trace counterexample that uses mixed parameter classes, Otchri can replay the word with
+other classes to check for a conflict. The counterexample still reaches the learner or refutes a verification
+model if the project budget prevents that replay from finishing.
 
 `job_status` counts persisted live runs in `system_queries`, including isolation and diagnostic queries, failed
 resets, and interrupted runs that had already started. `reused_from_store` counts used observation-tree answers.
@@ -153,9 +164,15 @@ flowchart TD
 
 Model inspection tools work with any saved snapshot, including a provisional hypothesis. `check_model` reads the
 model and can save candidates. It names each model whose job did not finish its checks in `provisional`, since
-such a model can disagree with the system. `check_model(kind='equivalent')` compares two models on their shared inputs.
+such a model can disagree with the system. `check_model(kind='equivalent')` compares two models on their shared
+inputs. A difference between adapter versions becomes a candidate when both bounds permit the same steps of the
+witness, including the differing input. Differences caused by bounds can still appear in the model comparison.
 `fuzz_values`, live `diagnose_growth`, verification, and `run_word` can all contact the SUL. `diagnose_growth`
 with `confirm=false` inspects the hypothesis alone.
+
+`fuzz_values` applies the saved bounds to the access word, fuzzed input, and suffix. `bounded_tests_skipped`
+counts tests whose fuzzed input would be blocked. Predictions use the inputs that reached the system. A mapper
+error appears in `errors` with run IDs for inspecting raw observations before adjusting the mapper.
 
 A confirmed property violation or nondeterministic outcome can already be reproduced by the time the job reports
 it. Fuzzing can also reproduce a candidate during confirmation. Replay uses each expected run's saved adapter,

@@ -324,6 +324,52 @@ def test_verify_tests_a_finished_model_and_a_refutation_feeds_the_next_job(proje
         jobs.start(verify=refuted.id)
 
 
+@pytest.mark.parametrize(("saved", "requested"), [(None, 1), (1, None), (1, 2)])
+def test_verify_rejects_changed_bounds(project, tmp_path, saved, requested):
+    # A verification job must use the source's bounds even when the caller tries to add, clear or change a cap.
+    load_counter(project, tmp_path, limit=2)
+    jobs = JobRegistry(project)
+    original = jobs.start(alphabet=["inc"], walks_per_state=0,
+                          bounds=[{"up": ["inc"], "max": saved}] if saved else None)
+    assert wait_job(original)["status"] == "done"
+    changed = [{"up": ["inc"], "max": requested}] if requested else []
+
+    with pytest.raises(ValueError, match=r"saved bounds: leave checks\.bounds out"):
+        jobs.start(verify=original.id, bounds=changed)
+    assert len(jobs.jobs) == 1
+
+
+@pytest.mark.parametrize("oracle", ["random_w", "scenarios"])
+def test_verify_reports_an_observed_counterexample_when_recheck_has_no_budget(vault, oracle):
+    # A known disagreement still refutes the model when checking another class would require a new query.
+    vault.set_partition({"open": {"good": [{"code": "right"}, {"code": "right_spaced"}],
+                                 "bad": [{"code": "wrong"}]}}, reason="group equivalent codes")
+    jobs = JobRegistry(vault)
+    original = jobs.start(alphabet=["open[good]", "take"], walks_per_state=0)
+    assert wait_job(original)["hypothesis_states"] == 1
+    word = ["open[good]", "take"]
+    vault.run_word(word)
+    vault.add_scenarios([{"inputs": word}])
+    vault.set_budget(max_queries=vault.store.counts()["queries"])
+
+    result = wait_job(jobs.start(verify=original.id, oracle=oracle, walks_per_state=0))
+    assert result["status"] == "refuted"
+    assert result["last_counterexample"] == word and result["system_queries"] == 0
+
+
+def test_verify_uses_saved_bounds_for_its_queries(project, tmp_path):
+    # A verification job answers a blocked input with the same bound as the source model.
+    load_counter(project, tmp_path, limit=2)
+    project.add_scenarios([{"inputs": ["inc", "inc"]}])
+    jobs = JobRegistry(project)
+    original = jobs.start(alphabet=["inc"], oracle="scenarios", bounds=[{"up": ["inc"], "max": 1}])
+    assert wait_job(original)["status"] == "done"
+
+    result = wait_job(jobs.start(verify=original.id, oracle="scenarios"))
+    assert result["status"] == "verified"
+    assert result["params"]["bounds"] == original.params["bounds"] and result["synthetic_steps"] == 1
+
+
 def test_job_status_identifies_verification_using_only_stored_evidence(project, tmp_path):
     load_conn(project, tmp_path, terminal=False)
     jobs = JobRegistry(project)

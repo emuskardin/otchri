@@ -301,7 +301,10 @@ def test_job_status_streams_progress_over_mcp(project, tmp_path, monkeypatch):
     assert warned["status"] == "running" and "warning" in warned
     assert status["status"] == "needs_refinement"
     assert status["refinement_report"]["kind"] == "state_budget"
-    assert messages and all(isinstance(message, str) and "queries" in message for message in messages)
+    assert messages and all(
+        isinstance(message, str) and (" live query " in message or " live queries " in message)
+        for message in messages
+    )
 
 
 def test_large_alphabet_suggests_learning_per_feature(vault):

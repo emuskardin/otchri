@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import suppress
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any
@@ -522,7 +523,9 @@ class ProjectSUL(SUL):
             changed = changed or bool(alternatives)
             other.append((action, dict(self.rng.choice(alternatives))) if alternatives else (action, combo))
         if changed:
-            self.execute(word, steps=other, audit_terminal=audit_terminal)
+            # The disagreement already answers the equivalence check even if a replay no longer fits the budget.
+            with suppress(BudgetExceeded):
+                self.execute(word, steps=other, audit_terminal=audit_terminal)
 
     def _prepare_test(self, original: tuple | Scenario, hypothesis) -> _EquivalenceTest:
         """Resolve constraints and predict the outputs of the corresponding abstract word.

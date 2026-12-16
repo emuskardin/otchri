@@ -170,6 +170,26 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
 - none
 
 **2026-12-16**
+- fix: bare `@action` registers a method with its name and docstring, just like `@action()`. The blind DocFlow
+  Luna run loaded an adapter that silently omitted two bare-decorated methods (`adapter/__init__.py`).
+- fix: `input_groups` advertises an object keyed by group name and explains malformed group values. Two calls in
+  the blind DocFlow Sol run returned generic errors. An MCP regression also passes a probe's grouping straight
+  to the split tool (`server/tools/abstraction.py`, `core/inputs.py`).
+- fix: the MCP progress regression accepts the singular live-query count. The first update could show one query,
+  which made the test fail depending on when the update arrived (`tests/learning/heuristics/test_refinement.py`).
+- fix: `check_model(kind='equivalent')` saves comparison candidates only when the bounds permit the same witness
+  steps on both versions, including the differing input. Replay and finding recording reject older candidates
+  whose projected runs cannot demonstrate a difference (`analysis/replay.py`, `core/candidates.py`).
+- fix: `start_learning(verify=...)` keeps the source model's bounds and rejects changes that could refute the
+  model with synthetic outputs (`learning/jobs/registry.py`).
+- fix: a class replay that exhausts the project budget preserves the known counterexample for learning and
+  verification (`learning/system/sul.py`).
+- fix: reloading a known adapter with no per-version partition restores its legacy groups after switching
+  adapters (`core/project.py`).
+- fix: `fuzz_values` dispatches and compares only steps permitted by the learned bounds.
+  `bounded_tests_skipped` counts capped fuzz inputs (`analysis/fuzz.py`).
+- fix: `fuzz_values` keeps mapper errors and raw run IDs in the report. Candidate creation skips those errors
+  and preserves the report when mapping an adapter failure's observed prefix fails (`analysis/replay.py`).
 - fix: a refused `load_adapter(same_as=...)` says in `same_as.next` that the adapter is loaded and current, without
   the earlier traces. The reason for new parameters no longer ends "Load it without same_as and learn again"
   (`core/project.py`).

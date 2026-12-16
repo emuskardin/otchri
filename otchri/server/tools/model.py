@@ -104,7 +104,7 @@ def register(t: Tools) -> None:
         need(kind, state_a=state_a, state_b=state_b)
         return analysis.distinguish(model, state_a, state_b, limit)
 
-    @t.tool("Check a learned model for bugs (no system query). Each witness is kept as a finding candidate "
+    @t.tool("Check a learned model for bugs (no system query). Replayable witnesses are kept as finding candidates "
             "(`candidate`): run_word(candidate=...) replays it on the system, record_finding(candidate_id=...) "
             "records it once reproduced. Decided candidates show a `decision` on the witness, such as 'recorded as "
             "f2' or 'dismissed'; `same_word_as` gives the decisions on earlier candidates with the same word. A "
@@ -122,8 +122,9 @@ def register(t: Tools) -> None:
             " asks whether logout ends the session; if not, a shortest word that shows it and both words to replay. "
             "`equivalent`: run this job's model and `other_job`'s on the same words over their shared inputs. Each "
             "context is a pair of states both reach by a shortest word they answer alike, with every input that "
-            "answers differently there (`differ`, both outputs); each is a candidate that replays the word on both "
-            "adapter versions. Shortest word first, at most `limit` contexts; `contexts_total` and "
+            "answers differently there (`differ`, both outputs). A candidate replays the word on both adapter "
+            "versions when both bounds permit the same steps, including the differing input. Shortest word first, "
+            "at most `limit` contexts; `contexts_total` and "
             "`differences_total` count all. The search stops at a difference: once you have explained one (an "
             "input one system refuses, say), pass its word in `known`, e.g. [['login']], to compare what lies "
             "behind it.")
@@ -187,7 +188,7 @@ def register(t: Tools) -> None:
                         entry.update(candidate_fields(project.candidates, candidate))
         return provisional(res, *read)
 
-    @t.tool("Optional, after learning: fuzz parameter values from every state of a finished model. Each test "
+    @t.tool("Optional, after learning: fuzz parameter values from eligible states of a finished model. Each test "
             "reaches a state by its access word, sends one input with a value outside the declared classes "
             "(`mutations` of a class's value: empty, padded, long, unicode, nul, newline, special, path, null for "
             "strings; zero, negative, off by one, 32/64-bit overflow, fraction, string for numbers; or `values` "
@@ -201,7 +202,9 @@ def register(t: Tools) -> None:
             "class and effect. `other_class`: values the system treated like another class (`behaves_like`), one "
             "group per mutation, each a candidate: a bug when the value does not belong to that class. For "
             "fuzzing, drop size classes and echoes of the value from the mapper. Keep relations such as whether a "
-            "published copy is equal in size or shorter. Fuzz runs are stored, never evidence. A model whose job "
+            "published copy is equal in size or shorter. Episodes apply the model's bounds. "
+            "`bounded_tests_skipped` counts tests whose fuzzed input is blocked. Mapper errors keep their run IDs "
+            "in `errors` for inspecting the raw observations. Fuzz runs are stored, never evidence. A model whose job "
             "did not finish its checks is named in `provisional`: a deviation from it can be a learning gap "
             "rather than a fuzz finding. The parameters take turns by name, each mutation is tried once before it "
             "repeats on another input, and every value is sent once, from rotating states, before any is sent from "
@@ -236,9 +239,9 @@ def register(t: Tools) -> None:
         missing = sorted(set(model["inputs"]) - project.inputs().keys())
         if missing:
             raise ValueError(f"the model's inputs {missing} are not in the current adapter's alphabet")
-        report = fuzzing.fuzz(project, model, job_id=job.id, inputs=inputs, states=states, mutations=mutations,
-                              values=values, suffix=suffix, start=start, max_runs=max_runs, confirm=confirm,
-                              seed=seed, limit=limit)
+        report = fuzzing.fuzz(project, model, job_id=job.id, bounds=job.bounds, inputs=inputs, states=states,
+                              mutations=mutations, values=values, suffix=suffix, start=start, max_runs=max_runs,
+                              confirm=confirm, seed=seed, limit=limit)
         provisional(report, job)
         if job.params["adapter_id"] != project.adapter_id:
             report["warnings"] = [f"the current adapter {project.adapter_id} is not the job's "

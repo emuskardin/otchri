@@ -41,7 +41,8 @@ def register(t: Tools) -> None:
             "`bounds=[{up, down, max}]` skips `up` past `max` and supplies `(bounded)` or the terminal output. "
             "`stop_on_counter` (default true) stops with an `unbounded_state` report when the system counts or "
             "nests without bound. `adapters=[{path, config, same_as}]` learns a batch in sequence. "
-            "`verify=job_id` runs job setup and checks that job's saved model. A passing check ends `verified`. A "
+            "`verify=job_id` runs job setup and checks that job's saved model with its saved bounds. "
+            "Leave `checks.bounds` out when verifying. A passing check ends `verified`. A "
             "counterexample ends `refuted` and is available for the next job.")
     def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
                        oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,

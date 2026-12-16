@@ -107,19 +107,20 @@ def register(t: Tools) -> None:
         return with_hint(project.set_mapper(path))
 
     @t.tool("List the current inputs and parameter groups with no arguments, or change the groups. "
-            "`split=input` splits an action into named groups "
-            "(`groups`: `{name: {param: [classes]}}` or `{name: [{param: class}, ...]}`; omit for one group per "
-            "class combination), e.g. `add_item[valid]`. `merge=[inputs]` joins groups of one action into one "
+            "`split=input` splits an action into named groups. `groups` is an object keyed by group name "
+            "with a filter `{param: [classes]}` or a list of combinations `[{param: class}, ...]` as each value. "
+            "Pass `probe(kind='params')`'s `suggested_groups`, or omit `groups` for one group per class combination. "
+            "`merge=[inputs]` joins groups of one action into one "
             "group; `name` names it (merge=['edit[a]', 'edit[b]'], name='ok' gives edit[ok]), e.g. on "
             "job_status's merge_candidates; merging all of them, or naming the action, "
             "makes it one coarse input again. The groups belong to the current adapter version. Stored traces and "
             "scenarios are re-abstracted, without queries.")
-    def input_groups(split: str | None = None, groups: dict[str, Any] | list[Any] | None = None,
+    def input_groups(split: str | None = None, groups: dict[str, Any] | None = None,
                      merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:
         """List the current input groups, split an input, or merge groups of one action.
 
         :param split: Input to split.
-        :param groups: Named groups for the split, or None to split by class combination.
+        :param groups: Object keyed by group name, or None to split by class combination.
         :param merge: Inputs of one action to combine.
         :param name: Optional name for the merged group.
         :return: Current inputs and groups, or updated inputs and an observation summary.

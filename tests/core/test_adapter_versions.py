@@ -81,6 +81,20 @@ def test_a_refused_same_as_still_loads_the_adapter(project, tmp_path):
     assert res["same_as"]["next"].startswith(f"{res['adapter_id']} is loaded and current, without the traces of {old}")
 
 
+def test_reloading_a_legacy_adapter_recovers_its_original_groups(vault, tmp_path):
+    # Simulate the legacy store, switch to an adapter without the grouped action, then recover the split on reload.
+    aid = vault.adapter_id
+    partition = vault.input_abstraction().split("open", None)
+    vault.store.set_meta("partition", partition)
+    vault.store.set_meta(f"partition:{aid}", None)
+    before = vault.inputs()
+    _version(vault, tmp_path, "conn.py", CONN.format(reopens=False))
+    result = vault.load_adapter(tmp_path / "vault.py")
+
+    assert "open[right]" in before and result["inputs"] == before
+    assert vault.store.get_meta(f"partition:{aid}") == partition
+
+
 def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):
     # Verify inheritance uses raw equality before a mapper exists and both runs become visible once one is set.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))

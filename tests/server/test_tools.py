@@ -2,6 +2,7 @@
 
 import json
 import threading
+from textwrap import dedent
 
 import anyio
 import pytest
@@ -36,6 +37,64 @@ def test_tool_errors_are_reported(project):
     (res,) = call_tools(project, [("run_word", {"inputs": ["login"]})])
     assert res.is_error
     assert "NoAdapter" in res.content[0].text
+
+
+def test_load_adapter_exposes_bare_action(project, tmp_path):
+    # A bare decorator registers and dispatches its method alongside actions declared with options.
+    adapter = tmp_path / "adapter.py"
+    adapter.write_text(dedent("""
+        from otchri.adapter import Adapter, action
+
+        class Fixture(Adapter):
+            def reset(self):
+                pass
+
+            @action
+            def read(self):
+                "Read the current value."
+                return {"value": 1}
+
+            @action("write", params={"value": {"one": 1}})
+            def update(self, value):
+                return {"value": value}
+    """))
+    loaded, replayed = call_tools(project, [
+        ("load_adapter", {"path": str(adapter)}),
+        ("run_word", {"inputs": ["read"]}),
+    ])
+    assert loaded.structured_content["inputs"] == {"read": "Read the current value.", "write": ""}
+    assert loaded.structured_content["params"] == {"write": {"value": ["one"]}}
+    assert replayed.structured_content["steps"] == [{"input": "read", "raw": {"value": 1}}]
+
+
+@pytest.mark.parametrize(("groups", "message"), [
+    ([["right"], ["wrong"]], "Input should be a valid dictionary"),
+    ({"valid": ["right", "right_spaced"]}, "group 'valid': each combination must be an object"),
+    ({"valid": {"code": 1}}, "group 'valid': 'code' must be a list of class names"),
+    ({"valid": 1}, "group 'valid': give a parameter-to-classes object or a list of combinations"),
+])
+def test_input_groups_explains_malformed_group_shapes(vault, groups, message):
+    # Malformed group shapes produce actionable MCP errors and leave the partition and query count intact.
+    before = vault.store.counts()["queries"]
+    rejected, current = call_tools(vault, [
+        ("input_groups", {"split": "open", "groups": groups}),
+        ("input_groups", {}),
+    ])
+    assert rejected.is_error and message in rejected.content[0].text
+    assert current.structured_content["groups"] == {}
+    assert vault.store.counts()["queries"] == before
+
+
+def test_probe_suggestion_can_be_passed_to_input_groups(vault):
+    # Apply the group proposal from probe unchanged and verify it resolves the stored class conflict without queries.
+    (probe,) = call_tools(vault, [("probe", {"kind": "params", "input": "open"})])
+    groups = probe.structured_content["suggested_groups"]
+    before = vault.store.counts()["queries"]
+
+    (split,) = call_tools(vault, [("input_groups", {"split": "open", "groups": groups})])
+    assert set(split.structured_content["inputs"]) == {f"open[{name}]" for name in groups} | {"close", "take"}
+    assert split.structured_content["view"]["conflicts"] == 0
+    assert vault.store.counts()["queries"] == before
 
 
 def test_an_argument_the_tool_does_not_have_is_refused(project):

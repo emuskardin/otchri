@@ -59,17 +59,22 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    feature. After `done`, check the model with a larger equivalence-test budget:
    `start_learning(verify=job_id, oracle={walks_per_state: ...})` tests it without learning again and ends
    `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. A finished job
-   lists `next_tools`. Review `merge_candidates` for inputs you can combine with `input_groups(merge=...)`.
+   lists `next_tools`. Verification uses the saved model's bounds. Review `merge_candidates` for inputs you can
+   combine with `input_groups(merge=...)`.
 
 ## Refinement
 
 5. **Refine on evidence.** For `needs_refinement`, read the report and follow its `next` field. Restart
    after the smallest change that explains the evidence. Stored traces can be reused.
 
-   - `input` calls for `probe(kind='params')` and `input_groups(split=...)`. For `outputs_too_fine`, remove the
-     noisy field. For `output_budget`, the outputs repeat: raise `limits.max_outputs` (default 40), or make the
-     mapper coarser if it tells apart more than the feature needs. A report's `raw_diff` lists the raw fields that
-     alone change the symbol; `changes_mapper_ignores` counts the others.
+   - For `input`, run `probe(kind='params', input=...)` and pass its `suggested_groups` directly as
+     `input_groups(split=..., groups=...)`. Omit `groups` to split into one group per class combination.
+     For named groups, pass an object keyed by group name. For example, with classes `one`, `many`, and `zero`,
+     use `input_groups(split='set_value', groups={'positive': {'value': ['one', 'many']}, 'zero': {'value': ['zero']}})`.
+     Each group can also list explicit combinations, such as `[{'value': 'one'}, {'value': 'many'}]`.
+   - For `outputs_too_fine`, remove the noisy field. For `output_budget`, the outputs repeat: raise
+     `limits.max_outputs` (default 40), or make the mapper coarser if it tells apart more than the feature needs.
+     A report's `raw_diff` lists the raw fields that alone change the symbol; `changes_mapper_ignores` counts the others.
    - A conflict whose runs used the same concrete inputs is replayed from reset (`determinism_check`). Identical
      inputs should give identical outputs, so it is either a modelling problem or the system's own
      nondeterminism, and that can be a bug. `nondeterministic` with `lean: modelling`: values new in every run
@@ -106,6 +111,8 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    NUL, newline, special characters, overflowing numbers, wrong types) or `values` you give. The value is used for
    the whole episode, including the access word: every step that uses the same class of that parameter gets it, so
    the system sees one entity, not `John` and later `John\n`. A divergence can show already in the access word.
+   The job's bounds apply to every episode. `bounded_tests_skipped` counts tests whose fuzzed input was blocked.
+   For a mapper error in `errors`, inspect the raw run with `runs(run_id)` and adjust the mapper.
    Results are grouped by parameter class and effect. A `new_output` deviation, such as a 500 or a crash, or an error
    where the target hangs or drops the connection, is a finding candidate (`candidate`): replay it with
    `run_word(candidate=...)`, which sends the same value again, before you record it. For fuzzing, drop size classes
@@ -130,8 +137,9 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    one system refuses) can hide the rest: once it is explained, pass its word in `known` and compare again.
    Equivalent models can have different state layouts.
 
-   Replay each witness with `run_word(candidate=...)`: it runs on both adapter versions, with the same concrete
-   inputs. If it fails to reproduce, check reset and abstraction and keep the word as a scenario.
+   Each candidate has a witness whose steps, including the differing input, are permitted by both jobs' bounds.
+   Replay it on both adapter versions with `run_word(candidate=...)`. If it fails to reproduce, check reset and
+   abstraction and keep the word as a scenario.
    Explain the first observed divergence and its effect on clients. Cite the violated requirement for a bug,
    identify the choice the specification leaves open for underspecified behavior, or cite the implementation's
    documentation for a documented quirk.

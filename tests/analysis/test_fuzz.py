@@ -5,7 +5,7 @@ import textwrap
 
 import anyio
 import pytest
-from conftest import mealy, wait_job
+from conftest import call_tools, mealy, wait_job
 from mcp import Client
 
 from otchri.adapter.host import AdapterError
@@ -353,3 +353,64 @@ def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):
     assert other_replayed.structured_content["title"].endswith(": bad, where the class value gives ok")
     assert refused.is_error and f"mapper: {job.id} used" in refused.content[0].text
     assert "set_mapper(path=" in refused.content[0].text
+
+
+@pytest.fixture
+def echo(project, tmp_path):
+    adapter = tmp_path / "echo.py"
+    adapter.write_text(textwrap.dedent("""
+        from otchri.adapter import Adapter, action
+
+        class Echo(Adapter):
+            def reset(self):
+                pass
+
+            @action(params={"value": {"normal": "x"}})
+            def push(self, value):
+                return {"value": value}
+    """))
+    project.load_adapter(adapter)
+    return project
+
+
+def test_fuzz_applies_the_jobs_bounds_to_targets_and_suffixes(echo, tmp_path):
+    # At a cap of one, fuzz from reset and skip the cap-blocked suffix and the test from the full state.
+    mapper = tmp_path / "mapper.py"
+    mapper.write_text("def abstract(raw): return 'ok'\n")
+    echo.set_mapper(mapper)
+    echo.add_scenarios([{"inputs": ["push", "push"]}])
+    job = JobRegistry(echo).start(oracle="scenarios", bounds=[{"up": ["push"], "max": 1}])
+    assert wait_job(job)["hypothesis_states"] == 2
+
+    (result,) = call_tools(echo, [("fuzz_values", {"job_id": job.id, "mutations": [],
+                                                  "values": {"value": ["other"]}, "suffix": [["push", "push"]]})])
+    assert not result.is_error, result.content
+    report = result.structured_content
+    assert report["bounded_tests_skipped"] == 1 and report["counts"]["same_class"] == 1
+    assert report["counts"]["deviation"] == 0 and report["runs"] == 1
+    run = echo.store.run(echo.store.list_runs()[0]["run_id"])
+    assert run["inputs"] == ["push"] and run["steps"][0]["values"] == {"value": "other"}
+
+
+def test_fuzz_preserves_the_report_when_the_mapper_rejects_a_value(echo, tmp_path):
+    # A mapper exception appears in the fuzz report with its raw run and pagination cursor.
+    mapper = tmp_path / "mapper.py"
+    mapper.write_text("def abstract(raw):\n"
+                      "    if raw['value'] == 'broken':\n"
+                      "        raise ValueError('unsupported value')\n"
+                      "    return 'ok'\n")
+    echo.set_mapper(mapper)
+    job = JobRegistry(echo).start(walks_per_state=0)
+    assert wait_job(job)["status"] == "done"
+
+    (result,) = call_tools(echo, [("fuzz_values", {"job_id": job.id, "mutations": [],
+                                                  "values": {"value": ["broken", "fine"]}, "suffix": "none",
+                                                  "max_runs": 1, "confirm": False})])
+    assert not result.is_error, result.content
+    report = result.structured_content
+    assert report["counts"]["error"] == 1 and report["next_start"] == 1
+    (group,) = report["errors"]
+    assert "candidate" not in group and "unsupported value" in group["example"]["error"]
+    (run_id,) = group["example"]["run_ids"]
+    run = echo.store.run(run_id)
+    assert run["status"] == "fuzz" and run["steps"][0]["raw"] == {"value": "broken"}

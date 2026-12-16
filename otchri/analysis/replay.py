@@ -9,8 +9,8 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import Any
 
-from otchri.adapter.host import MapperHost
-from otchri.core.candidates import NOT_REPRODUCED, OPEN, REPLAY_CONTEXT, REPRODUCED
+from otchri.adapter.host import AdapterError, AdapterTimeout, MapperHost
+from otchri.core.candidates import NOT_REPRODUCED, OPEN, REPLAY_CONTEXT, REPRODUCED, require_comparable_runs
 from otchri.core.inputs import InputAbstraction
 from otchri.core.project import Project
 from otchri.core.store import adapter_id
@@ -22,6 +22,18 @@ def _context(params: dict[str, Any], aid: str | None = None) -> dict[str, Any]:
     return {"adapter_id": aid or params["adapter_id"], **{key: params[key] for key in REPLAY_CONTEXT if key in params}}
 
 
+def _blocked(params: dict[str, Any], word: list[str], outputs: list[str]) -> list[bool]:
+    """Identify virtual steps, using the output symbol when the saved bounds are unavailable.
+
+    :param params: Job parameters with optional bounds.
+    :param word: Input word from reset.
+    :param outputs: Outputs aligned with the word.
+    :return: True for each step that did not reach the adapter.
+    """
+    specs = params.get("bounds")
+    return Bounds(specs).mask(word) if specs else [out == BOUNDED for out in outputs]
+
+
 def expected_run(params: dict[str, Any], word: list[str], outputs: list[str]) -> dict[str, Any]:
     """One run that shows a candidate. Inputs the bounds did not take are left out: the system never saw them.
 
@@ -30,8 +42,7 @@ def expected_run(params: dict[str, Any], word: list[str], outputs: list[str]) ->
     :param outputs: Outputs that confirm the candidate.
     :return: The expected run.
     """
-    specs = params.get("bounds")
-    blocked = Bounds(specs).mask(word) if specs else [out == BOUNDED for out in outputs]
+    blocked = _blocked(params, word, outputs)
     return _context(params) | {"word": [a for a, skip in zip(word, blocked, strict=True) if not skip],
                                 "outputs": [out for out, skip in zip(outputs, blocked, strict=True) if not skip]}
 
@@ -105,6 +116,7 @@ def replay(project: Project, cid: str, raw: bool = False) -> dict[str, Any]:
     runs = []
     with project.target_access(), ExitStack() as mappers:
         c = project.candidates.get(cid)
+        require_comparable_runs(c)
         expect = project.candidates.expected_with_context(c)
         if not expect:
             raise ValueError(f"candidate {cid} has no expected runs to replay")
@@ -193,7 +205,12 @@ def from_difference(project: Project, job_ids: list[str], a: dict[str, Any], b: 
     """
     if a["adapter_id"] == b["adapter_id"]:
         return None
-    expect = [expected_run(a, diff["word"], diff["outputs_a"]), expected_run(b, diff["word"], diff["outputs_b"])]
+    word = diff["word"]
+    left = _blocked(a, word, diff["outputs_a"])
+    right = _blocked(b, word, diff["outputs_b"])
+    if left != right or left[-1]:
+        return None  # The same abstract witness must reach both adapters, including its differing step.
+    expect = [expected_run(a, word, diff["outputs_a"]), expected_run(b, word, diff["outputs_b"])]
     title = (f"{' '.join(diff['word'])}: {diff['output_a']} on {a['adapter_id']}, {diff['output_b']} on "
              f"{b['adapter_id']}")
     return project.candidates.add("check_model:equivalent", title, expect, job_ids=job_ids)
@@ -206,14 +223,19 @@ def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str
     :param job_id: The fuzzed model's job.
     :param verdict: ``deviation``, ``error`` or ``other_class``.
     :param group: One group of the fuzz report.
-    :return: Candidate ID, or None when the example has no run.
+    :return: Candidate ID, or None when a run cannot provide mapped replay evidence.
     """
     ex = group["example"]
     record = project.store.run(ex["run_ids"][0]) if ex.get("run_ids") else None
     if record is None or "suffix_matches" in ex:  # several suffixes together make the deviation: no single run
         return None
+    if verdict == "error" and record["error"] is None:  # the adapter ran successfully and the mapper failed
+        return None
     steps = record["steps"]
-    outputs = project.map_raws([step["raw"] for step in steps])
+    try:
+        outputs = project.map_raws([step["raw"] for step in steps])
+    except (AdapterError, AdapterTimeout):
+        return None  # An adapter failure can also have an unmappable prefix.
     sent = steps + ([record["failed_step"]] if "failed_step" in record else [])  # the step that failed, too
     expect = [{"adapter_id": record["adapter_id"], "mapper_id": project.mapper_id,
                "input_partition": project.input_abstraction().partition,

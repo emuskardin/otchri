@@ -162,7 +162,11 @@ class JobRegistry:
         if verify is not None:
             checked = self._checked_model(verify, alphabet)
             source = self.get(verify).params
-            alphabet, bounds = source["alphabet"], bounds or source.get("bounds")
+            alphabet = source["alphabet"]
+            saved_bounds = source.get("bounds") or []
+            if bounds is not None and Bounds(bounds, alphabet).specs != Bounds(saved_bounds, alphabet).specs:
+                raise ValueError(f"verify uses {verify}'s saved bounds: leave checks.bounds out")
+            bounds = saved_bounds
         inputs = self.project.inputs()
         alphabet = list(alphabet) if alphabet else sorted(inputs)
         unknown = [a for a in alphabet if a not in inputs]

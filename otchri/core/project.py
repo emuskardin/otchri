@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
-from otchri.core.candidates import RECORDED, REPRODUCED, Candidates
+from otchri.core.candidates import RECORDED, REPRODUCED, Candidates, require_comparable_runs
 from otchri.core.inputs import Combo, InputAbstraction, Scenario, concrete_name
 from otchri.core.obstree import Conflict, ObservationTree
 from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
@@ -376,12 +376,13 @@ class Project:
             origin = Path(path).resolve()
             source = origin.read_text()
             config = config or {}
-            if same_as is not None and same_as != adapter_id(source, config) and self.store.adapter(same_as) is None:
+            aid = adapter_id(source, config)
+            if same_as is not None and same_as != aid and self.store.adapter(same_as) is None:
                 raise ValueError(f"no adapter {same_as}: project_summary(section='adapters') shows the versions; "
                                  "nothing was loaded")
             with self._lock:
                 previous = self.adapter_id
-                aid = adapter_id(source, config)
+                known = self.store.adapter(aid) is not None
                 copy = self.root / "adapters" / f"{aid}.py"
                 copy.write_text(source)
                 host = self._new_host(copy, config)
@@ -394,9 +395,8 @@ class Project:
                 self.store.log_event("adapter", {"adapter_id": aid, "path": str(origin), "source": source,
                                                  "inputs": info["inputs"]})
                 if self.store.get_meta(f"partition:{aid}") is None:
-                    # a version loaded for the first time starts from the groups of the one it replaces, fitted to
-                    # its classes; a version loaded before keeps its own
-                    base = same_as or previous
+                    # Previously loaded versions without a per-version partition still use the legacy groups.
+                    base = aid if known else same_as or previous
                     ab = self._abstraction(aid, self._partition(base) if base else {})
                     self.store.set_meta(f"partition:{aid}", ab.partition)
                 else:
@@ -948,9 +948,11 @@ class Project:
                 raise ValueError(f"{finding_id} is a finding: record the {kind} without id to add it as its own "
                                  f"entry, or kind='retracted' to withdraw {finding_id}")
             if candidate is not None:
-                if kind == "finding" and candidate["status"] not in (REPRODUCED, RECORDED):
-                    raise ValueError(f"candidate {candidate['id']} is {candidate['status']}: replay it with "
-                                     f"run_word(candidate='{candidate['id']}') first, or record it as a question")
+                if kind == "finding":
+                    require_comparable_runs(candidate)
+                    if candidate["status"] not in (REPRODUCED, RECORDED):
+                        raise ValueError(f"candidate {candidate['id']} is {candidate['status']}: replay it with "
+                                         f"run_word(candidate='{candidate['id']}') first, or record it as a question")
                 title = title or old.get("title") or candidate["title"]
                 detail = "\n\n".join(filter(None, (old.get("detail"), detail)))
                 inputs = inputs or old.get("inputs") or candidate["expect"][0]["word"]

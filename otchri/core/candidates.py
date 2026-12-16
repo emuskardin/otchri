@@ -210,6 +210,21 @@ class Candidates:
                                run_ids=list(dict.fromkeys(candidate["run_ids"] + run_ids)))
 
 
+def require_comparable_runs(candidate: dict[str, Any]) -> None:
+    """Reject older comparison candidates whose projected runs cannot demonstrate a difference.
+
+    :param candidate: Saved candidate to replay or record.
+    :return: None.
+    """
+    if candidate.get("source") != "check_model:equivalent":
+        return
+    runs = candidate["expect"]
+    if len(runs) == 2 and runs[0]["word"] == runs[1]["word"] and runs[0]["outputs"] != runs[1]["outputs"]:
+        return
+    raise ValueError(f"candidate {candidate['id']} needs differing outputs on the same replay word: "
+                     "compare models learned with matching bounds")
+
+
 def behaviour(expect: list[dict[str, Any]]) -> str:
     """Identify expected runs for comparison before resolving their replay context."""
     return json.dumps([[e["adapter_id"], e["word"], e["outputs"], e.get("values"), bool(e.get("error"))]
