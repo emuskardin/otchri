@@ -200,12 +200,15 @@ def test_a_run_is_recorded_once(project, tmp_path):
 
 
 def test_same_as_errors(project, tmp_path):
-    # Check that an unknown parent is rejected and using the current adapter as its own parent is a no-op.
+    # Check that an unknown parent is rejected before anything is loaded, and that using the current adapter as its
+    # own parent is a no-op.
     load_conn(project, tmp_path, terminal=False)
     old = project.adapter_id
     project.run_word(["hello", "data"])
-    with pytest.raises(ValueError, match="no adapter ad_nope"):
-        project.load_adapter(tmp_path / "conn.py", same_as="ad_nope")
+    other = _write(tmp_path, "conn2.py", CONN.format(reopens=True))
+    with pytest.raises(ValueError, match="no adapter ad_nope.*nothing was loaded"):
+        project.load_adapter(other, same_as="ad_nope")
+    assert [a["id"] for a in project.adapters()] == [old] and project.adapter_id == old
     same = project.load_adapter(tmp_path / "conn.py", same_as=old)["same_as"]
     assert same["ok"] and same["inherited_traces"] == 0 and "same version" in same["note"]
 

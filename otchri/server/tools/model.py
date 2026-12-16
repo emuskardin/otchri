@@ -168,13 +168,16 @@ def register(t: Tools) -> None:
             "strings; zero, negative, off by one, 32/64-bit overflow, fraction, string for numbers; or `values` "
             "you give per parameter, sent from every state before any mutation; `mutations=[]` sends only "
             "them), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
-            "words). The value is used for the whole episode, access word included: every step using the same "
+            "words, each a list of inputs: [['publish']]). The value is used for the whole episode, access word "
+            "included: every step using the same "
             "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Runs no "
             "class's prediction matches are deviations: a missing class or a bug; each names the model's output for "
             "the same word with the class's own value (`class_value_gives`). Results are grouped by parameter "
-            "class and effect. For fuzzing, drop size classes and echoes of the value from the mapper. Keep "
-            "relations such as whether a published copy is equal in size or shorter. Fuzz runs are stored, never "
-            "evidence. Continue with `start`.", target=True)
+            "class and effect. `other_class`: values the system treated like another class (`behaves_like`), one "
+            "group per mutation, each a candidate: a bug when the value does not belong to that class. For "
+            "fuzzing, drop size classes and echoes of the value from the mapper. Keep relations such as whether a "
+            "published copy is equal in size or shorter. Fuzz runs are stored, never evidence. At most 500 runs "
+            "per call; continue with `start`.", target=True)
     def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
                     mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
                     suffix: str | list[list[str]] = "w", start: int = 0, max_runs: int = 100,
@@ -186,13 +189,14 @@ def register(t: Tools) -> None:
         :param states: State IDs to fuzz from; default every state.
         :param mutations: Mutation names; default all; [] for only `values`.
         :param values: Extra concrete values by parameter name, tested before the mutations.
-        :param suffix: Words after the fuzzed step: 'w', 'none', or a list of input words.
+        :param suffix: Words after the fuzzed step: 'w', 'none', or a list of words, each a list of inputs.
         :param start: First test to run: `next_start` of the previous call.
         :param max_runs: Most runs in this call.
         :param confirm: Recheck individual deviations and errors when the same concrete test value is available.
         :param seed: Seed for the classes chosen along access words and suffixes.
         :param limit: Most groups listed per verdict.
-        :return: Counts, grouped deviations, errors, values that behave like another class, and `next_start`.
+        :return: Tests per verdict (`counts`), groups per verdict (`groups`), the grouped deviations, errors and
+            values that behave like another class, and `next_start`.
         """
         job = jobs.get(job_id)
         model = t.model(job.id)
@@ -214,7 +218,7 @@ def register(t: Tools) -> None:
             warnings.append(f"the current adapter {project.adapter_id} is not the job's {job.params['adapter_id']}")
         if warnings:
             report["warnings"] = warnings
-        for verdict, name in (("deviation", "deviations"), ("error", "errors")):
+        for verdict, name in (("deviation", "deviations"), ("error", "errors"), ("other_class", "other_class")):
             for group in report.get(name, ()):
                 cid = replay.from_fuzz_group(project, job.id, verdict, group)
                 if cid:

@@ -37,25 +37,52 @@ def _matcher(pattern: str | None):
     return lambda label: rx.search(label) is not None
 
 
+_BRACKET = re.compile(r"(?<!\\)([\[\]])")
+
+
+def _escaped(pattern: str) -> str:
+    """The pattern with its unescaped brackets as literal characters, the way a split input is spelled."""
+    return _BRACKET.sub(r"\\\1", pattern)
+
+
+def _names_an_input(pattern: str, inputs: list[str], *, whole: bool) -> bool:
+    """Whether a pattern matches one of the inputs: all of it (``whole``, ending there) or anywhere in it.
+
+    :param pattern: Regular expression.
+    :param inputs: Input names.
+    :param whole: Match the end of the name: the pattern is the input part of ``input / output``.
+    :return: True when some input matches; a pattern that does not compile matches none.
+    """
+    try:
+        rx = re.compile(f"(?:{pattern})$" if whole else pattern)
+    except re.error:
+        return False
+    return any(rx.search(i) for i in inputs)
+
+
 def unknown_inputs(spec: dict[str, Any], inputs: list[str]) -> dict[str, str]:
-    """Patterns whose input part, before ' / ', matches none of the inputs: they never match a transition, often
-    because an input was split into ``action[group]`` after the pattern was written.
+    """Patterns that cannot name an input: an input part, before ' / ', that matches none of the inputs, often
+    because an input was split into ``action[group]`` after the pattern was written; or a pattern with unescaped
+    brackets, which a regular expression reads as one character of a set, where escaping them names an input.
 
     :param spec: The property's patterns by field.
     :param inputs: The model's or job's inputs.
-    :return: The input part of each such pattern, by field.
+    :return: The input part (or the whole pattern) of each such pattern, by field.
     """
     out = {}
     for field in PATTERNS:
-        left, sep, _ = (spec.get(field) or "").partition(" / ")
-        if not sep or not left.strip():
-            continue
-        try:
-            rx = re.compile(f"(?:{left})$")
-        except re.error:  # a split inside a group or a flag: no input part to test
-            continue
-        if not any(rx.search(i) for i in inputs):
-            out[field] = left
+        pattern = spec.get(field) or ""
+        left, sep, _ = pattern.partition(" / ")
+        if sep and left.strip():
+            try:
+                re.compile(left)
+            except re.error:  # a split inside a group or a flag: no input part to test
+                continue
+            if not _names_an_input(left, inputs, whole=True):
+                out[field] = left
+        elif (not sep and _escaped(pattern) != pattern and not _names_an_input(pattern, inputs, whole=False)
+              and _names_an_input(_escaped(pattern), inputs, whole=False)):
+            out[field] = pattern
     return out
 
 
@@ -65,17 +92,26 @@ def vacuity(kind: str, unknown: dict[str, str], inputs: list[str]) -> dict[str, 
     :param kind: Rule type.
     :param unknown: ``unknown_inputs`` of the rule.
     :param inputs: The inputs they were tested against.
-    :return: Nothing, or ``unmatched_inputs`` with a note, and ``vacuous`` when the rule cannot fire at all.
+    :return: Nothing, or ``unmatched_inputs`` with a note, ``escaped`` (the spelling that names an input, for a
+        pattern with unescaped brackets), and ``vacuous`` when the rule cannot fire at all.
     """
     if not unknown:
         return {}
     out: dict[str, Any] = {"unmatched_inputs": unknown}
     if "target" in unknown or (kind == "absent_after" and "trigger" in unknown):
         out["vacuous"] = True
-    out["note"] = (f"{', '.join(f'{f} {v!r}' for f, v in unknown.items())} matches none of the inputs {inputs}, so "
-                   "it never matches a transition" + (" and the rule holds without testing anything" if
-                                                      out.get("vacuous") else "") +
-                   "; a split input is spelled action[group], e.g. 'edit\\[short\\] / ' or 'edit(\\[.*\\])? / '")
+    escaped = {f: _escaped(v) for f, v in unknown.items()
+               if _escaped(v) != v and _names_an_input(_escaped(v), inputs, whole=False)}
+    note = (f"{', '.join(f"{f} '{v}'" for f, v in unknown.items())} matches none of the inputs {inputs}, so it "
+            "never matches a transition" + (" and the rule holds without testing anything" if out.get("vacuous")
+                                            else ""))
+    if escaped:
+        out["escaped"] = escaped
+        note += ("; in a regular expression brackets stand for one character of a set, so escape them: write "
+                 + ", ".join(f"'{e}'" for e in escaped.values()))
+    else:
+        note += "; a split input is spelled action[group], e.g. 'edit\\[short\\] / ' or 'edit(\\[.*\\])? / '"
+    out["note"] = note
     return out
 
 

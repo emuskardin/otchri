@@ -20,6 +20,7 @@ from __future__ import annotations
 import itertools
 import random
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -92,6 +93,9 @@ class InputAbstraction:
         combo: Combo = {}
         for part in filter(None, (s.strip() for s in m.group(2).split(","))):
             p, _, c = (x.strip() for x in part.partition("="))
+            if "~" in c:
+                raise ValueError(f"{text!r}: {c!r} is a fuzzed value, not a class; run_word(candidate=...) with the "
+                                 "fuzz group's candidate sends it again")
             if c not in self.params.get(action, {}).get(p, []):
                 raise ValueError(f"{text!r}: {p!r} has no class {c!r}; classes: {self.params.get(action, {})}")
             combo[p] = c
@@ -302,6 +306,19 @@ class InputAbstraction:
             if bad:
                 raise ValueError(f"{action!r}.{p} has no classes {bad}; classes: {ps[p]}")
         return [c for c in self.all_combos(action) if all(c[p] in spec[p] for p in spec)]
+
+
+def unknown_inputs(unknown: list[str], inputs: Iterable[str]) -> str:
+    """Say which inputs are unknown, naming the groups of each that is an action split into groups.
+
+    :param unknown: Inputs that are not in the alphabet.
+    :param inputs: The current inputs.
+    :return: The message.
+    """
+    inputs = sorted(inputs)
+    split = [f"{a} is split into {', '.join(g)}" for a in unknown
+             if (g := [i for i in inputs if i.startswith(f"{a}[")])]
+    return f"unknown inputs {unknown}" + "".join(f"; {s}" for s in split) + f"; the inputs are {inputs}"
 
 
 def combo_name(combo: Combo) -> str:

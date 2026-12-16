@@ -9,7 +9,7 @@ from typing import Any
 
 from otchri.analysis.model import labels_for_snapshot
 from otchri.analysis.properties import parse as parse_properties
-from otchri.core.inputs import InputAbstraction
+from otchri.core.inputs import InputAbstraction, unknown_inputs
 from otchri.core.project import Project
 from otchri.learning.heuristics.bounds import Bounds
 from otchri.learning.jobs.batch import AdapterBatch
@@ -167,7 +167,7 @@ class JobRegistry:
         alphabet = list(alphabet) if alphabet else sorted(inputs)
         unknown = [a for a in alphabet if a not in inputs]
         if unknown:
-            raise ValueError(f"unknown inputs {unknown}")
+            raise ValueError(unknown_inputs(unknown, inputs))
         if bounds:
             Bounds(bounds, alphabet)  # validate before the job starts
         scenarios = [s["test"] for s in self.project.scenarios(for_learning=True)

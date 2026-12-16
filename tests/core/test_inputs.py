@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from otchri.core.inputs import InputAbstraction, concrete_name
+from otchri.core.inputs import InputAbstraction, concrete_name, unknown_inputs
 
 DOCS = {"put": "put an item", "look": ""}
 PARAMS = {"put": {"qty": ["one", "many", "zero", "negative"]}}
@@ -47,8 +47,19 @@ def test_spelling_errors():
         ab.resolve("fly(qty=one)")
     with pytest.raises(ValueError, match="'size' has no class"):
         ab.resolve("put(size=one)")
+    with pytest.raises(ValueError, match=r"'one~long' is a fuzzed value, not a class; run_word\(candidate="):
+        ab.resolve("put(qty=one~long)")
     with pytest.raises(ValueError, match="no parameter classes to split"):
         ab.split("look", None)
+
+
+def test_an_unknown_split_action_names_its_groups():
+    # After `put` is split, its name is no longer an input: the message lists the groups to use instead.
+    ab = _ab()
+    inputs = _then(ab, ab.split("put", OK_BAD)).symbols()
+    message = unknown_inputs(["put", "fly"], inputs)
+    assert message.startswith("unknown inputs ['put', 'fly']; put is split into put[bad], put[ok]; the inputs are")
+    assert "fly is split" not in message
 
 
 def test_concrete_spelling_round_trips():

@@ -82,6 +82,20 @@ def test_never_reports_the_shortest_witness():
     assert "vacuous" not in properties.check(DOOR, "never", r"^open / boom")
 
 
+def test_a_split_input_without_escaped_brackets_gets_its_spelling():
+    # Brackets in a pattern are a character set: 'key[old]' never matches the input key[old], with or without the
+    # ' / ' separator. The note gives the escaped spelling; a real character set (an output part) is left alone.
+    door = mealy("s0", [("s0", "key[old]", "ok", "s1"), ("s0", "open", "locked", "s0"),
+                        ("s1", "key[old]", "ok", "s1"), ("s1", "open", "opened", "s1")])
+    for target in ("key[old] / ok", "^key[old]"):
+        res = properties.check(door, "never", target)
+        assert res["holds"] and res["vacuous"], res
+        assert res["escaped"] == {"target": target.partition(" / ")[0].replace("[old]", r"\[old\]")}
+        assert f"escape them: write '{res['escaped']['target']}'" in res["note"]
+    assert not properties.check(door, "never", r"key\[old\] / ok")["holds"]
+    assert "escaped" not in properties.check(door, "never", "/ opene[d]")
+
+
 def test_labels_in_text():
     # Render a labeled model and verify that the label appears beside its state ID.
     assert "s1 [unlocked]" in analysis.to_text(DOOR, {"s1": "unlocked"})

@@ -34,6 +34,13 @@ def test_bad_parameters_are_refused_before_the_job_starts(project, tmp_path, kwa
     assert jobs.jobs == {}
 
 
+def test_an_action_split_since_names_its_groups(vault):
+    # An alphabet written before the split names the action; the error names the groups to use.
+    vault.set_partition(vault.input_abstraction().split("open", None), reason="test")
+    with pytest.raises(ValueError, match=r"; open is split into open\[right\], open\[right_spaced\], open\[wrong\];"):
+        JobRegistry(vault).start(alphabet=["open", "close"])
+
+
 @pytest.mark.parametrize(("max_states", "status"), [(4, "needs_refinement"), (None, "done")])
 def test_state_cap_can_be_lifted(project, tmp_path, max_states, status):
     # Learn a seven-state counter with a cap below its size and with no cap; only the uncapped job finishes.

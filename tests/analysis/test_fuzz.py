@@ -71,6 +71,9 @@ def test_deviations_errors_and_class_confusion_from_every_state(accounts):
     traces = len(project.view().runs)
     report = fuzzing.fuzz(project, job.model, job_id=job.id, max_runs=500)
     assert report["next_start"] is None and report["runs"] <= 500
+    # counts are tests, groups are groups
+    assert report["groups"] == {name: len(report[name]) for name in ("deviations", "errors", "other_class")}
+    assert report["groups"]["deviations"] == 1 and report["counts"]["deviation"] == 5  # the crash, 5 tests
     # the only deviation: every other odd name is used consistently, so it behaves like alice
     (crash,) = report["deviations"]
     assert crash["fuzz"] == ["nul"] and crash["example"]["new_output"] == "crash"
@@ -81,7 +84,13 @@ def test_deviations_errors_and_class_confusion_from_every_state(accounts):
     assert crash["example"]["output_at_divergence"] == "crash"  # not the last output of the episode
     overflow = _group(report, "other_class", "qty", "int32_overflow")
     assert overflow["example"]["behaves_like"] == ["negative"] and overflow["states"] == ["s2"]
-    assert {"zero", "int64_overflow"} <= set(overflow["fuzz"])
+    # what the value did instead of what its own class does, as for a deviation
+    assert overflow["example"]["input_at_divergence"].startswith("buy(qty=one~int32_overflow")
+    assert overflow["example"]["output_at_divergence"] == "bad" and overflow["example"]["class_value_gives"] == "ok"
+    # one group per mutation: zero (meant to be refused) does not hide an overflow (meant to be accepted)
+    assert overflow["fuzz"] == ["int32_overflow"]
+    assert _group(report, "other_class", "qty", "zero")["fuzz"] == ["zero"]
+    assert _group(report, "other_class", "qty", "int64_overflow")["example"]["behaves_like"] == ["negative"]
     assert _group(report, "errors", "qty", "string") is not None  # "1" <= 0 fails in the system
     # fuzz runs are kept for inspection, never as evidence
     assert len(project.view().runs) == traces
@@ -283,17 +292,25 @@ def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):
             # the crash is a candidate: its replay sends the same NUL value again
             replayed = await client.call_tool("run_word", {"candidate": ok.structured_content["deviations"][0]
                                                            ["candidate"]})
+            # so is a value treated like another class: 2**31 refused like a negative quantity
+            other = await client.call_tool("fuzz_values", {"job_id": job.id, "inputs": ["buy[one]"],
+                                                           "mutations": ["int32_overflow"], "suffix": "none"})
+            (group,) = other.structured_content["other_class"]
+            other_replayed = await client.call_tool("run_word", {"candidate": group["candidate"]})
             (tmp_path / "other.py").write_text("def abstract(raw):\n    return 'x'\n")
             project.set_mapper(tmp_path / "other.py")
             refused = await client.call_tool("fuzz_values", {"job_id": job.id})
-            return ok, replayed, refused
+            return ok, replayed, other_replayed, refused
 
-    ok, replayed, refused = anyio.run(go)
+    ok, replayed, other_replayed, refused = anyio.run(go)
     assert not ok.is_error and ok.structured_content["counts"]["deviation"] == 3
     assert not replayed.is_error, replayed.content
     (run,) = replayed.structured_content["runs"]
     assert replayed.structured_content["status"] == "reproduced" and run["matches"] and "crash" in run["observed"]
     assert any(s.get("values") == {"name": "alice\x00"} for s in project.store.run(run["run_id"])["steps"])
     assert "register(name=alice~nul): crash, where the class value gives " in replayed.structured_content["title"]
+    assert other_replayed.structured_content["status"] == "reproduced"
+    assert "(one): behaves like negative, buy(qty=one~int32_overflow" in other_replayed.structured_content["title"]
+    assert other_replayed.structured_content["title"].endswith(": bad, where the class value gives ok")
     assert refused.is_error and f"mapper: {job.id} used" in refused.content[0].text
     assert "set_mapper(path=" in refused.content[0].text

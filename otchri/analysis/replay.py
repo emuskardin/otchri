@@ -200,11 +200,11 @@ def from_difference(project: Project, job_ids: list[str], a: dict[str, Any], b: 
 
 
 def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str, Any]) -> str | None:
-    """A fuzz deviation or error: the example's run, with its concrete values, to send again.
+    """A fuzz deviation, error or other_class group: the example's run, with its concrete values, to send again.
 
     :param project: The project.
     :param job_id: The fuzzed model's job.
-    :param verdict: ``deviation`` or ``error``.
+    :param verdict: ``deviation``, ``error`` or ``other_class``.
     :param group: One group of the fuzz report.
     :return: Candidate ID, or None when the example has no run.
     """
@@ -222,6 +222,8 @@ def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str
     effect = ex.get("error") or f"{ex.get('input_at_divergence')}: {ex.get('output_at_divergence', '?')}"
     if not ex.get("error") and ex.get("class_value_gives") is not None:
         effect += f", where the class value gives {ex['class_value_gives']}"
+    if "behaves_like" in ex:
+        effect = f"behaves like {', '.join(ex['behaves_like'])}, {effect}"
     value = ex["value"] if len(ex["value"]) <= 40 else f"{ex['value'][:40]}…"  # keep room for the effect
     title = f"fuzz {group['param']}={value} ({group['class']}): {effect}"[:300]
     status = REPRODUCED if ex.get("reproduced") else OPEN

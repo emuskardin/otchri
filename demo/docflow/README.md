@@ -174,9 +174,9 @@ From `python -m demo.docflow.run`; the numbers are the same on every run (fixed 
 
 | level | states | learning queries | queries for the level | refinement | bugs confirmed |
 |---|---|---|---|---|---|
-| coarse | 5 | 197 | 639 | split `edit` into `edit[short_long]`, `edit[empty]` | B1 |
-| middle | 6 | 201 | 734 | mapper keeps the error code, not the message | B1, B2 |
-| fine | 9 | 334 | 1153 | split `edit[short_long]` into `edit[short]`, `edit[long]` | B1, B2, B3 |
+| coarse | 5 | 201 | 643 | split `edit` into `edit[short_long]`, `edit[empty]` | B1 |
+| middle | 6 | 202 | 735 | mapper keeps the error code, not the message | B1, B2 |
+| fine | 9 | 334 | 1152 | split `edit[short_long]` into `edit[short]`, `edit[long]` | B1, B2, B3 |
 | revisions | 15 | 538 | 2199 | a new adapter, with revisions; mapper keeps whether the review is stale, not how far | B1, B2, B3, B4 |
 | coauthors | 36 | 2022 | 7064 | none; a later adapter version, 2199 traces inherited | B1, B2, B3, B4, B5, B6 |
 

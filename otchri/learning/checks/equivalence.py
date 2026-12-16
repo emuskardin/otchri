@@ -142,9 +142,11 @@ class StoredTraces(Check):
     stages = frozenset({Stage.POST_EQUIVALENCE})
     phase = "stored_traces"
 
-    def __init__(self, refute: Callable[[Any], tuple[tuple[str, ...], int | None] | None]):
-        """:param refute: Finds a shortest stored word the hypothesis gets wrong (``ProjectSUL.refute``)."""
-        self.refute = refute
+    def __init__(self, refute: Callable[[Any], tuple[tuple[str, ...], int | None] | None],
+                 recheck: Callable[[tuple, int | None], None] = lambda word, run_id: None):
+        """:param refute: Finds a shortest stored word the hypothesis gets wrong (``ProjectSUL.refute``).
+        :param recheck: Sends that word again with other parameter classes (``ProjectSUL.recheck_classes``)."""
+        self.refute, self.recheck = refute, recheck
 
     def find_cex(self, hypothesis) -> Counterexample | None:
         """Compare the hypothesis with the stored traces."""
@@ -152,4 +154,5 @@ class StoredTraces(Check):
         if stored is None:
             return None
         word, run_id = stored
+        self.recheck(tuple(word), run_id)
         return Counterexample(tuple(word), "stored trace", run_id)

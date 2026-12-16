@@ -111,8 +111,11 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    shorter. Each deviation names what the model predicts for the same word with the class's own value
    (`class_value_gives`): the value, not the word, made the difference. With a known output it often means the value
    needs its own class, for example an unknown username; a relation that changes (`equal` becomes `shorter`) is a bug
-   candidate like a new output. Add the class to the adapter only if it matters for the feature. Fuzz runs are never
-   learning evidence. Continue with `start=next_start`.
+   candidate like a new output. `other_class` lists values the system treated like another class, one group per
+   mutation: right for a long mutation and a long class, a bug for a short text with a line break that is published
+   like the long text. Compare the value with that class's own; each group is a candidate too. Add the class to the
+   adapter only if it matters for the feature. Fuzz runs are never learning evidence. Continue with
+   `start=next_start`.
 
 8. **Compare implementations.** Learn each independently with matching input semantics, parameter
    classes, mapper, reset conditions, scenarios, and bounds. The `adapters` option can run these jobs in

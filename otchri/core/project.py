@@ -376,6 +376,9 @@ class Project:
             origin = Path(path).resolve()
             source = origin.read_text()
             config = config or {}
+            if same_as is not None and same_as != adapter_id(source, config) and self.store.adapter(same_as) is None:
+                raise ValueError(f"no adapter {same_as}: project_summary(section='adapters') shows the versions; "
+                                 "nothing was loaded")
             with self._lock:
                 aid = adapter_id(source, config)
                 copy = self.root / "adapters" / f"{aid}.py"

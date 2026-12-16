@@ -1,14 +1,21 @@
 """Refinement: raw differences and noise between runs, and input refinement (an abstract input that hides
 parameter classes with different behaviour is detected by a conflict, probed, split, and learned exactly)."""
 
+import random
 import threading
 
+import pytest
+from aalpy.automata import MealyMachine
 from conftest import VAULT, call_tools, load_counter
 from conftest import wait_job as _wait
 
+from otchri.core.inputs import Scenario
+from otchri.learning.checks.equivalence import StoredTraces
+from otchri.learning.checks.pipeline import Stop
 from otchri.learning.heuristics.refinement import json_diff, probe_params, volatility
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
+from otchri.learning.system.sul import ProjectSUL
 
 
 def test_concrete_classes_are_stored(vault):
@@ -62,6 +69,52 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     assert set(fitted.params["input_partition"]["open"]) == {"right", "wrong", "short"}
     assert status["reused_from_store"] > 0
     assert "merge_candidates" not in status
+
+
+def _vault_sul(vault):
+    job = LearningJob(vault, {})
+    return ProjectSUL(vault, vault.view(), job.stop_event, 10, random.Random(0), job.counts)
+
+
+ALWAYS_OK = MealyMachine.from_state_setup({"s0": {a: ("ok", "s0") for a in ("open", "take", "close")}})
+
+
+@pytest.mark.parametrize("source", ["live", "stored", "stored_traces"])
+def test_a_counterexample_is_sent_again_with_other_classes(vault, source):
+    # A counterexample through an input that stands for several classes is sent once more with the other classes.
+    # When they behave differently that is a conflict naming the input, whatever the learner: L# seldom repeats a
+    # word, so without this every class drawn is a fact to explain and the model grows. The counterexample may come
+    # from a live test, a stored answer to a test, or the final comparison with the stored traces.
+    if source != "live":
+        vault.run_word(["open(code=wrong)", "take"])
+    sul = _vault_sul(vault)
+    with pytest.raises(Stop) as stop:
+        if source == "live":
+            sul.check_batch([Scenario(("open", "take"), {0: (("open", {"code": "wrong"}),)})], ALWAYS_OK)
+        elif source == "stored":
+            sul.check_batch([("open", "take")], ALWAYS_OK)
+        else:
+            StoredTraces(sul.refute, sul.recheck_classes).find_cex(ALWAYS_OK)
+    conflict = stop.value.conflict
+    assert stop.value.kind == "conflict" and conflict.inputs == ("open",)
+    assert {conflict.known, conflict.observed} == {"ok", "no"}
+    codes = {vault.store.run(r)["steps"][0]["params"]["code"] for r in (conflict.known_run, conflict.observed_run)}
+    assert "wrong" in codes and codes & {"right", "right_spaced"}
+
+
+def test_a_counterexample_whose_classes_agree_is_returned(vault):
+    # The replay agrees when the classes behave alike: the counterexample goes to the learner, one run later. An
+    # input with a single class is not sent again.
+    vault.set_partition(vault.input_abstraction().split("open", {
+        "right": {"code": ["right", "right_spaced"]}, "wrong": {"code": ["wrong"]}}), reason="test")
+    closed = MealyMachine.from_state_setup({"s0": {"open[right]": ("ok", "s0"), "open[wrong]": ("no", "s0"),
+                                                   "take": ("no", "s0"), "close": ("ok", "s0")}})
+    sul = _vault_sul(vault)
+    assert sul.check_batch([("open[right]", "take")], closed)[0] == (("open[right]", "take"),) * 2
+    runs = vault.store.list_runs(limit=10)
+    assert len(runs) == 2 and {tuple(r["inputs"]) for r in runs} == {("open", "take")}
+    assert sul.check_batch([("open[wrong]", "open[right]", "take")], closed)[0] is not None
+    assert len(vault.store.list_runs(limit=10)) == 4  # the word has open[right] again: sent once more
 
 
 def test_full_split_reports_merge_candidates(vault):

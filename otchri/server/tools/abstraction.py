@@ -84,7 +84,8 @@ def register(t: Tools) -> None:
             "`split=input` splits an action into named groups "
             "(`groups`: `{name: {param: [classes]}}` or `{name: [{param: class}, ...]}`; omit for one group per "
             "class combination), e.g. `add_item[valid]`. `merge=[inputs]` joins groups of one action into one "
-            "(`name` optional), e.g. on job_status's merge_candidates; merging all of them, or naming the action, "
+            "group; `name` names it (merge=['edit[a]', 'edit[b]'], name='ok' gives edit[ok]), e.g. on "
+            "job_status's merge_candidates; merging all of them, or naming the action, "
             "makes it one coarse input again. Stored traces and scenarios are re-abstracted, without queries.")
     def input_groups(split: str | None = None, groups: dict[str, Any] | list[Any] | None = None,
                      merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:

@@ -457,7 +457,7 @@ class LearningJob(JobProgress):
         if self.params.get("properties"):
             self.pipeline.add(equivalence.Properties(sul.run_exact, self.bounds, self.params["properties"],
                                                 self._on_violation))
-        self.pipeline.add(equivalence.Equivalence(inner), equivalence.StoredTraces(sul.refute))
+        self.pipeline.add(equivalence.Equivalence(inner), equivalence.StoredTraces(sul.refute, sul.recheck_classes))
 
     def _learn(self) -> str:
         """Learn a model with AALpy and persist it.

@@ -25,7 +25,7 @@ from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis.model import model_from_dict
-from otchri.core.inputs import Combo, InputAbstraction
+from otchri.core.inputs import Combo, InputAbstraction, unknown_inputs
 from otchri.core.project import BudgetExceeded
 
 MAX_RUNS = 500  # most runs one call may make
@@ -235,7 +235,7 @@ def suffixes(model: dict[str, Any], which: str | list[list[str]] = "w") -> list[
     if isinstance(which, list):
         unknown = sorted({a for w in which for a in w} - set(model["inputs"]))
         if unknown:
-            raise ValueError(f"suffix inputs {unknown} are not in the model")
+            raise ValueError(f"suffix: {unknown_inputs(unknown, model['inputs'])}")
         return [list(w) for w in which] or [[]]
     if which == "none":
         return [[]]
@@ -526,24 +526,17 @@ def _group(groups: dict[tuple, dict[str, Any]], test: _Test, verdict: str, run: 
         example["suffix_matches"] = run["suffix_matches"]
         effect = tuple((tuple(s["suffix"]), tuple(s["matches"])) for s in run["suffix_matches"])
     elif verdict == "deviation":
-        expected = fz.candidates(test, run).get(spec.cls) or fz.predict(run["symbols"])
-        observed = run["observed"]
-        i = next((i for i, (o, e) in enumerate(zip(observed, expected, strict=False)) if o != e), len(observed))
-        first = min(i, run["fuzzed"][0])
-        at = example["word"][i] if i < len(observed) else None
-        example.update({"diverges_at": i, "input_at_divergence": at,
-                        "expected": expected[first:], "observed": observed[first:]})
-        got, want = (observed[i], expected[i]) if i < len(observed) else (None, None)
+        at, want, got = _divergence(example, test, run, fz)
         effect = (at, want, got)
-        if got is not None:  # the same word with the class's own value gives `want`: the value made the difference
-            example["output_at_divergence"] = got
-            example["class_value_gives"] = want
         if got is not None and got not in fz.outputs:
             example["new_output"] = got
             effect = (at, got)  # an output the model never shows: one group whatever each state expected
     else:
         example["behaves_like"] = matches
-        effect = tuple(matches)
+        _divergence(example, test, run, fz)
+        # one group per mutation: a value that is meant to be like the class (long, for a long class) and one that
+        # is not (a short text with a line break) must not share an example
+        effect = (tuple(matches), spec.mutation or f"value {spec.label}")
     key = (verdict, spec.param, spec.cls, effect)
     group = groups.setdefault(key, {"verdict": verdict, "param": spec.param, "class": spec.cls, "fuzz": [],
                                     "inputs": [], "states": [], "tests": 0, "example": example})
@@ -554,17 +547,44 @@ def _group(groups: dict[tuple, dict[str, Any]], test: _Test, verdict: str, run: 
             group[field].append(item)
 
 
+def _divergence(example: dict[str, Any], test: _Test, run: dict[str, Any], fz: _Fuzzer
+                ) -> tuple[str | None, str | None, str | None]:
+    """Add where a run first differs from the same word with its class's own value to a group's example.
+
+    :param example: The example; gets ``diverges_at``, ``expected``, ``observed`` and, at an output,
+        ``output_at_divergence`` and ``class_value_gives``.
+    :param test: The test.
+    :param run: Its deciding run.
+    :param fz: The fuzzer (for predictions).
+    :return: The input at the divergence, the class value's output there and the run's.
+    """
+    expected = fz.candidates(test, run).get(test.spec.cls) or fz.predict(run["symbols"])
+    observed = run["observed"]
+    i = next((i for i, (o, e) in enumerate(zip(observed, expected, strict=False)) if o != e), len(observed))
+    first = min(i, run["fuzzed"][0])
+    at = example["word"][i] if i < len(observed) else None
+    example.update({"diverges_at": i, "input_at_divergence": at,
+                    "expected": expected[first:], "observed": observed[first:]})
+    got, want = (observed[i], expected[i]) if i < len(observed) else (None, None)
+    if got is not None:  # the same word with the class's own value gives `want`: the value made the difference
+        example["output_at_divergence"] = got
+        example["class_value_gives"] = want
+    return at, want, got
+
+
 def _report(groups: dict[tuple, dict[str, Any]], counts: dict[str, int], limit: int) -> dict[str, Any]:
     """Arrange the groups by verdict: new outputs first, then the groups with most tests.
 
     :param groups: Groups by key.
     :param counts: Tests per verdict.
     :param limit: Most groups listed per verdict.
-    :return: Report fields.
+    :return: Report fields: ``counts`` (tests per verdict), ``groups`` (groups per verdict) and the groups.
     """
-    out: dict[str, Any] = {"counts": counts}
+    out: dict[str, Any] = {"counts": counts, "groups": {}}
     for verdict, name in (("deviation", "deviations"), ("error", "errors"), ("other_class", "other_class")):
         rows = [{k: v for k, v in g.items() if k != "verdict"} for g in groups.values() if g["verdict"] == verdict]
+        if rows:
+            out["groups"][name] = len(rows)
         for g in rows:
             g["states"] = sorted(g["states"], key=lambda st: (len(st), st))
         rows.sort(key=lambda g: ("new_output" not in g["example"], -g["tests"]))
@@ -593,8 +613,11 @@ def _next(report: dict[str, Any]) -> str:
                      "that cannot send the value is the adapter's limit; a target that hangs, drops the "
                      "connection, or crashes is a finding candidate.")
     if report.get("other_class"):
-        parts.append("other_class: the value behaved like another class (behaves_like). Decide whether that is "
-                     "right for this value.")
+        parts.append("other_class: the system treated the value like another class (behaves_like), one group per "
+                     "mutation. That is right when the value belongs there (a long mutation like the long class) and "
+                     "a bug when it does not (a short text with a line break published like the long text): "
+                     "compare the value with the class's own and output_at_divergence with class_value_gives. Each "
+                     "group is a candidate.")
     parts.append("Continue with start=next_start." if report["next_start"] is not None
                  else "Reached the end of the test plan.")
     parts.append("Fuzz runs are stored with status 'fuzz' and are never evidence.")
