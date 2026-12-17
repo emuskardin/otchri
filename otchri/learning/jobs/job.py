@@ -538,9 +538,9 @@ class LearningJob(JobProgress):
                 if stop.detail.get("stored"):
                     self.report["before_first_query"] = (
                         f"The stored traces already had {stop.detail['stored']} conflict(s) under this mapper and "
-                        "input groups (set_mapper and input_groups list them as `conflicts`). The learner stopped "
-                        "before sending a membership or equivalence query. Change the abstraction as `next` says "
-                        "to re-abstract the stored traces.")
+                        "input groups (set_mapper and input_partitioning list them as `conflicts`). The learner "
+                        "stopped before sending a membership or equivalence query. Change the abstraction as `next` "
+                        "says to re-abstract the stored traces.")
         if stop.kind == "terminal_violation":
             self.report = terminal_report(p, stop.detail)
         elif stop.kind in ("output_variety", "state_budget"):
@@ -588,15 +588,13 @@ class LearningJob(JobProgress):
         return self._classify_conflict(conflict)
 
     def _classify_conflict(self, conflict: Conflict) -> dict[str, Any]:
-        """Report a conflict; when its runs used the same concrete inputs, replay them to tell modelling from the
-        system's own nondeterminism (see ``determinism``).
+        """Report a conflict and replay its runs, to tell parameter classes that behave differently and modelling
+        problems from the system's own nondeterminism (see ``determinism``).
 
         :param conflict: First conflicting prefix and its concrete run IDs.
-        :return: Conflict report, with the replay evidence when the cause is not the input abstraction.
+        :return: Conflict report with the replay evidence.
         """
         report = conflict_report(self.project, conflict)
-        if report.get("cause") != "output_or_reset":
-            return report
         try:
             out = determinism.check(self.project, conflict, report, check_running=self._check_can_replay,
                                     job_id=self.id)

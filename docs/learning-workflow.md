@@ -38,7 +38,7 @@ flowchart TD
     Mapper --> Probe
     Probe -->|"adjust concrete actions or reset"| Adapter
     Probe -->|"adjust output symbols or terminal declarations"| Mapper
-    Probe --> Groups["input_groups"]
+    Probe --> Groups["input_partitioning"]
     Groups --> Probe
     Probe --> Scenarios["Optional propose_scenarios"]
     Probe --> Plan["Choose alphabet, properties, limits, and bounds"]
@@ -54,9 +54,9 @@ under other mappers. An adapter can also limit reuse to a prefix. Each adapter v
 loading it again restores them, and a version loaded for the first time starts from the groups of `same_as` or of
 the adapter it replaces. An existing version in an older project takes its initial groups from the project's
 legacy partition, fitted to that version's inputs.
-`set_mapper` and `input_groups` re-abstract eligible stored observations without querying the SUL. Pass
-`probe(kind='params')`'s `suggested_groups` directly to `input_groups(split=..., groups=...)`. A malformed
-group request returns a validation error before it changes the partition. `input_groups(merge=...)` joins groups
+`set_mapper` and `input_partitioning` re-abstract eligible stored observations without querying the SUL. Pass
+`probe(kind='params')`'s `suggested_groups` directly to `input_partitioning(split=..., groups=...)`. A malformed
+group request returns a validation error before it changes the partition. `input_partitioning(merge=...)` joins groups
 again, for example those a finished job lists in `merge_candidates` because they behaved alike. Successful validation and probing runs
 can seed the job. Raw observations and failed runs remain available for inspection.
 
@@ -89,7 +89,7 @@ flowchart TD
     Counterexample -->|"learn"| Build
     Counterexample -->|"verify"| Refuted["refuted"]
     Oracle -->|"all configured checks pass"| Done["done or verified"]
-    Preflight -->|"conflict"| Diagnose["Diagnose the conflict, with live replay when needed"]
+    Preflight -->|"conflict"| Diagnose["Replay the conflicting runs and diagnose the conflict"]
     Growth -->|"counter or nesting confirmed"| Report["Refinement report"]
     Diagnose --> Report
 
@@ -122,7 +122,7 @@ flowchart TD
 | Stored traces | First, on each hypothesis or loaded model | Compare it with the observation tree, without queries. A disagreement supplies a counterexample, so no test is spent on what the store already contradicts. |
 | Properties | After the stored traces, when configured | Find a witness on the model. Compare it with an exact stored answer or a live run. A mismatch is a counterexample. Agreement confirms the violation and checking continues. |
 | Equivalence | After property checks | Compare scenario or random-W outputs using cached or live answers. Combined mode runs scenarios, scenario-seeded walks, then random-W. Live work can run in parallel. Comparisons consume results in test order. Random-W reaches each state by its shortest access word and uses a characterization set computed in that order, with walks seeded per access word and walk, so the same hypothesis gets the same tests whatever path learning took and a repeated job reuses stored answers. |
-| Conflict diagnosis | When evidence contains a conflict | Classify differences in input classes or, when needed, replay the concrete inputs from reset. A parallel conflict can trigger sequential confirmation. These live runs count even if preflight found the conflict. |
+| Conflict diagnosis | When evidence contains a conflict | Replay the conflicting runs from reset with their own concrete inputs, six times per concrete word. Runs that sent the same inputs are one word. Runs that drew different input classes are two, replayed one after the other: the classes are the cause (`input`) only when both runs repeat their outputs, and the first run that does not is diagnosed as nondeterminism, modelling, or a run that did not recur. If the replays cannot finish, the cause stays open and both runs remain evidence. A parallel conflict can trigger sequential confirmation. These live runs count even if preflight found the conflict. |
 
 Every counterexample, from the stored traces, a property witness or an equivalence test, is sent once more before
 it reaches the learner: each input that stands for several parameter classes gets another class than the run that

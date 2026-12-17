@@ -57,7 +57,7 @@ def register(t: Tools) -> None:
             "`verify=job_id` runs job setup and checks that job's saved model with its saved bounds. "
             "Leave `checks.bounds` out when verifying. A passing check ends `verified`. A "
             "counterexample ends `refuted` and is available for the next job. `stored_conflicts` in the result "
-            "means the stored traces already conflict: the job stops before its first query.")
+            "means the stored traces already conflict: the job replays those runs and stops without learning.")
     def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
                        oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,
                        checks: dict[str, Any] | None = None, adapters: list[dict[str, Any]] | None = None,
@@ -91,10 +91,10 @@ def register(t: Tools) -> None:
         if job.stored_conflicts:
             out["stored_conflicts"] = {
                 "count": job.stored_conflicts,
-                "next": "The stored traces already conflict under this mapper and input groups, so the job stops "
-                        "before its first query with a conflict report (replaying the runs first when they used the "
-                        "same concrete inputs). observations() lists the conflicts; change the mapper (set_mapper) "
-                        "or the input groups (input_groups) first, unless you want that replay."}
+                "next": "The stored traces already conflict under this mapper and input groups, so the job "
+                        "replays the conflicting runs and stops with a conflict report instead of learning. "
+                        "observations() lists the conflicts; change the mapper (set_mapper) "
+                        "or the input groups (input_partitioning) first, unless you want that replay."}
         return out
 
     @t.tool("Read progress, warnings, reports, and merge candidates for a job or batch. Defaults "

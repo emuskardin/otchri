@@ -95,11 +95,12 @@ B6.
 
 ## What happens at each level
 
-**Coarse.** The first job stops before its first query, because the traces `load_adapter` stored while validating
-already conflict. `edit` gives `ok` for a short or long text and `error` for an empty one. The report has
-`cause: input`, `parameter_classes_differ: text short / empty`. `probe(kind='params', input='edit')` groups the
-classes into `short_long` and `empty`, and `input_groups(split='edit', groups=...)` makes them two inputs. Learning
-again gives 5 states:
+**Coarse.** The first job stops before it learns anything, because the traces `load_adapter` stored while validating
+already conflict. `edit` gives `ok` for a short or long text and `error` for an empty one. The job replays both runs
+six times each, with their own text, and both repeat their outputs. The report has `cause: input`,
+`parameter_classes_differ: text short / empty`. `probe(kind='params', input='edit')` groups the classes into
+`short_long` and `empty`, and `input_partitioning(split='edit', groups=...)` makes them two inputs. Learning again
+gives 5 states:
 
 ```
 s0  (reached by: ε)
@@ -120,7 +121,7 @@ right answer there, so it cannot be told apart. The coarse level has no output t
 
 **Middle.** The first mapper, [middle_first.py](mappers/middle_first.py), keeps the error message, which reads like
 an error kind. `set_mapper` already reports thousands of distinct outputs and conflicting stored traces. The job
-replays the first conflict (`edit[empty]`) five times from reset and reports `cause: nondeterministic, lean:
+replays the first conflict (`edit[empty]`) six times from reset and reports `cause: nondeterministic, lean:
 modelling`: `body.error.message` is new in every run. [middle.py](mappers/middle.py) keeps the error code instead,
 and learning again gives 6 states (the coarse 5 plus rejected). B1 is found again. The B2 property is violated by
 `edit[short_long] submit approve_bob submit`, which answers `500 internal`. B3 is still hidden: every publish answers
@@ -137,7 +138,7 @@ found again.
 **Revisions.** The revision numbers are counters: they grow with every edit. The first mapper,
 [revisions_first.py](mappers/revisions_first.py), shows how many revisions the text is ahead of its review
 (`ok approved short ahead_2`). In a correct service that number is always 0, but B1 (edits of an approved document)
-and B4 (a reopened old review) let it grow without bound. After 232 queries the first job has seen 41 distinct
+and B4 (a reopened old review) let it grow without bound. After 235 queries the first job has seen 41 distinct
 outputs, more than the default limit of 40, and stops with `kind: output_variety, cause: output_budget`: the
 outputs repeat, so either the feature has that many or a symbol carries a count. The symbols (`observations`) show
 `ahead_1`, `ahead_2`, ...: an unbounded counter reached them, map it to classes or drop it. [revisions.py](mappers/revisions.py) keeps the relation instead of the number, `stale_review` when the review is
@@ -150,14 +151,14 @@ To get here an agent has to see that `rev` and `review_rev` cannot go into the s
 specification relates them: every submission is reviewed at its current revision.
 
 **Coauthors.** [adapter_coauthors.py](adapter_coauthors.py) is loaded with `same_as` the revisions level's adapter:
-alice on her own always sends the current revision, so the sample of stored traces replays the same and 2199 traces
+alice on her own always sends the current revision, so the sample of stored traces replays the same and 2239 traces
 carry over. The alphabet adds carol's two inputs, and learning gives 36 states in one job: the document's states, each
 with whether alice's and carol's revisions are current, as far as that changes an answer. The B5 property is
 violated by `edit[long] submit reject edit_carol`, which ends in `ok draft short`: carol's edit, based on revision
 0, replaces alice's revision 1, which carol never saw. In a draft the same edit answers `409 stale_rev`. B1 to B4
 are found again, now partly through carol's edits.
 
-Then `fuzz_values` sends, from each of the 36 states, mutations of the `short` text that no class covers (1616 runs).
+Then `fuzz_values` sends, from each of the 36 states, mutations of the `short` text that no class covers (1614 runs).
 One group deviates: with the `newline` mutation (`"Quarterly report: revenue up 4%.\r\nX"`) publishing answers
 `ok published short truncated`, an output the model never shows, where the class's own value gives `ok published
 short`. `run_word(candidate=...)` sends the same value again and reproduces it: B6.
@@ -175,11 +176,11 @@ From `python -m demo.docflow.run`; the numbers are the same on every run (fixed 
 
 | level | states | learning queries | queries for the level | refinement | bugs confirmed |
 |---|---|---|---|---|---|
-| coarse | 5 | 201 | 643 | split `edit` into `edit[short_long]`, `edit[empty]` | B1 |
-| middle | 6 | 202 | 735 | mapper keeps the error code, not the message | B1, B2 |
-| fine | 9 | 334 | 1152 | split `edit[short_long]` into `edit[short]`, `edit[long]` | B1, B2, B3 |
-| revisions | 15 | 538 | 2199 | a new adapter, with revisions; mapper keeps whether the review is stale, not how far | B1, B2, B3, B4 |
-| coauthors | 36 | 2022 | 7064 | none; a later adapter version, 2199 traces inherited | B1, B2, B3, B4, B5, B6 |
+| coarse | 5 | 212 | 642 | split `edit` into `edit[short_long]`, `edit[empty]` | B1 |
+| middle | 6 | 167 | 680 | mapper keeps the error code, not the message | B1, B2 |
+| fine | 9 | 263 | 1079 | split `edit[short_long]` into `edit[short]`, `edit[long]` | B1, B2, B3 |
+| revisions | 15 | 612 | 2239 | a new adapter, with revisions; mapper keeps whether the review is stale, not how far | B1, B2, B3, B4 |
+| coauthors | 36 | 1848 | 6869 | none; a later adapter version, 2239 traces inherited | B1, B2, B3, B4, B5, B6 |
 
 "Queries for the level" counts everything that level ran on the system: learning, the verify job, probes,
 determinism replays, candidate replays and, for coauthors, the inheritance check and the fuzzing. None of the

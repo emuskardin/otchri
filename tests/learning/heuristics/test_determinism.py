@@ -1,5 +1,5 @@
-"""A conflict whose runs used the same concrete inputs is replayed: modelling problem, system nondeterminism, or a
-run that does not recur."""
+"""A conflict's runs are replayed with their own concrete inputs: parameter classes that behave differently, a
+modelling problem, system nondeterminism, or a run that does not recur."""
 
 import textwrap
 import threading
@@ -37,12 +37,16 @@ SCRIPTED = textwrap.dedent("""
             return {{"msg": out, "id": uuid.uuid4().hex}}
 """)
 
+# The same target with a parameter that `go` ignores: both classes get the answer SCRIPT has for the run.
+SCRIPTED_PARAM = SCRIPTED.replace("@action()\n    def go(self):",
+                                  '@action(params={{"n": {{"small": 1, "big": 100}}}})\n    def go(self, n):')
+
 MSG = "def abstract(raw):\n    return raw['msg']\n"
 EVERYTHING = "import json\ndef abstract(raw):\n    return json.dumps(raw, sort_keys=True)\n"
 
 
-def _setup(project, tmp_path, script, mapper):
-    (tmp_path / "scripted.py").write_text(SCRIPTED.format(script=script))
+def _setup(project, tmp_path, script, mapper, source=SCRIPTED):
+    (tmp_path / "scripted.py").write_text(source.format(script=script))
     project.load_adapter(tmp_path / "scripted.py")
     (tmp_path / "mapper.py").write_text(mapper)
     project.set_mapper(tmp_path / "mapper.py")
@@ -69,7 +73,7 @@ def test_volatile_value_is_modelling(project, tmp_path):
     _, report = _conflict(project, ["A"], tmp_path, mapper=EVERYTHING)
     assert report["cause"] == "nondeterministic" and report["lean"] == "modelling"
     check = report["determinism_check"]
-    assert check["replays"] == 5 and len(check["outcomes"]) == 7  # each of the 7 runs is its own outcome
+    assert check["replays"] == 6 and len(check["outcomes"]) == 8  # each of the 8 runs is its own outcome
     diff = check["first_raw_difference"]
     assert [p["path"] for p in diff["paths"]] == ["id"] and diff["paths"][0]["new_in_every_run"]
 
@@ -80,14 +84,14 @@ def test_recurring_outcomes_point_at_the_system(project, tmp_path):
     assert report["cause"] == "nondeterministic" and report["lean"] == "system"
     check = report["determinism_check"]
     assert sorted(o["outputs"][-1] for o in check["outcomes"]) == ["A", "B"]
-    assert sum(o["runs"] for o in check["outcomes"]) == 7 and all(o["replays"] for o in check["outcomes"])
+    assert sum(o["runs"] for o in check["outcomes"]) == 8 and all(o["replays"] for o in check["outcomes"])
     msg = next(p for p in check["first_raw_difference"]["paths"] if p["path"] == "msg")
     assert msg["distinct_values"] == 2 and not msg["new_in_every_run"]
     assert "record_finding" in report["next"]
     # kept as a reproduced candidate: the rarer outcome, with every run that showed an outcome
     candidate = project.candidates.get(report["candidate"])
     assert candidate["status"] == "reproduced" and candidate["source"] == "nondeterminism"
-    assert len(candidate["run_ids"]) == 7
+    assert len(candidate["run_ids"]) == 8
 
     job = jobs.get()
     runs = [r for r in project.store.list_runs() if r.get("job_id") == job.id]
@@ -214,8 +218,8 @@ def test_inherited_disagreement_withdraws_only_the_inherited_trace(project, tmp_
     assert wait_job(jobs.start())["status"] == "done"
 
 
-def test_different_parameter_classes_are_not_replayed(project, tmp_path):
-    # A conflict between parameter classes is the input abstraction's: no replays, no new cause.
+def _load_param(project, tmp_path):
+    """Load a deterministic target whose two parameter classes behave differently."""
     (tmp_path / "param.py").write_text(textwrap.dedent("""
         from otchri.adapter import Adapter, action
 
@@ -230,8 +234,74 @@ def test_different_parameter_classes_are_not_replayed(project, tmp_path):
     project.load_adapter(tmp_path / "param.py")
     (tmp_path / "mapper.py").write_text(MSG)
     project.set_mapper(tmp_path / "mapper.py")
-    project.run_word(["go(n=small)"])
-    project.run_word(["go(n=big)"])
-    st = wait_job(JobRegistry(project).start(walks_per_state=2, walk_len=2))
-    report = st["refinement_report"]
-    assert report["cause"] == "input" and "determinism_check" not in report
+
+
+def _learn_after(project, words):
+    """Run each word once, then learn ``go``: the registry and the refinement report."""
+    for word in words:
+        project.run_word([word])
+    jobs = JobRegistry(project)
+    st = wait_job(jobs.start(alphabet=["go"], walks_per_state=2, walk_len=2))
+    assert st["status"] == "needs_refinement", st
+    assert st["refinement_report"]["kind"] == "conflict"
+    return jobs, st["refinement_report"]
+
+
+def test_classes_that_behave_differently_are_the_cause_once_both_runs_repeat(project, tmp_path):
+    # Each class always gets its own answer: both runs are replayed six times, repeat, and the classes are blamed.
+    _load_param(project, tmp_path)
+    _, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
+    assert report["cause"] == "input" and report["parameter_classes_differ"][0]["input"] == "go"
+    assert report["determinism_check"] == {"replays": 12, "replays_planned": 12}
+    assert "candidate" not in report
+    assert project.store.counts()["queries"] == 2 + 12
+
+
+def test_replays_cut_short_leave_the_cause_of_different_classes_open(project, tmp_path):
+    # The budget ends during the second run's replays: the report still names the classes, and says what is unproven.
+    _load_param(project, tmp_path)
+    project.set_budget(max_queries=2 + 6 + 1)
+    _, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
+    assert report["cause"] == "input" and "not ruled out" in report["explanation"]
+    check = report["determinism_check"]
+    assert check["replays"] == 7 and check["replays_planned"] == 12 and "BudgetExceeded" in check["replays_stopped"]
+    assert project.view().conflicts
+
+
+@pytest.mark.parametrize("second", ["small", "big"])
+def test_nondeterminism_is_found_whatever_classes_the_runs_drew(project, tmp_path, second):
+    # The target answers A, B, A, B, ... and ignores the parameter, so the class sent cannot explain the conflict.
+    # The report names the system's nondeterminism whether both runs sent the same class or not, with a candidate.
+    _setup(project, tmp_path, ["A", "B"], MSG, source=SCRIPTED_PARAM)
+    _, report = _learn_after(project, ["go(n=small)", f"go(n={second})"])
+    assert {report["a"]["symbol"], report["b"]["symbol"]} == {"A", "B"}
+    assert report["cause"] == "nondeterministic" and report["lean"] == "system"
+    assert "parameter_classes_differ" not in report
+    check = report["determinism_check"]
+    assert sorted(o["outputs"][-1] for o in check["outcomes"]) == ["A", "B"]
+    assert check["replays"] == 6 and all(o["replays"] for o in check["outcomes"])
+    assert project.candidates.get(report["candidate"])["status"] == "reproduced"
+
+
+def test_a_volatile_value_is_not_blamed_on_different_classes(project, tmp_path):
+    # The mapper keeps a fresh id, so the first run already fails to repeat: modelling, after its six replays only.
+    _setup(project, tmp_path, ["A"], EVERYTHING, source=SCRIPTED_PARAM)
+    _, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
+    assert report["cause"] == "nondeterministic" and report["lean"] == "modelling"
+    check = report["determinism_check"]
+    assert check["replays"] == 6 and check["inputs"] == ["go(n=small)"]
+    assert [p["path"] for p in check["first_raw_difference"]["paths"]] == ["id"]
+
+
+def test_a_run_of_another_class_that_does_not_recur_is_set_aside(project, tmp_path):
+    # Only the second run, the only one with its class, ever answers B. Its replays all answer A, so that run is set
+    # aside and learning goes on with one input for both classes.
+    _setup(project, tmp_path, ["A", "B"] + ["A"] * 50, MSG, source=SCRIPTED_PARAM)
+    jobs, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
+    assert report["cause"] == "not_reproduced"
+    check = report["determinism_check"]
+    (odd,) = check["not_reproduced"]
+    assert check["inputs"] == ["go(n=big)"] and project.store.run(odd)["status"] == NOT_REPRODUCED
+    assert not project.view().conflicts
+    st = wait_job(jobs.start(alphabet=["go"], walks_per_state=2, walk_len=2))
+    assert st["status"] == "done", st

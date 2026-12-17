@@ -127,7 +127,7 @@ async def refine(s: Session, report: dict[str, Any], mappers: list[str]) -> str:
                              suffixes=[word[step + 1:report["step"] + 1]])
         if probe["behaviour_classes"] < 2:
             raise RuntimeError(f"probe found no difference between the classes of {differ['input']}: {probe}")
-        split = await s.call("input_groups", split=differ["input"], groups=probe["suggested_groups"])
+        split = await s.call("input_partitioning", split=differ["input"], groups=probe["suggested_groups"])
         action = differ["input"].partition("[")[0]
         groups = sorted(i for i in split["inputs"] if i.partition("[")[0] == action)
         return f"input conflict on {differ['input']}: probe and split into {', '.join(groups)}"

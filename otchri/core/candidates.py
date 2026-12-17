@@ -76,7 +76,7 @@ class Candidates:
                 return c
         raise ValueError(f"no candidate {cid}: project_summary(section='candidates') lists them")
 
-    def _input_groups(self, expected: dict[str, Any], partition: dict[str, Any] | None) -> dict[str, Any] | None:
+    def _input_partition(self, expected: dict[str, Any], partition: dict[str, Any] | None) -> dict[str, Any] | None:
         """Resolve the groups used by this run, including groups fitted to its saved adapter."""
         if partition is None:
             return None
@@ -94,7 +94,7 @@ class Candidates:
 
     def _replay_context(self, expect: list[dict[str, Any]]) -> list[tuple[str | None, dict[str, Any] | None]]:
         """Compare only the mapper and input groups that can affect the expected run."""
-        return [(e.get("mapper_id"), self._input_groups(e, e.get("input_partition"))) for e in expect]
+        return [(e.get("mapper_id"), self._input_partition(e, e.get("input_partition"))) for e in expect]
 
     def expected_with_context(self, candidate: dict[str, Any]) -> list[dict[str, Any]]:
         """Recover missing replay context when the candidate's linked evidence agrees on it."""
@@ -119,8 +119,8 @@ class Candidates:
                 if key not in e and versions and key in versions[0]:
                     value = versions[0][key]
                     if key == "input_partition":
-                        groups = self._input_groups(e, value)
-                        agrees = all(self._input_groups(e, p.get(key)) == groups for p in versions[1:])
+                        groups = self._input_partition(e, value)
+                        agrees = all(self._input_partition(e, p.get(key)) == groups for p in versions[1:])
                     else:
                         agrees = all(p.get(key) == value for p in versions[1:])
                     if agrees:

@@ -73,25 +73,25 @@ def test_load_adapter_exposes_bare_action(project, tmp_path):
     ({"valid": {"code": 1}}, "group 'valid': 'code' must be a list of class names"),
     ({"valid": 1}, "group 'valid': give a parameter-to-classes object or a list of combinations"),
 ])
-def test_input_groups_explains_malformed_group_shapes(vault, groups, message):
+def test_input_partitioning_explains_malformed_group_shapes(vault, groups, message):
     # Malformed group shapes produce actionable MCP errors and leave the partition and query count intact.
     before = vault.store.counts()["queries"]
     rejected, current = call_tools(vault, [
-        ("input_groups", {"split": "open", "groups": groups}),
-        ("input_groups", {}),
+        ("input_partitioning", {"split": "open", "groups": groups}),
+        ("input_partitioning", {}),
     ])
     assert rejected.is_error and message in rejected.content[0].text
     assert current.structured_content["groups"] == {}
     assert vault.store.counts()["queries"] == before
 
 
-def test_probe_suggestion_can_be_passed_to_input_groups(vault):
+def test_probe_suggestion_can_be_passed_to_input_partitioning(vault):
     # Apply the group proposal from probe unchanged and verify it resolves the stored class conflict without queries.
     (probe,) = call_tools(vault, [("probe", {"kind": "params", "input": "open"})])
     groups = probe.structured_content["suggested_groups"]
     before = vault.store.counts()["queries"]
 
-    (split,) = call_tools(vault, [("input_groups", {"split": "open", "groups": groups})])
+    (split,) = call_tools(vault, [("input_partitioning", {"split": "open", "groups": groups})])
     assert set(split.structured_content["inputs"]) == {f"open[{name}]" for name in groups} | {"close", "take"}
     assert split.structured_content["view"]["conflicts"] == 0
     assert vault.store.counts()["queries"] == before
@@ -139,8 +139,8 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
     assert project.store.counts()["queries"] == queries_before
 
 
-@pytest.mark.parametrize("tool, args", [("runs", {}), ("input_groups", {}), ("project_summary", {"section": "budget"}),
-                                        ("project_summary", {})])
+@pytest.mark.parametrize("tool, args", [("runs", {}), ("input_partitioning", {}),
+                                        ("project_summary", {"section": "budget"}), ("project_summary", {})])
 def test_listing_tools_work_without_adapter(project, tool, args):
     # Verify run listing, budget status and the summary succeed before any adapter is loaded.
     (res,) = call_tools(project, [(tool, args)])

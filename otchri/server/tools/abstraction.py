@@ -19,7 +19,7 @@ def with_hint(summary: dict[str, Any]) -> dict[str, Any]:
     if summary.get("conflicts"):
         summary["next"] = ("The stored traces already conflict: learning an alphabet with these inputs stops before "
                            "its first query. start_learning reports the first conflict's cause without querying, or "
-                           "refine the inputs (probe, input_groups) or the mapper now.")
+                           "refine the inputs (probe, input_partitioning) or the mapper now.")
     return summary
 
 
@@ -66,7 +66,7 @@ def register(t: Tools) -> None:
             "A refused `same_as` still loads the adapter, without the earlier traces. Each version keeps its own "
             "input groups: loading it again restores them. A version loaded for the first time starts from the "
             "groups of `same_as`, or of the adapter it replaces; a class they do not cover gets a group of its "
-            "own, and the `input_groups` field lists groups added or dropped. `raw_limit` caps the characters "
+            "own, and the `input_partitioning` field lists groups added or dropped. `raw_limit` caps the characters "
             "shown per validation observation (null: all; 0: none).", target=True)
     def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
                      sample: int = 20, validate: bool = True,
@@ -115,8 +115,8 @@ def register(t: Tools) -> None:
             "job_status's merge_candidates; merging all of them, or naming the action, "
             "makes it one coarse input again. The groups belong to the current adapter version. Stored traces and "
             "scenarios are re-abstracted, without queries.")
-    def input_groups(split: str | None = None, groups: dict[str, Any] | None = None,
-                     merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:
+    def input_partitioning(split: str | None = None, groups: dict[str, Any] | None = None,
+                           merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:
         """List the current input groups, split an input, or merge groups of one action.
 
         :param split: Input to split.
@@ -147,7 +147,7 @@ def register(t: Tools) -> None:
             "messages): those must not reach the output symbols; with a mapper set, also says whether its symbols "
             "are stable. `params`: run `input` under each of its parameter classes, after each of `prefixes` and "
             "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
-            "input_groups(split=...). The reported outputs start at the probed input, after the prefix. "
+            "input_partitioning(split=...). The reported outputs start at the probed input, after the prefix. "
             "Inputs are abstract or concrete; an input that stands for several classes "
             "sends one of them at random, drawn once for all repeats or all classes compared and named in `sent` "
             "(volatility) or `prefix_sent`/`suffix_sent` (params), so spell a concrete one such as "

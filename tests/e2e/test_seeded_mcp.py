@@ -124,10 +124,10 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                     case "split":
                         classes = rng.sample(sorted(CLASSES), k=len(CLASSES))
                         groups = {"first": [{"code": classes[0]}], "rest": [{"code": code} for code in classes[1:]]}
-                        await tool("input_groups", split="open", groups=groups)
+                        await tool("input_partitioning", split="open", groups=groups)
                         partitions[active] = {"open": groups}
                     case "merge":
-                        await tool("input_groups", merge=["open"])
+                        await tool("input_partitioning", merge=["open"])
                         partitions[active] = {}
                     case "adapter":
                         active = 1 - active
@@ -151,7 +151,7 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                         before["steps"] += len(word)
                     case "invalid_group":
                         malformed = {rng.choice(["valid", "other"]): [rng.choice(sorted(CLASSES))]}
-                        await tool("input_groups", split="open", groups=malformed,
+                        await tool("input_partitioning", split="open", groups=malformed,
                                    error="each combination must be an object")
                     case "invalid_word":
                         await tool("run_word", inputs=["open(code=right)", f"missing_{seed}"], error="unknown input")
@@ -160,11 +160,11 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                                    error="unknown inputs")
                         assert (await tool("project_summary", section="jobs"))["jobs"] == []
 
-                assert (await tool("input_groups"))["groups"] == partitions[active]
+                assert (await tool("input_partitioning"))["groups"] == partitions[active]
                 used = (await tool("project_summary", section="budget"))["budget"]["used"]
                 assert (used["queries"], used["steps"]) == (before["queries"], before["steps"])
 
-            await tool("input_groups", split="open", groups={
+            await tool("input_partitioning", split="open", groups={
                 "good": {"code": ["right", "right_spaced"]}, "bad": {"code": ["wrong"]},
             })
             await tool("propose_scenarios", scenarios=[{"inputs": ["open[good]", "take", "close", "take"]}])

@@ -47,4 +47,4 @@ def merge_candidates(model: dict[str, Any], abstraction: InputAbstraction) -> di
     if not mergeable:
         return None
     return {"groups": mergeable, "note": "inputs of one action that act identically in every state: "
-                                         "input_groups(merge=...) them for a smaller model"}
+                                         "input_partitioning(merge=...) them for a smaller model"}

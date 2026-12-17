@@ -323,7 +323,7 @@ class JobProgress:
             tools.append("record_finding(candidate_id=...): the reproduced candidates, if the specification does "
                          "not allow them")
         if "merge_candidates" in notes:
-            tools.append("input_groups(merge=...): see merge_candidates")
+            tools.append("input_partitioning(merge=...): see merge_candidates")
         tools.append("check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules")
         if self.abstraction and any(self.abstraction.params.get(self.abstraction.resolve(a)[0])
                                     for a in self.params["alphabet"]):

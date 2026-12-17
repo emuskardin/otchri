@@ -21,8 +21,8 @@ def register(t: Tools) -> None:
     project, jobs = t.project, t.jobs
 
     @t.tool("Run abstract or concrete inputs from reset and store the trace. An abstract input (`edit`, or "
-            "`edit[group]` after input_groups) picks one of its parameter classes at random on each call; a concrete "
-            "input `edit(text=short, rev=old)` fixes them, and a parameter left out takes its first class. "
+            "`edit[group]` after input_partitioning) picks one of its parameter classes at random on each call; a "
+            "concrete input `edit(text=short, rev=old)` fixes them, and a parameter left out takes its first class. "
             "Returns mapped outputs, or raw "
             "observations with `raw=true` or before a mapper is loaded. `raw_limit=null` shows full observations. "
             "`candidate` instead replays a finding candidate (from check_model, fuzz_values, a property or a "

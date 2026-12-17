@@ -11,7 +11,7 @@ Rules:
 - When an input takes a value that may matter (a quantity, a role, a file content, a payload), declare
   its classes with @action(params=...) instead of hard-coding one value: Otchri draws a class per
   step, stores it, and reports a conflict when classes behave differently, which you resolve with
-  input_groups(split=...).
+  input_partitioning(split=...).
 - Fix every constant to its abstract input: an input sends the same value each time it runs. Entities
   of one kind each get their own constants and their own inputs: with two clients, one logs in as
   client_username_1 and the other as client_username_2, with inputs subscribe_client_1,

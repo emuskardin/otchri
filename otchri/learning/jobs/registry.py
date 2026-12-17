@@ -48,7 +48,7 @@ def differences(project: Project, job: LearningJob, *, adapter: bool = True) -> 
         changed = [sym for sym in p["alphabet"] if _classes(then, sym) != _classes(now, sym)]
         if changed:
             out.append(f"input groups: {job.id}'s inputs {changed} stand for other classes now (current inputs: "
-                       f"{sorted(now.symbols())}); input_groups(split=...) or (merge=...) restores them")
+                       f"{sorted(now.symbols())}); input_partitioning(split=...) or (merge=...) restores them")
     return out
 
 

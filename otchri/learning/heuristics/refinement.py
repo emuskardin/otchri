@@ -1,16 +1,17 @@
 """Evidence for abstraction refinement: what the agent is shown when the abstraction breaks.
 
 Three situations, each turned into a report built from stored concrete traces:
-  conflict        the same abstract input word gave two abstract outputs: input classes that behave differently, or,
-                  when the runs used the same concrete inputs, a modelling problem or the system's own
-                  nondeterminism (which ``determinism`` tells apart by replaying them);
+  conflict        the same abstract input word gave two abstract outputs: input classes that behave differently, a
+                  modelling problem or the system's own nondeterminism (which ``determinism`` tells apart by
+                  replaying the runs);
   output_variety  too many distinct output symbols: an id, timestamp or counter leaked in (most seen once), or a
                   feature with more outputs than the budget (they repeat);
   state_budget    the hypothesis outgrew the state budget: outputs too fine (symbols seen only once), a system that
                   counts without bound (a pump chain: repeating a segment keeps reaching new states), or a small budget.
 
 A conflict whose two runs chose different parameter classes for the same abstract input points at the input
-side: that input stands for classes that behave differently and should be split (``input_groups``).
+side, once both runs repeat their outputs: that input stands for classes that behave differently and should be split
+(``input_partitioning``).
 
 Two raw observations behind two symbols are shown by the changes that decide the symbol: each changed field whose
 value alone changes what the mapper gives either observation. Fields the mapper ignores are only counted.
@@ -226,7 +227,7 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
                                  "for them (parameter_classes_differ). The abstract input stands for classes that "
                                  "behave differently.")
         report["next"] = ("Split it: probe(kind='params') shows which classes behave alike, then "
-                          "input_groups(split=...) groups them. Stored traces are re-abstracted, so nothing is "
+                          "input_partitioning(split=...) groups them. Stored traces are re-abstracted, so nothing is "
                           "re-queried; then start_learning again.")
     else:
         report["cause"] = "output_or_reset"
@@ -483,7 +484,9 @@ def probe_params(project: Project, text: str, prefixes: list[list[str]] | None =
         "note": ("Combinations in one group behaved identically on every prefix and suffix tried. "
                  + ("One group: no evidence to split yet; try prefixes that reach other states."
                     if len(groups) == 1 else
-                    f"Pass suggested_groups (renamed as you like) to input_groups(split={text!r}, groups=...)."))
+                    f"Pass suggested_groups (renamed as you like) to input_partitioning(split={text!r}, groups=...). "
+                    "Each combination ran once per context: if the system may be nondeterministic, probe again "
+                    "before you split."))
                 + (" Behaviour is compared through the current mapper: classes it maps alike are grouped, even if "
                    "the system treats them differently in what the mapper leaves out, such as a stored size."
                    if mapper else " Outputs are raw: no mapper is set yet."),

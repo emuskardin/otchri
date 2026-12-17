@@ -54,6 +54,37 @@ These are settled. Do not reopen them without the maintainer.
 - **Demos:** the agent writes and refines the adapter and mapper through the tools. Hand-written ones are only test
   fixtures or scripted demos (DocFlow).
 
+## Open design decisions
+
+Not settled. Do not change the behaviour without the maintainer; add evidence here.
+
+### Should an action with parameter classes start fully split?
+
+Example: `edit` declares the text classes `short`, `long` and `empty`.
+
+| start | inputs | what happens |
+|---|---|---|
+| not split (now) | `edit`, a random class at each step | a conflict shows that classes behave differently; the agent probes, splits and learns again |
+| fully split | `edit[short]`, `edit[long]`, `edit[empty]` | each input always sends the same class; the agent merges those that behaved alike (`merge_candidates`) |
+
+- **For fully split:**
+  - A class that differs only later in the word is not missed by chance. With the text size left out of the outputs and
+    3 walks per state, fully split found DocFlow's B3 in 12 of 20 runs, and a group with 1 odd class in 16 in 5 of 20.
+    With 30 walks per state both found it.
+  - No conflict, probe, split and second job, and none of the up to 12 replays of such a conflict.
+  - It fits the rule that each abstract input sends the same constant every time.
+- **For not split:**
+  - Fewer inputs. Two parameters with four classes each make 16 inputs when fully split; a run should have 4–8.
+  - Fewer queries when many classes behave alike: with 16 equivalent texts and `empty`, 227 against 312. With only
+    `short`, `long` and `empty` the two cost the same (374 and 371).
+- **No longer an argument:** nondeterminism blamed on the classes. Both runs of a conflict are replayed first.
+- **Leaning:** fully split when an action has few class combinations, not split when it has many.
+- **Before deciding:** measure an action with two or three parameters, and find out why 4 of 20 fully split runs with 30
+  walks per state ended with 7 states instead of 9 (they still found B1 to B3).
+
+Measured on DocFlow on 2026-12-17 with a script outside the repository, before conflicts between classes were replayed;
+the "not split" counts now rise by up to 12 queries per such conflict.
+
 ## Code rules
 
 - **Imports:**
@@ -131,7 +162,7 @@ Jobs of earlier sessions are restored from the event log.
 | group | tools |
 |---|---|
 | Guide | `guide` (workflow, adapter, mapper); prompt `otchri_learn` |
-| Abstraction | `load_adapter` (versioned, validates every input; `same_as` reuses evidence), `set_mapper`, `input_groups` (split or merge parameter classes), `probe`, `propose_scenarios` |
+| Abstraction | `load_adapter` (versioned, validates every input; `same_as` reuses evidence), `set_mapper`, `input_partitioning` (split or merge parameter classes), `probe`, `propose_scenarios` |
 | Evidence and project | `run_word` (also replays candidates), `runs`, `observations`, `set_budget`, `record_finding` (finding, note, question, retracted), `project_summary` |
 | Learning | `start_learning` (KV or L#, one adapter or a batch over `adapters`, verify mode), `job_status`, `stop_job`, `diagnose_growth` |
 | Models | `get_hypothesis`, `query_model` (predict, path, distinguish), `check_model` (never, requires, absent_after, suspicious, same_state, equivalent), `fuzz_values` |
@@ -174,6 +205,25 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
 - bug: the `output_variety` cause guess calls a budget overrun `outputs_too_fine` on a small sample. The test
   `singletons >= max(2, distinct // 5)` fires when 3 of 13 symbols were seen once after 47 queries, although the
   outputs repeat. `test_state_budget` pins `seed=2` around it (`learning/heuristics/refinement.py`).
+
+**2026-12-17**
+- fix: a conflict whose runs drew different parameter classes is replayed too, each run six times with its own
+  classes. `cause: input` is given only when both runs repeat their outputs; the first run that does not is diagnosed
+  as nondeterminism, modelling or not reproduced, with a candidate when it is the system's.
+  - Bug: such a conflict was blamed on the classes without a replay, so the system's own nondeterminism was reported
+    as a partition to split, without evidence or a candidate, and a restart gave the same report. On a target that
+    answers at random, 8 of 17 conflicts were reported this way.
+  - An `input` conflict now costs up to 12 live queries. When they cannot finish, the report keeps `input` and says
+    nondeterminism is not ruled out.
+  - Runs that sent the same inputs are replayed six times too, before five (`REPLAYS`).
+  - The query counts in the DocFlow README are from a new run. Its learning counts still dated from before the
+    stored traces were compared first (2026-12-16).
+  - `probe(kind='params')` says in its note that each combination ran once per context
+    (`learning/heuristics/determinism.py`, `learning/jobs/job.py`, `learning/heuristics/refinement.py`).
+- change: the tool `input_groups` is named `input_partitioning`, after equivalence partitioning and the partition the
+  code already stores. So is the `load_adapter` result field that lists groups added or dropped. Arguments, groups and
+  stored projects are unchanged; there is no alias for the old name. Entries below use the old name
+  (`server/tools/abstraction.py`, `core/project.py`).
 
 **2026-12-16**
 - fix: an exception Python raises on a line of the adapter file, not a `raise` or `assert` the adapter wrote, is

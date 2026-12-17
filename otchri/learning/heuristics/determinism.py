@@ -1,18 +1,21 @@
 """Is a conflict the system's own nondeterminism? Replay the same concrete inputs and look.
 
 A conflict is one abstract input word with two abstract outputs. When the two runs chose different parameter classes,
-the input abstraction is the cause, and ``refine.conflict_report`` says so. When they chose the same classes, the
-concrete inputs were the same. On a deterministic target the same concrete inputs from reset give the same raw
-outputs, so a mapper that merges too much makes the model smaller but never causes a conflict. What is left:
+either the classes behave differently (the input abstraction is too coarse) or the system answered differently by
+itself. Each run is replayed with its own classes: only when both repeat their outputs are the classes the cause.
+
+Otherwise the same concrete inputs gave different outputs. On a deterministic target the same concrete inputs from
+reset give the same raw outputs, so a mapper that merges too much makes the model smaller but never causes a
+conflict. What is left:
 
   modelling   the mapper keeps a value that is new in every run (an id, a timestamp, a counter), the adapter varies
               its concrete inputs without declaring them as parameters, or reset() does not restore the initial state
   system      the target answers identical inputs differently: a bug (a race, a timing dependence, state that leaks
               between sessions) or nondeterminism it documents
 
-``check`` replays the conflicting word's concrete steps from reset on one worker, groups the recorded outputs, and
-compares raw observations at the first differing symbol. A value that is new in every run points at modelling. A
-few outcomes that recur point at the system. When a full check reproduces only one side, the other trace can be
+``check`` replays the concrete steps from reset on one worker, groups the recorded outputs, and compares raw
+observations at the first differing symbol. A value that is new in every run points at modelling. A few outcomes
+that recur point at the system. When a full check reproduces only one side, the other trace can be
 excluded from this adapter's evidence and remains available for inspection.
 """
 
@@ -23,12 +26,12 @@ from collections.abc import Callable
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
-from otchri.core.inputs import Combo
+from otchri.core.inputs import Combo, concrete_name
 from otchri.core.obstree import Conflict
 from otchri.core.project import BudgetExceeded, Project, Run
 from otchri.core.store import NOT_REPRODUCED
 
-REPLAYS = 5  # replays of a conflicting word; with the two conflicting runs, 7 runs to group
+REPLAYS = 6  # replays of each concrete word in a conflict: one word, or one per run when the classes differ
 PATHS_LIMIT = 12  # differing raw paths shown in a report
 VALUES_LIMIT = 3  # example values shown per path
 
@@ -110,22 +113,69 @@ def _raw_difference(runs: list[dict[str, Any]], step: int) -> dict[str, Any] | N
             "all_new_in_every_run": all(d["new_in_every_run"] for d in described)}
 
 
+def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, mapper_id: str,
+              check_running: Callable[[], None] | None, job_id: str | None
+              ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Replay the concrete inputs that some stored runs share, and group all their runs by outputs.
+
+    :param project: Project that runs and records the queries.
+    :param stored: Stored runs of the same concrete inputs.
+    :param replays: How many times to replay them.
+    :param mapper_id: Version that produced the output symbols.
+    :param check_running: Optional callback that raises when the job must stop.
+    :param job_id: Job that asked for the replays.
+    :return: The stored runs followed by the replays, and the evidence: the replays made and planned, the outcomes
+        with the most frequent first, and what stopped the replays early, if anything.
+    """
+    runs, error = list(stored), None
+    for _ in range(replays):
+        try:
+            run_id, outputs, raws = _replay(project, stored[0]["steps"], mapper_id, check_running, job_id)
+        except (BudgetExceeded, AdapterError, AdapterTimeout) as exc:
+            error = f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:200]
+            break
+        runs.append({"run_id": run_id, "replay": True, "raws": raws, "outputs": tuple(outputs)})
+    if check_running:
+        check_running()
+    groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    for r in runs:
+        groups.setdefault(r["outputs"], []).append(r)
+    first = _first_difference(list(groups))
+    outcomes = [{"outputs_from_step": first, "outputs": list(k[first:]), "runs": len(rs),
+                 "run_ids": [r["run_id"] for r in rs], "replays": sum(r["replay"] for r in rs)}
+                for k, rs in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
+    evidence: dict[str, Any] = {"replays": len(runs) - len(stored), "replays_planned": replays, "outcomes": outcomes}
+    if error:
+        evidence["replays_stopped"] = error
+    return runs, evidence
+
+
+def _first_difference(outputs: list[tuple[str, ...]]) -> int:
+    """The first step where output words of one length differ, or the last step when they are all equal."""
+    n = len(outputs[0])
+    return next((i for i in range(n) if len({o[i] for o in outputs}) > 1), n - 1)
+
+
 def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
           check_running: Callable[[], None] | None = None, job_id: str | None = None,
           replays: int = REPLAYS) -> dict[str, Any]:
-    """Replay a conflict whose runs used the same concrete inputs, and say whether it is the system's.
+    """Replay a conflict's runs with their own concrete inputs, and say whether it is the system's.
+
+    Runs that sent the same concrete inputs are replayed as one word. Runs that drew different parameter classes are
+    replayed one after the other: the classes explain the conflict only when both runs repeat their outputs. The
+    first run that does not is diagnosed like a conflict between identical inputs.
 
     :param project: Project holding the conflicting runs.
     :param conflict: Abstract word and the two runs that disagree on it.
-    :param report: The ``output_or_reset`` conflict report to extend.
+    :param report: The conflict report to extend (``conflict_report``).
     :param check_running: Optional callback that raises when the job must stop.
     :param job_id: Job that met the conflict.
-    :param replays: How many times to replay the word.
+    :param replays: How many times to replay each concrete word: the one both runs sent, or each run's own.
     :return: The conflict report with replay evidence and the resulting diagnosis, when available.
     """
     n = len(conflict.inputs)
     mapper_id = project._require_mapper()
-    runs: list[dict[str, Any]] = []
+    stored: list[dict[str, Any]] = []
     for run_id, symbol in ((conflict.known_run, conflict.known), (conflict.observed_run, conflict.observed)):
         if run_id is None:
             return report
@@ -134,52 +184,77 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
         if record is None or len(record["steps"]) < n or len(outputs) < n or outputs[-1] != symbol:
             return report
         prefix = record["steps"][:n]
-        runs.append({"run_id": run_id, "adapter_id": record["adapter_id"], "replay": False,
-                     "raws": [s["raw"] for s in prefix], "outputs": outputs,
-                     "steps": [(s["input"], s.get("params", {})) for s in prefix]})
-    steps = runs[0]["steps"]
-    error = None
-    for _ in range(replays):
-        try:
-            run_id, replay_outputs, raws = _replay(project, steps, mapper_id, check_running, job_id)
-        except (BudgetExceeded, AdapterError, AdapterTimeout) as exc:
-            error = f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:200]
-            break
-        runs.append({"run_id": run_id, "replay": True, "raws": raws, "outputs": tuple(replay_outputs)})
-    if check_running:
-        check_running()
+        stored.append({"run_id": run_id, "adapter_id": record["adapter_id"], "replay": False,
+                       "raws": [s["raw"] for s in prefix], "outputs": outputs,
+                       "steps": [(s["input"], s.get("params", {})) for s in prefix]})
+    if report["cause"] != "input":
+        runs, evidence = _replayed(project, stored, replays, mapper_id, check_running, job_id)
+        if "replays_stopped" in evidence:
+            return _incomplete(report, evidence)
+        return _diagnose(project, runs, report, evidence)
 
+    planned = replays * len(stored)
+    for i, run in enumerate(stored):
+        runs, evidence = _replayed(project, [run], replays, mapper_id, check_running, job_id)
+        if "replays_stopped" in evidence:
+            return _incomplete(report, {"replays": i * replays + evidence["replays"],
+                                        "replays_planned": planned, "replays_stopped": evidence["replays_stopped"]})
+        if len(evidence["outcomes"]) > 1:
+            evidence["inputs"] = [concrete_name(*step) for step in run["steps"]]
+            return _diagnose(project, runs, {k: v for k, v in report.items() if k != "parameter_classes_differ"},
+                             evidence)
+    return report | {
+        "determinism_check": {"replays": planned, "replays_planned": planned},
+        "explanation": report["explanation"] + (f" Each run was replayed {replays} times from reset with its "
+                                                "own classes and gave its own outputs every time."),
+    }
+
+
+def _incomplete(report: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """Keep a conflict's first diagnosis when its replays could not finish, and say what that leaves open.
+
+    :param report: The conflict report to extend.
+    :param evidence: The replays made and planned, and what stopped them.
+    :return: The report with the evidence and the next step.
+    """
+    open_question = (" The system's own nondeterminism is not ruled out." if report["cause"] == "input" else "")
+    return report | {
+        "determinism_check": evidence,
+        "explanation": report["explanation"] + (" The replay check was incomplete, so both original traces remain "
+                                                "evidence.") + open_question,
+        "next": ("Inspect determinism_check and the stored runs. Resolve any adapter or mapper error, or give "
+                 "the project more budget if it ran out, then retry the check by restarting learning."),
+    }
+
+
+def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, Any],
+              evidence: dict[str, Any]) -> dict[str, Any]:
+    """Say why runs of the same concrete inputs gave different outputs.
+
+    :param project: Project holding the runs.
+    :param runs: One or two conflicting runs, then their replays.
+    :param report: The conflict report to extend.
+    :param evidence: The runs grouped by outcome; extended with what the diagnosis found.
+    :return: The report with its cause, explanation and next step.
+    """
+    out = report | {"determinism_check": evidence}
     replayed = [r for r in runs if r["replay"]]
-    groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
-    for r in runs:
-        groups.setdefault(r["outputs"], []).append(r)
-    first = next((i for i in range(n) if len({k[i] for k in groups}) > 1), n - 1)
-    outcomes = [{"outputs_from_step": first, "outputs": list(k[first:]), "runs": len(rs),
-                 "run_ids": [r["run_id"] for r in rs], "replays": sum(r["replay"] for r in rs)}
-                for k, rs in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
-    evidence: dict[str, Any] = {"replays": len(replayed), "replays_planned": replays, "outcomes": outcomes}
-    if error:
-        evidence["replays_stopped"] = error
-    out = dict(report)
-    out["determinism_check"] = evidence
-    if error or not replayed:
-        out["explanation"] += " The replay check was incomplete, so both original traces remain evidence."
-        out["next"] = ("Inspect determinism_check and the stored runs. Resolve any adapter or mapper error, or give "
-                       "the project more budget if it ran out, then retry the check by restarting learning.")
-        return out
-
-    same_raw = json.dumps(runs[0]["raws"][-1], sort_keys=True) == json.dumps(runs[1]["raws"][-1], sort_keys=True)
+    outcomes = evidence["outcomes"]
+    first = outcomes[0]["outputs_from_step"]
+    other = next(r for r in runs if r["outputs"] != runs[0]["outputs"])
+    step = _first_difference([runs[0]["outputs"], other["outputs"]])
+    same_raw = json.dumps(runs[0]["raws"][step], sort_keys=True) == json.dumps(other["raws"][step], sort_keys=True)
     agreed = replayed[0]["outputs"]
-    if not same_raw and len(groups) == 2 and all(r["outputs"] == agreed for r in replayed):
-        odd = next(r for r in runs[:2] if r["outputs"] != agreed)
+    if not same_raw and len(outcomes) == 2 and all(r["outputs"] == agreed for r in replayed):
+        odd = next(r for r in runs if r["outputs"] != agreed)
         odd_id = odd["run_id"]
         if odd["adapter_id"] != project.adapter_id:
             excluded = project.revoke_inherited_run(odd_id)
             evidence["inherited_run"] = {"run_id": odd_id, "adapter_id": odd["adapter_id"], "excluded": excluded}
             return out | {
                 "cause": "inherited_evidence_mismatch",
-                "explanation": (f"All {len(replayed)} replays on the current adapter agreed with one side of the "
-                                f"conflict. Inherited run {odd_id} gave a different output under an earlier adapter."),
+                "explanation": (f"All {len(replayed)} replays on the current adapter gave the same outputs. Inherited "
+                                f"run {odd_id} gave a different output for the same inputs under an earlier adapter."),
                 "next": ("Restart learning. The current adapter has stopped reusing that run. Use runs(run_id) to "
                          "inspect the original and review the adapter change before reusing earlier traces."
                          if excluded else "Recheck the adapter's inheritance with load_adapter and same_as."),
@@ -190,8 +265,8 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
         evidence["not_reproduced"] = [odd_id]
         evidence["set_aside"] = [odd_id]
         out["explanation"] = (
-            f"The same concrete inputs, replayed {len(replayed)} times from reset, always gave the outputs of the "
-            f"other run. Run {odd_id} did not recur. Either the target is nondeterministic "
+            f"The concrete inputs of run {odd_id}, replayed {len(replayed)} times from reset, always gave the same "
+            f"other outputs. Run {odd_id} did not recur. Either the target is nondeterministic "
             "but rarely (a race that seldom fires, which can be a bug), or that run started from state an earlier "
             "query left behind (a reset that does not restore everything).")
         out["next"] = (
@@ -204,12 +279,17 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     diff = _raw_difference(runs, first)
     evidence["first_raw_difference"] = diff
     out["cause"] = "nondeterministic"
-    head = (f"The same concrete inputs from reset gave {len(groups)} different outcomes in {len(runs)} runs (the two "
-            f"conflicting runs and {len(replayed)} replays). This is not an abstraction that merges too much: on a "
-            "deterministic target identical inputs give identical outputs. It is either a modelling problem (the "
-            "mapper keeps a value that changes by itself, the adapter varies concrete inputs it does not declare, "
-            "or reset() leaves state behind) or the target's own nondeterminism, which can be a bug (a race, a "
-            "timing dependence, state that leaks) or behaviour it documents. ")
+    stored = len(runs) - len(replayed)
+    conflicting = "the two conflicting runs" if stored == 2 else f"run {runs[0]['run_id']}"
+    head = ("" if stored == 2 else
+            f"The conflicting runs drew different parameter classes, but run {runs[0]['run_id']} does not repeat its "
+            "outputs with its own, so the classes are not shown to be the cause: do not split them on this. ")
+    head += (f"The same concrete inputs from reset gave {len(outcomes)} different outcomes in {len(runs)} runs "
+             f"({conflicting} and {len(replayed)} replays). This is not an abstraction that merges too much: on a "
+             "deterministic target identical inputs give identical outputs. It is either a modelling problem (the "
+             "mapper keeps a value that changes by itself, the adapter varies concrete inputs it does not declare, "
+             "or reset() leaves state behind) or the target's own nondeterminism, which can be a bug (a race, a "
+             "timing dependence, state that leaks) or behaviour it documents. ")
     if same_raw or diff is None:
         out["lean"] = "modelling"
         out["explanation"] = head + ("The same raw observation produced different symbols at the conflict. "
@@ -225,7 +305,7 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
                        "deterministically. Then restart learning.")
     else:
         out["lean"] = "system"
-        out["explanation"] = head + (f"The runs fall into {len(groups)} recurring outcomes, first differing at step "
+        out["explanation"] = head + (f"The runs fall into {len(outcomes)} recurring outcomes, first differing at step "
                                      f"{diff['step']} (see first_raw_difference): the target, or a reset that leaks "
                                      "state, chooses between behaviours for identical inputs.")
         out["next"] = (

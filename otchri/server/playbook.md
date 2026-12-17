@@ -8,7 +8,7 @@ The tools come in groups:
 
 - **Guide**: `guide` (`workflow`: this text; `adapter`, `mapper`: the contracts).
 - **Abstraction**, what learning sees: `load_adapter` (inputs, validated on load), `set_mapper` (outputs),
-  `input_groups` (split or merge parameter classes), `probe` (evidence for those choices), `propose_scenarios`.
+  `input_partitioning` (split or merge parameter classes), `probe` (evidence for those choices), `propose_scenarios`.
 - **Evidence and project**: `run_word`, `runs`, `observations`, `project_summary`, `set_budget`,
   `record_finding`.
 - **Learning jobs**: `start_learning`, `job_status`, `stop_job`, `diagnose_growth`.
@@ -60,32 +60,35 @@ candidates the specification allows. `project_summary(section='candidates')` lis
    `start_learning(verify=job_id, oracle={walks_per_state: ...})` tests it without learning again and ends
    `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. A finished job
    lists `next_tools`. Verification uses the saved model's bounds. Review `merge_candidates` for inputs you can
-   combine with `input_groups(merge=...)`.
+   combine with `input_partitioning(merge=...)`.
 
 ## Refinement
 
 5. **Refine on evidence.** For `needs_refinement`, read the report and follow its `next` field. Restart
    after the smallest change that explains the evidence. Stored traces can be reused.
 
-   - For `input`, run `probe(kind='params', input=...)` and pass its `suggested_groups` directly as
-     `input_groups(split=..., groups=...)`. Omit `groups` to split into one group per class combination.
+   - `input` means the runs drew different parameter classes and each run, replayed with its own, repeated
+     its outputs: the classes behave differently. Run `probe(kind='params', input=...)` and pass its
+     `suggested_groups` directly as `input_partitioning(split=..., groups=...)`. Omit `groups` to split into one group
+     per class combination.
      For named groups, pass an object keyed by group name. For example, with classes `one`, `many`, and `zero`,
-     use `input_groups(split='set_value', groups={'positive': {'value': ['one', 'many']}, 'zero': {'value': ['zero']}})`.
+     use `input_partitioning(split='set_value', groups={'positive': {'value': ['one', 'many']}, 'zero': {'value': ['zero']}})`.
      Each group can also list explicit combinations, such as `[{'value': 'one'}, {'value': 'many'}]`.
    - For `outputs_too_fine`, remove the noisy field. For `output_budget`, the outputs repeat: raise
      `limits.max_outputs` (default 40), or make the mapper coarser if it tells apart more than the feature needs.
      A report's `raw_diff` lists the raw fields that alone change the symbol; `changes_mapper_ignores` counts the others.
-   - A conflict whose runs used the same concrete inputs is replayed from reset (`determinism_check`). Identical
-     inputs should give identical outputs, so it is either a modelling problem or the system's own
-     nondeterminism, and that can be a bug. `nondeterministic` with `lean: modelling`: values new in every run
-     (ids, timestamps) reached the symbols, or the adapter varies what it sends; fix the mapper or adapter.
-     `lean: system`: the target chose between recurring outcomes for the same inputs. Decide from the
-     specification whether that is allowed; if not, `record_finding(candidate_id=...)` with the report's
-     `candidate`, then make learning deterministic again (control the cause in the adapter, or merge the outcomes in the
-     mapper and say so). `not_reproduced` means the completed replay check agreed with one side and set the odd run
-     aside. Restart and watch for that behavior to recur. `inherited_evidence_mismatch` means replays on the current
-     adapter contradicted an inherited run. Follow the report's `next` field to restart or recheck inheritance.
-     An incomplete replay check keeps both original runs as evidence. Read any run with `runs(run_id)`.
+   - Every conflict's runs are replayed six times from reset with their own concrete inputs (`determinism_check`; its
+     `inputs` name them when the runs drew different classes). When a run does not repeat itself, the classes are not
+     the cause: do not split. Identical inputs should give identical outputs, so it is either a modelling problem or
+     the system's own nondeterminism, and that can be a bug. `nondeterministic` with `lean: modelling`: values new in
+     every run (ids, timestamps) reached the symbols, or the adapter varies what it sends; fix the mapper or adapter.
+     `lean: system`: the target chose between recurring outcomes for the same inputs. Decide from the specification
+     whether that is allowed; if not, `record_finding(candidate_id=...)` with the report's `candidate`, then make
+     learning deterministic again (control the cause in the adapter, or merge the outcomes in the mapper and say so).
+     `not_reproduced` means all replays of a run agreed with each other and not with it; that run is set aside.
+     Restart and watch for that behavior to recur. `inherited_evidence_mismatch` means replays on the current adapter
+     contradicted an inherited run. Follow the report's `next` field to restart or recheck inheritance. An incomplete
+     replay check keeps both original runs as evidence. Read any run with `runs(run_id)`.
    - For `unbounded_state`, read the included `diagnosis` or run `diagnose_growth(job_id)` if the report only
      lists candidate segments. Leave out the counting inputs or bound the count. Use `checks={bounds}` when inputs
      determine the count, and track observed values in the adapter otherwise. See `guide('adapter')` for

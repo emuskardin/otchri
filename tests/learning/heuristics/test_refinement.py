@@ -67,9 +67,9 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     source = VAULT.replace('"wrong": "0000"}', '"wrong": "0000", "short": "12"}')
     (tmp_path / "vault2.py").write_text(source)
     loaded = vault.load_adapter(tmp_path / "vault2.py", same_as=vault.adapter_id)
-    assert loaded["input_groups"]["new_groups"] == {"open": ["open[short]"]}
-    assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_groups"]["inputs"])
-    assert sorted(loaded["inputs"]) == loaded["input_groups"]["inputs"]
+    assert loaded["input_partitioning"]["new_groups"] == {"open": ["open[short]"]}
+    assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_partitioning"]["inputs"])
+    assert sorted(loaded["inputs"]) == loaded["input_partitioning"]["inputs"]
     # a job on the new version keeps the groups it learned with, the fitted class included
     fitted = jobs.start(alphabet=["open[short]", "take"], walks_per_state=2, walk_len=2)
     _wait(fitted)
@@ -166,20 +166,20 @@ def test_full_split_reports_merge_candidates(vault):
 def test_tools_over_mcp(vault, tmp_path):
     # Exercise MCP parameter probing, splitting, execution, and merging and verify the returned input symbols.
     load = ("load_adapter", {"path": str(tmp_path / "vault.py"), "validate": False})
-    read_groups = ("input_groups", {})
+    read_groups = ("input_partitioning", {})
     probe, _, split, active, grouped, repeated, runs, merged, coarse, reloaded, both = call_tools(vault, [
         ("probe", {"kind": "params", "input": "open", "prefixes": [["close"]], "suffixes": [["take"]]}),
         load,
-        ("input_groups", {"split": "open", "groups": {"right": {"code": ["right", "right_spaced"]},
+        ("input_partitioning", {"split": "open", "groups": {"right": {"code": ["right", "right_spaced"]},
                                                       "wrong": {"code": ["wrong"]}}}),
         read_groups,
         load,
         load,
         ("run_word", {"inputs": ["open[wrong]", "take"]}),
-        ("input_groups", {"merge": ["open[right]", "open[wrong]"]}),
+        ("input_partitioning", {"merge": ["open[right]", "open[wrong]"]}),
         read_groups,
         load,
-        ("input_groups", {"split": "open", "merge": ["open"]}),
+        ("input_partitioning", {"split": "open", "merge": ["open"]}),
     ])
     assert probe.structured_content["behaviour_classes"] == 2
     assert all(len(run["outputs"]) == 2 for run in probe.structured_content["runs"])
