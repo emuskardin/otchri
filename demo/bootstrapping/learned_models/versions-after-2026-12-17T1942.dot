@@ -1,0 +1,31 @@
+// Otchri learned by Otchri: adapter versions and trace reuse with same_as
+// Learned 2026-12-17T19:42:28+01:00 on commit 075a595 with the fixes of 2026-12-17 applied
+// 7 states, 54 live queries, 194 answered by stored traces
+// Edge labels: input / reply | <current adapter> open<input groups> traces=<evidence under the current mapper>
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="load_a / loaded | a open traces=some+conflict"];
+  s0 -> s0 [label="load_a2 / unknown-same_as | None open traces=no-view\nload_b / unknown-same_as | None open traces=no-view\nload_zero / bad-sample | None open traces=no-view\nrestart / exit0 | None open traces=no-view\nrun / no-adapter | None open traces=no-view"];
+  s1 -> s1 [label="load_a / loaded | a open traces=some+conflict\nload_zero / bad-sample | a open traces=some+conflict\nrestart / exit0 | a open traces=some+conflict"];
+  s1 -> s2 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s1 -> s3 [label="load_b / loaded:reused | b open traces=some+conflict"];
+  s1 -> s4 [label="run / complete:yes,yes | a open traces=some+conflict"];
+  s2 -> s1 [label="load_a / loaded | a open traces=some+conflict"];
+  s2 -> s2 [label="load_a2 / loaded:reused | a2 open traces=some+conflict\nload_zero / bad-sample | a2 open traces=some+conflict\nrestart / exit0 | a2 open traces=some+conflict\nrun / complete:yes,yes | a2 open traces=some+conflict"];
+  s2 -> s3 [label="load_b / loaded:reused | b open traces=some+conflict"];
+  s3 -> s1 [label="load_a / loaded | a open traces=some+conflict"];
+  s3 -> s2 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s3 -> s3 [label="load_b / loaded:reused | b open traces=some+conflict\nload_zero / bad-sample | b open traces=some+conflict\nrestart / exit0 | b open traces=some+conflict\nrun / complete:yes,no | b open traces=some+conflict"];
+  s4 -> s4 [label="load_a / loaded | a open traces=some+conflict\nload_zero / bad-sample | a open traces=some+conflict\nrestart / exit0 | a open traces=some+conflict\nrun / complete:yes,yes | a open traces=some+conflict"];
+  s4 -> s5 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s4 -> s6 [label="load_b / loaded:same_as-refused | b open traces=some+conflict"];
+  s5 -> s4 [label="load_a / loaded | a open traces=some+conflict"];
+  s5 -> s5 [label="load_a2 / loaded:reused | a2 open traces=some+conflict\nload_zero / bad-sample | a2 open traces=some+conflict\nrestart / exit0 | a2 open traces=some+conflict\nrun / complete:yes,yes | a2 open traces=some+conflict"];
+  s5 -> s6 [label="load_b / loaded:same_as-refused | b open traces=some+conflict"];
+  s6 -> s4 [label="load_a / loaded | a open traces=some+conflict"];
+  s6 -> s5 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s6 -> s6 [label="load_b / loaded:same_as-refused | b open traces=some+conflict\nload_zero / bad-sample | b open traces=some+conflict\nrestart / exit0 | b open traces=some+conflict\nrun / complete:yes,no | b open traces=some+conflict"];
+}

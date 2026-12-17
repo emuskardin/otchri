@@ -1,0 +1,42 @@
+// Otchri learned by Otchri: input groups across adapter versions
+// Learned 2026-12-17T19:42:57+01:00 on commit 075a595 with the fixes of 2026-12-17 applied
+// 11 states, 73 live queries, 320 answered by stored traces
+// Edge labels: input / reply | <current adapter> open<input groups> traces=<evidence under the current mapper>
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="load_a / loaded | a open traces=some+conflict"];
+  s0 -> s0 [label="load_a2 / unknown-same_as | None open traces=no-view\nload_zero / bad-sample | None open traces=no-view\nmerge / no-adapter | None open traces=no-view\nrestart / exit0 | None open traces=no-view\nsplit / no-adapter | None open traces=no-view"];
+  s1 -> s1 [label="load_a / loaded | a open traces=some+conflict\nload_zero / bad-sample | a open traces=some+conflict\nmerge / groups | a open traces=some+conflict\nrestart / exit0 | a open traces=some+conflict"];
+  s1 -> s2 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s1 -> s3 [label="split / groups | a open[right][wrong] traces=some"];
+  s2 -> s4 [label="load_a / loaded | a open traces=some+conflict"];
+  s2 -> s2 [label="load_a2 / loaded:reused | a2 open traces=some+conflict\nload_zero / bad-sample | a2 open traces=some+conflict\nmerge / groups | a2 open traces=some+conflict\nrestart / exit0 | a2 open traces=some+conflict"];
+  s2 -> s5 [label="split / groups | a2 open[blank][right][wrong] traces=some"];
+  s3 -> s3 [label="load_a / loaded | a open[right][wrong] traces=some\nload_zero / bad-sample | a open[right][wrong] traces=some\nrestart / exit0 | a open[right][wrong] traces=some\nsplit / groups | a open[right][wrong] traces=some"];
+  s3 -> s6 [label="load_a2 / loaded:reused | a2 open[blank][right][wrong] traces=some"];
+  s3 -> s1 [label="merge / groups | a open traces=some+conflict"];
+  s4 -> s4 [label="load_a / loaded | a open traces=some+conflict\nload_zero / bad-sample | a open traces=some+conflict\nmerge / groups | a open traces=some+conflict\nrestart / exit0 | a open traces=some+conflict"];
+  s4 -> s2 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s4 -> s7 [label="split / groups | a open[right][wrong] traces=some"];
+  s5 -> s8 [label="load_a / loaded | a open traces=some+conflict"];
+  s5 -> s5 [label="load_a2 / loaded:reused | a2 open[blank][right][wrong] traces=some\nload_zero / bad-sample | a2 open[blank][right][wrong] traces=some\nrestart / exit0 | a2 open[blank][right][wrong] traces=some\nsplit / groups | a2 open[blank][right][wrong] traces=some"];
+  s5 -> s2 [label="merge / groups | a2 open traces=some+conflict"];
+  s6 -> s9 [label="load_a / loaded | a open[right][wrong] traces=some"];
+  s6 -> s6 [label="load_a2 / loaded:reused | a2 open[blank][right][wrong] traces=some\nload_zero / bad-sample | a2 open[blank][right][wrong] traces=some\nrestart / exit0 | a2 open[blank][right][wrong] traces=some\nsplit / groups | a2 open[blank][right][wrong] traces=some"];
+  s6 -> s10 [label="merge / groups | a2 open traces=some+conflict"];
+  s7 -> s7 [label="load_a / loaded | a open[right][wrong] traces=some\nload_zero / bad-sample | a open[right][wrong] traces=some\nrestart / exit0 | a open[right][wrong] traces=some\nsplit / groups | a open[right][wrong] traces=some"];
+  s7 -> s10 [label="load_a2 / loaded:reused | a2 open traces=some+conflict"];
+  s7 -> s4 [label="merge / groups | a open traces=some+conflict"];
+  s8 -> s8 [label="load_a / loaded | a open traces=some+conflict\nload_zero / bad-sample | a open traces=some+conflict\nmerge / groups | a open traces=some+conflict\nrestart / exit0 | a open traces=some+conflict"];
+  s8 -> s5 [label="load_a2 / loaded:reused | a2 open[blank][right][wrong] traces=some"];
+  s8 -> s9 [label="split / groups | a open[right][wrong] traces=some"];
+  s9 -> s9 [label="load_a / loaded | a open[right][wrong] traces=some\nload_zero / bad-sample | a open[right][wrong] traces=some\nrestart / exit0 | a open[right][wrong] traces=some\nsplit / groups | a open[right][wrong] traces=some"];
+  s9 -> s6 [label="load_a2 / loaded:reused | a2 open[blank][right][wrong] traces=some"];
+  s9 -> s8 [label="merge / groups | a open traces=some+conflict"];
+  s10 -> s7 [label="load_a / loaded | a open[right][wrong] traces=some"];
+  s10 -> s10 [label="load_a2 / loaded:reused | a2 open traces=some+conflict\nload_zero / bad-sample | a2 open traces=some+conflict\nmerge / groups | a2 open traces=some+conflict\nrestart / exit0 | a2 open traces=some+conflict"];
+  s10 -> s6 [label="split / groups | a2 open[blank][right][wrong] traces=some"];
+}

@@ -1,0 +1,72 @@
+// Otchri learned by Otchri: budget limits and the runs that spend them
+// Learned 2026-12-17T18:56:47+01:00 on commit 075a595 with the fixes of 2026-12-17 applied
+// 20 states, 619 live queries, 36 answered by stored traces
+// Edge labels: input / reply | <limit>=left, spent or over, for each limit that is set
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="lift_queries / set | no limits\nlook / set | no limits\nrestart / exit0 | no limits"];
+  s0 -> s1 [label="limit_queries / set | queries=left"];
+  s0 -> s2 [label="limit_steps / set | steps=left"];
+  s0 -> s3 [label="run / ran:complete | no limits"];
+  s1 -> s0 [label="lift_queries / set | no limits"];
+  s1 -> s1 [label="limit_queries / set | queries=left\nlook / set | queries=left\nrestart / exit0 | queries=left"];
+  s1 -> s4 [label="limit_steps / set | queries=left steps=left"];
+  s1 -> s5 [label="run / ran:complete | queries=left"];
+  s2 -> s2 [label="lift_queries / set | steps=left\nlimit_steps / set | steps=left\nlook / set | steps=left\nrestart / exit0 | steps=left"];
+  s2 -> s4 [label="limit_queries / set | queries=left steps=left"];
+  s2 -> s6 [label="run / ran:complete | steps=left"];
+  s3 -> s3 [label="lift_queries / set | no limits\nlook / set | no limits\nrestart / exit0 | no limits"];
+  s3 -> s5 [label="limit_queries / set | queries=left"];
+  s3 -> s6 [label="limit_steps / set | steps=left"];
+  s3 -> s7 [label="run / ran:complete | no limits"];
+  s4 -> s2 [label="lift_queries / set | steps=left"];
+  s4 -> s4 [label="limit_queries / set | queries=left steps=left\nlimit_steps / set | queries=left steps=left\nlook / set | queries=left steps=left\nrestart / exit0 | queries=left steps=left"];
+  s4 -> s8 [label="run / ran:complete | queries=left steps=left"];
+  s5 -> s3 [label="lift_queries / set | no limits"];
+  s5 -> s5 [label="limit_queries / set | queries=left\nlook / set | queries=left\nrestart / exit0 | queries=left"];
+  s5 -> s8 [label="limit_steps / set | queries=left steps=left"];
+  s5 -> s9 [label="run / ran:complete | queries=spent"];
+  s6 -> s6 [label="lift_queries / set | steps=left\nlimit_steps / set | steps=left\nlook / set | steps=left\nrestart / exit0 | steps=left"];
+  s6 -> s8 [label="limit_queries / set | queries=left steps=left"];
+  s6 -> s10 [label="run / ran:complete | steps=spent"];
+  s7 -> s7 [label="lift_queries / set | no limits\nlook / set | no limits\nrestart / exit0 | no limits"];
+  s7 -> s9 [label="limit_queries / set | queries=spent"];
+  s7 -> s10 [label="limit_steps / set | steps=spent"];
+  s7 -> s11 [label="run / ran:complete | no limits"];
+  s8 -> s6 [label="lift_queries / set | steps=left"];
+  s8 -> s8 [label="limit_queries / set | queries=left steps=left\nlimit_steps / set | queries=left steps=left\nlook / set | queries=left steps=left\nrestart / exit0 | queries=left steps=left"];
+  s8 -> s12 [label="run / ran:complete | queries=spent steps=spent"];
+  s9 -> s7 [label="lift_queries / set | no limits"];
+  s9 -> s9 [label="limit_queries / set | queries=spent\nlook / set | queries=spent\nrestart / exit0 | queries=spent"];
+  s9 -> s12 [label="limit_steps / set | queries=spent steps=spent"];
+  s9 -> s13 [label="run / refused:queries | queries=spent"];
+  s10 -> s10 [label="lift_queries / set | steps=spent\nlimit_steps / set | steps=spent\nlook / set | steps=spent\nrestart / exit0 | steps=spent"];
+  s10 -> s12 [label="limit_queries / set | queries=spent steps=spent"];
+  s10 -> s14 [label="run / refused:steps | steps=spent"];
+  s11 -> s11 [label="lift_queries / set | no limits\nlook / set | no limits\nrestart / exit0 | no limits\nrun / (bounded) | no limits"];
+  s11 -> s15 [label="limit_queries / set | queries=over"];
+  s11 -> s16 [label="limit_steps / set | steps=over"];
+  s12 -> s10 [label="lift_queries / set | steps=spent"];
+  s12 -> s12 [label="limit_queries / set | queries=spent steps=spent\nlimit_steps / set | queries=spent steps=spent\nlook / set | queries=spent steps=spent\nrestart / exit0 | queries=spent steps=spent"];
+  s12 -> s17 [label="run / refused:queries | queries=spent steps=spent"];
+  s13 -> s18 [label="lift_queries / set | no limits"];
+  s13 -> s13 [label="limit_queries / set | queries=spent\nlook / set | queries=spent\nrestart / exit0 | queries=spent\nrun / (bounded) | queries=spent"];
+  s13 -> s17 [label="limit_steps / set | queries=spent steps=spent"];
+  s14 -> s14 [label="lift_queries / set | steps=spent\nlimit_steps / set | steps=spent\nlook / set | steps=spent\nrestart / exit0 | steps=spent\nrun / (bounded) | steps=spent"];
+  s14 -> s17 [label="limit_queries / set | queries=spent steps=spent"];
+  s15 -> s11 [label="lift_queries / set | no limits"];
+  s15 -> s15 [label="limit_queries / set | queries=over\nlook / set | queries=over\nrestart / exit0 | queries=over\nrun / (bounded) | queries=over"];
+  s15 -> s19 [label="limit_steps / set | queries=over steps=over"];
+  s16 -> s16 [label="lift_queries / set | steps=over\nlimit_steps / set | steps=over\nlook / set | steps=over\nrestart / exit0 | steps=over\nrun / (bounded) | steps=over"];
+  s16 -> s19 [label="limit_queries / set | queries=over steps=over"];
+  s17 -> s14 [label="lift_queries / set | steps=spent"];
+  s17 -> s17 [label="limit_queries / set | queries=spent steps=spent\nlimit_steps / set | queries=spent steps=spent\nlook / set | queries=spent steps=spent\nrestart / exit0 | queries=spent steps=spent\nrun / (bounded) | queries=spent steps=spent"];
+  s18 -> s18 [label="lift_queries / set | no limits\nlook / set | no limits\nrestart / exit0 | no limits\nrun / (bounded) | no limits"];
+  s18 -> s13 [label="limit_queries / set | queries=spent"];
+  s18 -> s14 [label="limit_steps / set | steps=spent"];
+  s19 -> s16 [label="lift_queries / set | steps=over"];
+  s19 -> s19 [label="limit_queries / set | queries=over steps=over\nlimit_steps / set | queries=over steps=over\nlook / set | queries=over steps=over\nrestart / exit0 | queries=over steps=over\nrun / (bounded) | queries=over steps=over"];
+}
