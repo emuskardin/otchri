@@ -10,7 +10,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "aalpy>=2.0.0",
+    "aalpy>=2.0.1",
     "mcp[cli]>=2.3.0",
 ]
 
@@ -35,9 +35,6 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
-
-[tool.uv.sources]
-aalpy = { url = "https://github.com/DES-Lab/AALpy/archive/master.zip" }
 
 [dependency-groups]
 dev = [

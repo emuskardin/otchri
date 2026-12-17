@@ -5,6 +5,8 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
 ## 2026-12-17
 
+- change: AALpy comes from its release 2.0.1 on PyPI instead of its master branch, since the release has the fixes Otchri
+  needs (`pyproject.toml`, `README.md`). Its code is the same as that of the master build used until now.
 - fix: two problems found in a review of `fa5d8fb`, both confirmed by running them.
   - Bug: a question from a project that an older version wrote could become a finding although no run had shown its
     candidate, also when its replay had missed, and another miss then saved it as reproduced. Candidates saved before
