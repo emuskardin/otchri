@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis import replay
-from otchri.core.candidates import DISMISSED, RECORDED, shown
+from otchri.core.candidates import DISMISSED, candidates_of, shown
 from otchri.server.context import DEFAULT_RAW_LIMIT, RawLimit, Tools, clip, label
 
 
@@ -93,18 +93,19 @@ def register(t: Tools) -> None:
         """
         return project.view().summary(top=top, terminal=project.terminal_outputs())
 
-    @t.tool("Set budget limits (max_queries, max_steps, max_wall_s); null removes a limit. Returns usage, limits "
-            "and what remains.")
-    def set_budget(max_queries: int | None = None, max_steps: int | None = None,
-                   max_wall_s: float | None = None) -> dict[str, Any]:
+    @t.tool("Set budget limits (max_queries, max_steps, max_wall_s). A limit you leave out stays as it is; null "
+            "removes it. Returns usage, limits and what remains.")
+    def set_budget(max_queries: int | Literal["keep"] | None = "keep", max_steps: int | Literal["keep"] | None = "keep",
+                   max_wall_s: float | Literal["keep"] | None = "keep") -> dict[str, Any]:
         """Update the project's execution limits.
 
-        :param max_queries: Maximum reset queries, or None to remove the limit.
-        :param max_steps: Maximum dispatched steps, or None to remove the limit.
-        :param max_wall_s: Maximum cumulative run time, or None to remove the limit.
+        :param max_queries: Maximum reset queries, None to remove the limit, or ``keep``.
+        :param max_steps: Maximum dispatched steps, None to remove the limit, or ``keep``.
+        :param max_wall_s: Maximum cumulative run time, None to remove the limit, or ``keep``.
         :return: Current usage, limits, and remaining budget.
         """
-        return project.set_budget(max_queries=max_queries, max_steps=max_steps, max_wall_s=max_wall_s)
+        given = {"max_queries": max_queries, "max_steps": max_steps, "max_wall_s": max_wall_s}
+        return project.set_budget(**{k: v for k, v in given.items() if v != "keep"})
 
     @t.tool("Save a confirmed `finding` with replay evidence, a `note`, an open `question`, or a `retracted` "
             "entry. Pass `id` to update an existing entry: what you leave out (kind, title, detail, word, jobs, "
@@ -114,7 +115,9 @@ def register(t: Tools) -> None:
             "candidate joins that finding, adding its jobs and runs and appending any new `detail`; a retracted "
             "entry it joins becomes a finding again unless `kind` says otherwise. "
             "`kind='retracted'` with `candidate_id` (one ID or a list) dismisses the candidates, with `detail` as "
-            "the reason, and retracts the findings already recorded from them; it adds no entry of its own.")
+            "the reason, and retracts every entry recorded from them; it adds no entry of its own. A candidate "
+            "stays `recorded` while an entry from it stands and is `dismissed` once all are retracted; recording "
+            "it again undoes a dismissal.")
     def record_finding(title: str | None = None, detail: str = "", kind: str | None = None,
                        inputs: list[str] | None = None, job_ids: list[str] | None = None,
                        run_ids: list[int] | None = None, id: str | None = None,  # noqa: A002
@@ -139,31 +142,27 @@ def register(t: Tools) -> None:
         c = project.candidates.get(candidate_id) if candidate_id is not None else None
         entry = project.record_finding(title, detail, kind, finding_id=id, inputs=inputs, jobs=job_ids,
                                        runs=run_ids, candidate=c)
-        if c is not None:
-            project.candidates.update(c["id"], status=DISMISSED if entry["kind"] == "retracted" else RECORDED,
-                                      finding=entry["id"])
-            entry = entry | {"candidate": c["id"]}
         return entry
 
     def dismiss(ids: list[str], reason: str) -> dict[str, Any]:
-        """Dismiss candidates, and retract the findings recorded from them.
+        """Dismiss candidates, and retract every entry recorded from them.
 
         :param ids: Candidate IDs.
         :param reason: Why the behaviour is allowed or not a bug.
-        :return: The dismissed candidate IDs and the retracted finding IDs.
+        :return: The dismissed candidate IDs, with those that only a retracted entry kept recorded, and the IDs of
+            the retracted entries.
         """
         found = [project.candidates.get(cid) for cid in ids]  # every ID is checked before anything changes
+        before = {c["id"] for c in project.candidates.all(DISMISSED)}
         retracted = []
         for c in found:
-            if c.get("finding"):
-                old = next((f for f in project.findings() if f["id"] == c["finding"]), None)
-                if old is not None and old["kind"] != "retracted":
-                    project.record_finding(old["title"], reason or old.get("detail", ""), "retracted",
-                                           finding_id=old["id"], inputs=old.get("inputs"), jobs=old.get("jobs"),
-                                           runs=old.get("runs"))
+            for old in project.findings():
+                if old["kind"] != "retracted" and c["id"] in candidates_of(old, found):
+                    project.record_finding(None, reason, "retracted", finding_id=old["id"])
                     retracted.append(old["id"])
             project.candidates.update(c["id"], status=DISMISSED, **({"reason": reason} if reason else {}))
-        out: dict[str, Any] = {"dismissed": [c["id"] for c in found]}
+        with_them = [c["id"] for c in project.candidates.all(DISMISSED) if c["id"] not in before | set(ids)]
+        out: dict[str, Any] = {"dismissed": [*dict.fromkeys(ids), *with_them]}
         if retracted:
             out["retracted_findings"] = retracted
         return out

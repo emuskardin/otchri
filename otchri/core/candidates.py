@@ -7,7 +7,11 @@ them. A confirmed property violation, a fuzz deviation or a nondeterminism repor
 candidate into a finding.
 
 Status: ``open`` → ``reproduced`` | ``not_reproduced`` → ``recorded`` | ``dismissed``. A replay that misses does not
-take back a reproduction: a rare race need not recur.
+take back a reproduction: a rare race need not recur. ``reproduced`` is also a field of its own, since a decision
+replaces the status: a question can be recorded without it, a finding cannot.
+
+A decision follows the entries recorded from the candidate (``follow_entries``): ``recorded`` while one of them
+stands, ``dismissed`` once all are retracted.
 
 A candidate is its behaviour: the runs it expects, with their adapter and mapper versions, input word,
 the groups used in that word, outputs and fuzz values.
@@ -155,10 +159,12 @@ class Candidates:
                     continue
                 more_jobs = [j for j in job_ids if j not in c["job_ids"]]
                 more_runs = [r for r in run_ids or [] if r not in c["run_ids"]]
+                first_shown = status == REPRODUCED and not c.get("reproduced")
                 shown_now = status == REPRODUCED and c["status"] in (OPEN, NOT_REPRODUCED)
                 saved = [old | {"steps": new["steps"]} if "steps" in new and (shown_now or "steps" not in old) else old
                          for old, new in zip(saved, expect, strict=True)]
-                if more_jobs or more_runs or shown_now or saved != c["expect"]:
+                if more_jobs or more_runs or first_shown or saved != c["expect"]:
+                    c["reproduced"] = first_shown or was_reproduced(c)
                     c["job_ids"] += more_jobs
                     c["run_ids"] += more_runs
                     c["expect"] = saved
@@ -166,10 +172,12 @@ class Candidates:
                         c["status"] = REPRODUCED
                     self.store.set_meta("candidates", found)
                     self.store.log_event("candidate", {"id": c["id"], "job_ids": c["job_ids"],
-                                                       "run_ids": c["run_ids"], "status": c["status"], "expect": saved})
+                                                       "run_ids": c["run_ids"], "status": c["status"],
+                                                       "reproduced": c["reproduced"], "expect": saved})
                 return c
             entry = {"id": f"c{len(found) + 1}", "source": source, "title": title, "status": status,
-                     "job_ids": list(job_ids), "expect": expect, "run_ids": list(run_ids or []), "replays": 0}
+                     "reproduced": status == REPRODUCED, "job_ids": list(job_ids), "expect": expect,
+                     "run_ids": list(run_ids or []), "replays": 0}
             words = [e["word"] for e in expect]
             related = [c["id"] for c in found if [e["word"] for e in c["expect"]] == words]
             if related:  # the same inputs with other outputs or on another adapter version: often another level
@@ -206,8 +214,64 @@ class Candidates:
             if status in (OPEN, NOT_REPRODUCED):
                 status = REPRODUCED if matched else NOT_REPRODUCED
             expect = [replayed | saved for replayed, saved in zip(expect, candidate["expect"], strict=True)]
-            return self.update(cid, status=status, expect=expect, replays=candidate["replays"] + 1,
+            return self.update(cid, status=status, reproduced=matched or was_reproduced(candidate), expect=expect,
+                               replays=candidate["replays"] + 1,
                                run_ids=list(dict.fromkeys(candidate["run_ids"] + run_ids)))
+
+    def follow_entries(self, entry: dict[str, Any], entries: list[dict[str, Any]]) -> None:
+        """Bring the candidates of a saved entry in line with the entries recorded from them.
+
+        :param entry: The finding, note or question just saved, with its ``candidates``.
+        :param entries: Every entry of the project, the saved one included.
+        :return: None.
+        """
+        if not entry.get("candidates"):
+            return
+        with self._lock:
+            found = self.all()
+            for c in found:
+                if c["id"] not in entry["candidates"]:
+                    continue
+                standing = [e["id"] for e in entries
+                            if e["kind"] != "retracted" and c["id"] in candidates_of(e, found)]
+                decided = {"status": RECORDED if standing else DISMISSED,
+                           "finding": entry["id"] if entry["id"] in standing or not standing else standing[-1]}
+                if standing:
+                    c.pop("reason", None)  # why it was dismissed, when an entry brings it back
+                c.update(decided)
+                self.store.log_event("candidate", {"id": c["id"], **decided})
+            self.store.set_meta("candidates", found)
+
+
+def candidates_of(entry: dict[str, Any], candidates: list[dict[str, Any]]) -> list[str]:
+    """The candidates an entry was recorded from.
+
+    :param entry: A finding, note or question.
+    :param candidates: Every candidate, for entries saved before they listed their own.
+    :return: Candidate IDs, oldest first.
+    """
+    return entry.get("candidates") or [c["id"] for c in candidates if c.get("finding") == entry["id"]]
+
+
+def was_reproduced(candidate: dict[str, Any]) -> bool:
+    """Whether a run has shown the candidate, whatever was decided about it since.
+
+    :param candidate: Saved candidate. One saved before this was kept counts as shown once it was recorded.
+    :return: True once a run gave the expected outputs.
+    """
+    return candidate.get("reproduced", candidate["status"] in (REPRODUCED, RECORDED))
+
+
+def require_reproduced(candidate: dict[str, Any]) -> None:
+    """Refuse a finding from a candidate that no run has shown.
+
+    :param candidate: Saved candidate to record.
+    :return: None. Raises ValueError saying how to show it.
+    """
+    require_comparable_runs(candidate)
+    if not was_reproduced(candidate):
+        raise ValueError(f"no run has shown candidate {candidate['id']} (status {candidate['status']}): replay it "
+                         f"with run_word(candidate='{candidate['id']}') first, or record it as a question")
 
 
 def require_comparable_runs(candidate: dict[str, Any]) -> None:

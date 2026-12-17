@@ -102,7 +102,7 @@ Use a separate project directory for each running Otchri server. A stopped serve
 | [Git](demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
 | [Transactions](demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
 | [Obsidian](demo/obsidian): three MCP servers for note vaults | A rename makes links silently open another note with the same name; mcp-server-obsidian never rewrites frontmatter links and writes into `.obsidian/`; MCPVault reports writing an absolute path while it writes inside the vault |
-| [Bootstrapping](demo/bootstrapping): Otchri learns Otchri | A seven-state model of the MCP setup and learning lifecycle, with all 42 transitions replayed on fresh projects |
+| [Bootstrapping](demo/bootstrapping): Otchri learns Otchri | Seven models of Otchri's own behaviour and [eleven issues](demo/bootstrapping/FINDINGS.md); the worst let a bug no run had shown be recorded as a finding |
 
 </div>
 
@@ -116,6 +116,9 @@ ignored `project/` for generated code, traces, and the transcript. Render a sess
 ```bash
 uv sync --all-extras && uv run pytest -q
 ```
+
+Three tests run random scenarios against generated Mealy machines. Add `--exhaustive` to run thousands of them instead
+of a hundred, and `--seed N` to repeat one; [AGENTS.md](AGENTS.md#testing-and-evaluation) describes them.
 
 The suite uses temporary projects and real adapter worker processes. The shop integration tests start a
 local HTTP server and require loopback sockets. To check growth diagnosis, input bounds, and trace reuse

@@ -1,0 +1,151 @@
+"""Break the target, the mapper or the budget at every point inside each tool call that takes several steps."""
+
+import random
+import shutil
+import tempfile
+from functools import partial
+from itertools import count
+from pathlib import Path
+
+import anyio
+import pytest
+from live_session import LiveSession, changed
+from random_target import Target
+from seeds import run_seeds
+
+TIMEOUT = 2  # seconds a worker may take to answer, which each fault that hangs costs
+SEED = 3  # of the target: its two machines differ and answer `low` somewhere
+
+# the calls that take several steps, on the project that `prepare` saves; `ids` has its adapters, candidates and job
+CALLS = {
+    "load": lambda path, ids: ("load_adapter", {"path": path("wider.py")}),
+    "load again": lambda path, ids: ("load_adapter", {"path": path("other.py")}),
+    "same_as": lambda path, ids: ("load_adapter", {"path": path("same.py"), "same_as": ids["base.py"], "sample": 3,
+                                                   "validate": False}),
+    "set_mapper": lambda path, ids: ("set_mapper", {"path": path("upper.py")}),
+    "split": lambda path, ids: ("input_partitioning", {"split": "send[two]"}),
+    "merge": lambda path, ids: ("input_partitioning", {"merge": ["send[one]", "send[two]"]}),
+    "replay": lambda path, ids: ("run_word", {"candidate": ids["violation"]}),
+    "replay on two": lambda path, ids: ("run_word", {"candidate": ids["comparison"]}),
+    "volatility": lambda path, ids: ("probe", {"kind": "volatility", "inputs": ["left", "right"]}),
+    "params": lambda path, ids: ("probe", {"kind": "params", "input": "send[two]", "suffixes": [["left"]]}),
+    "learn": lambda path, ids: ("start_learning", {"alphabet": ["left", "send[one]"],
+                                                   "oracle": {"walks_per_state": 5, "seed": 5}}),
+    "verify": lambda path, ids: ("start_learning", {"verify": ids["job"], "oracle": {"walks_per_state": 3, "seed": 7}}),
+    "batch": lambda path, ids: ("start_learning", {
+        "alphabet": ["left"], "oracle": {"walks_per_state": 0},
+        "adapters": [{"path": path("wider.py")}, {"path": path("base.py")}]}),
+    "fuzz": lambda path, ids: ("fuzz_values", {"job_id": ids["job"], "values": {"kind": ["z"]}, "mutations": [],
+                                               "max_runs": 4}),
+}
+STORED_ONLY = {"set_mapper", "split", "merge"}  # these read the stored runs and leave the target alone
+# each fault, and how a reply names it
+FAULTS = {
+    "adapter raises": "tripped", "adapter exits": "exited", "adapter hangs": "did not answer",
+    "mapper raises": "tripped", "mapper exits": "exited", "mapper hangs": "did not answer",
+    "budget queries": "budget exhausted", "budget steps": "budget exhausted",
+}
+
+
+async def prepare(folder):
+    """Save a project with evidence, two models and their candidates, all made without a fault.
+
+    :param folder: Existing directory for the target's files and the project.
+    :return: The IDs the calls need.
+    """
+    target = Target(random.Random(SEED), folder, max_states=4)
+
+    def path(file):
+        return str(target.folder / file)
+
+    ids = {}
+    async with LiveSession(folder / "project", timeout=TIMEOUT) as live:
+        await live.get("set_mapper", path=path("plain.py"))
+        for file in ("other.py", "base.py"):
+            ids[file] = (await live.get("load_adapter", path=path(file)))["adapter_id"]
+            await live.get("input_partitioning", split="send",
+                           groups={"one": {"kind": ["a"]}, "two": {"kind": ["b", "c"]}})
+            job = await live.get("start_learning", alphabet=["left", "right", "send[one]"],
+                                 oracle={"walks_per_state": 10})
+            assert job["status"] == "done"
+            ids["job"], ids["other job"] = job["job_id"], ids.get("job")
+        broken = await live.get("check_model", kind="never", target=" / low$", job_id=ids["job"])
+        ids["violation"] = broken["witness"]["candidate"]
+        compared = await live.get("check_model", kind="equivalent", job_id=ids["job"], other_job=ids["other job"])
+        ids["comparison"] = compared["contexts"][0]["differ"][0]["candidate"]
+    return ids
+
+
+async def scenario(prepared, ids, every_step, case, folder):
+    """Make one call again and again, each time with the fault one step later, until it no longer strikes.
+
+    After each: an error left the project as it was, and any other reply names the fault. Without the fault the same
+    call then ends as if nothing had happened, and a restart finds the same project.
+
+    :param prepared: Folder with the target's files and the saved project.
+    :param ids: Its IDs, from `prepare`.
+    :param every_step: Try every step instead of a few.
+    :param case: The call and the fault.
+    :param folder: Existing directory.
+    """
+    call, fault = case.split(": ")
+    target = Target.__new__(Target)  # the prepared files, with switches of its own
+    target.folder = prepared
+    target.use_switches(folder / "switches")
+    tool, arguments = CALLS[call](lambda file: str(prepared / file), ids)
+    where, kind = fault.split()
+
+    async def copy(name):
+        shutil.copytree(prepared / "project", folder / name)
+        return LiveSession(folder / name, timeout=TIMEOUT)
+
+    async with await copy("clean") as live:
+        before, start = await live.state(), live.used
+        reply = await live.call(tool, **arguments)
+        assert reply.ok, reply.text
+        clean, outcome = await live.state(), reply.data.get("status")
+        needed = {unit: live.used[unit] - start[unit] for unit in ("queries", "steps")}
+        assert (needed["queries"] == 0) == (call in STORED_ONLY), f"{call} used {needed}"
+    for step in count() if every_step else (0,) if kind == "hangs" else (0, 1, 8):
+        async with await copy(f"fault_{step}") as live:
+            limits = {}
+            if where == "budget":
+                limits = {f"max_{kind}": start[kind] + step}
+                await live.get("set_budget", **limits)
+                strikes = step < needed[kind]
+            else:
+                target.switch(where, f"{kind} {step}")
+            live.calls.append(f"{fault} from step {step} on")
+            reply = await live.call(tool, **arguments)
+            if where != "budget":
+                strikes = target.switch(where)
+            moved = changed(before | {"limits": limits}, await live.state())
+            assert reply.ok or not moved, (reply.text, moved)
+            assert not strikes or FAULTS[fault] in reply.text, f"the reply does not name the fault: {reply.text}"
+            if limits:
+                await live.get("set_budget", **dict.fromkeys(limits))
+            if not (reply.ok and tool == "input_partitioning"):  # a split or merge that took effect cannot be repeated
+                again = await live.call(tool, **arguments)
+                assert again.ok and again.data.get("status") == outcome, again.text
+            now = await live.state()
+            # jobs and fuzz errors that the fault ended stay on record
+            differs = changed({**clean, "jobs": None, "candidates": None}, {**now, "jobs": None, "candidates": None})
+            assert not differs, differs
+            evidence = await live.evidence()
+            await live.restart()
+            assert not changed(now, await live.state())
+            assert await live.evidence() == evidence
+        if not strikes:
+            break
+
+
+@pytest.fixture(scope="module")
+def prepared():
+    """:return: A prepared folder and its IDs."""
+    with tempfile.TemporaryDirectory() as folder:
+        yield Path(folder), anyio.run(prepare, Path(folder))
+
+
+def test_a_failure_inside_a_call_leaves_the_project_usable(prepared, exhaustive):
+    # Fail at steps 0, 1 and 8 of every call (at every step with --exhaustive), in every way.
+    run_seeds(partial(scenario, *prepared, exhaustive), [f"{call}: {fault}" for call in CALLS for fault in FAULTS])

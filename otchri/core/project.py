@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout, MapperHost
-from otchri.core.candidates import RECORDED, REPRODUCED, Candidates, require_comparable_runs
+from otchri.core.candidates import Candidates, candidates_of, require_reproduced, was_reproduced
 from otchri.core.inputs import Combo, InputAbstraction, Scenario, concrete_name
 from otchri.core.obstree import Conflict, ObservationTree
 from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, Trace, TraceStore, adapter_id, mapper_id
@@ -377,6 +377,9 @@ class Project:
             source = origin.read_text()
             config = config or {}
             aid = adapter_id(source, config)
+            if same_as is not None and sample < 1:
+                raise ValueError(f"sample must be at least 1, got {sample}: it is the number of earlier traces to "
+                                 "replay; nothing was loaded")
             if same_as is not None and same_as != aid and self.store.adapter(same_as) is None:
                 raise ValueError(f"no adapter {same_as}: project_summary(section='adapters') shows the versions; "
                                  "nothing was loaded")
@@ -414,7 +417,15 @@ class Project:
                 if ab.dropped:
                     out["input_partitioning"]["coarse_again"] = ab.dropped  # its groups do not fit this version
             if same_as is not None:
-                result = self._inherit(aid, same_as, sample)
+                try:
+                    result = self._inherit(aid, same_as, sample)
+                except (AdapterError, AdapterTimeout, BudgetExceeded) as exc:
+                    # the adapter is current by now: report it as loaded, and leave what it reused before as it is
+                    out["same_as"] = {"ok": False, "inherited_traces": 0,
+                                      "reason": f"the comparison did not finish: {exc}",
+                                      "next": f"{aid} is loaded and current. Solve the reason, then load it with "
+                                              "same_as again to reuse the earlier traces"}
+                    return out
                 out["same_as"] = result
                 if not result["ok"]:
                     with self._lock:
@@ -457,8 +468,6 @@ class Project:
                                            "removed or renamed", "inherited_traces": 0}
         mid = self.mapper_id
         traces = self.store.traces(old, mapper=mid)
-        if sample < 1:
-            raise ValueError("the same_as sample must be positive")
         for action in info["inputs"]:
             previous = info["params"].get(action, {})
             current = new["params"].get(action, {})
@@ -567,7 +576,7 @@ class Project:
             try:
                 summary = (self.view().summary(terminal=host.terminal) if self.adapter_id
                            else {"mapper_id": mid, "traces": 0})
-            except AdapterError as exc:  # the new mapper fails on a stored observation: report, keep it installed
+            except (AdapterError, AdapterTimeout) as exc:  # it fails on a stored observation: report, keep it installed
                 summary = {"mapper_id": mid, "error": str(exc)}
             self.store.log_event("view", summary)
             log.info("mapper %s: %s traces re-abstracted, %s distinct outputs, %s conflicts", mid,
@@ -758,7 +767,10 @@ class Project:
                                                 "inputs": sorted(inputs)})
             out: dict[str, Any] = {"inputs": inputs}
             if self.mapper_id:
-                out["view"] = self.view().summary(terminal=self.terminal_outputs())
+                try:
+                    out["view"] = self.view().summary(terminal=self.terminal_outputs())
+                except (AdapterError, AdapterTimeout) as exc:  # as in set_mapper: the groups are saved
+                    out["view"] = {"mapper_id": self.mapper_id, "error": str(exc)}
             log.info("inputs (%s): %s", reason, ", ".join(sorted(inputs)))
             return out
 
@@ -825,20 +837,26 @@ class Project:
         return self._ensure_host().sample(action, param, cls)
 
     def validate_adapter(self) -> dict[str, Any]:
-        """Try every parameter combination of every action after reset.
+        """Try every parameter combination of every action after reset, as far as the budget goes.
 
-        :return: Validation status and observations per concrete input.
+        :return: Validation status and observations per concrete input, with ``not_run`` (the inputs left and why)
+            when the budget ran out.
         """
         with self.target_access():
             report: dict[str, Any] = {}
             ab = self.input_abstraction()
-            for action in ab.docs:
-                for combo in ab.all_combos(action):
+            todo = [(action, combo) for action in ab.docs for combo in ab.all_combos(action)]
+            out: dict[str, Any] = {"adapter_id": self.adapter_id, "inputs": report}
+            for i, (action, combo) in enumerate(todo):
+                try:
                     res = self.execute([(action, combo)], purpose="validate", abstraction=ab)
-                    report[concrete_name(action, combo)] = (
-                        {"ok": True, "raw": res["steps"][0]["raw"], "run_id": res["run_id"]}
-                        if res["status"] == COMPLETE else {"ok": False, "error": res["error"], "run_id": res["run_id"]})
-            return {"adapter_id": self.adapter_id, "all_ok": all(r["ok"] for r in report.values()), "inputs": report}
+                except BudgetExceeded as exc:
+                    out["not_run"] = {"inputs": [concrete_name(*step) for step in todo[i:]], "reason": str(exc)}
+                    break
+                report[concrete_name(action, combo)] = (
+                    {"ok": True, "raw": res["steps"][0]["raw"], "run_id": res["run_id"]}
+                    if res["status"] == COMPLETE else {"ok": False, "error": res["error"], "run_id": res["run_id"]})
+            return out | {"all_ok": "not_run" not in out and all(r["ok"] for r in report.values())}
 
     # -- scenarios (agent-proposed tests for the equivalence oracle) ---------------------------------------------
     def scenarios(self, *, for_learning: bool = False) -> list[dict[str, Any]]:
@@ -916,7 +934,8 @@ class Project:
         """Save a finding, update one by ID, or attach a candidate's evidence.
 
         An update keeps every field it does not give, the word, jobs and runs included, so changing a title
-        loses no evidence. A finding is never turned into a note or question: that would drop it silently.
+        loses no evidence. A finding is never turned into a note or question: that would drop it silently. The entry
+        lists the candidates it was recorded from, and their status follows it.
 
         :param title: Short finding title.
         :param detail: Optional supporting detail.
@@ -948,12 +967,16 @@ class Project:
             if old.get("kind") == "finding" and kind in ("note", "question"):
                 raise ValueError(f"{finding_id} is a finding: record the {kind} without id to add it as its own "
                                  f"entry, or kind='retracted' to withdraw {finding_id}")
+            known = self.candidates.all()
+            linked = candidates_of(old, known) if old else []
+            if kind == "finding" and candidate is None and old.get("kind") != "finding":
+                behind = [c for c in known if c["id"] in linked]
+                if behind and not any(was_reproduced(c) for c in behind):
+                    require_reproduced(behind[0])  # a question does not become a finding by its ID alone
             if candidate is not None:
                 if kind == "finding":
-                    require_comparable_runs(candidate)
-                    if candidate["status"] not in (REPRODUCED, RECORDED):
-                        raise ValueError(f"candidate {candidate['id']} is {candidate['status']}: replay it with "
-                                         f"run_word(candidate='{candidate['id']}') first, or record it as a question")
+                    require_reproduced(candidate)
+                linked = list(dict.fromkeys([*linked, candidate["id"]]))
                 title = title or old.get("title") or candidate["title"]
                 detail = "\n\n".join(filter(None, (old.get("detail"), detail)))
                 inputs = inputs or old.get("inputs") or candidate["expect"][0]["word"]
@@ -965,7 +988,8 @@ class Project:
             if not title:
                 raise ValueError("record_finding needs a title or a candidate_id")
             entry: dict[str, Any] = {"id": finding_id or f"f{len(found) + 1}", "kind": kind, "title": title}
-            for key, value in (("detail", detail), ("inputs", inputs), ("jobs", jobs), ("runs", runs)):
+            for key, value in (("detail", detail), ("inputs", inputs), ("jobs", jobs), ("runs", runs),
+                               ("candidates", linked)):
                 if value:
                     entry[key] = value
             if index is None:
@@ -974,18 +998,22 @@ class Project:
                 found[index] = entry
             self.store.set_meta("findings", found)
             self.store.log_event("finding", entry)
+            self.candidates.follow_entries(entry, found)
         return entry
 
     # -- budgets -----------------------------------------------------------------------------------------------
     def set_budget(self, **limits: float | None) -> dict[str, Any]:
         """Update project budget limits.
 
-        :param limits: Named limits to set, with ``None`` to remove a limit.
+        :param limits: Named limits to set, with ``None`` to remove a limit. One left out stays as it is.
         :return: Updated budget status.
         """
         bad = set(limits) - set(BUDGET_KEYS)
         if bad:
             raise ValueError(f"unknown budget keys {sorted(bad)}; known: {BUDGET_KEYS}")
+        for key, value in limits.items():
+            if value is not None and value < 0:
+                raise ValueError(f"{key} must be 0 or more, or null to remove it, got {value}")
         with self._budget_lock:
             budget = self.store.get_meta("budget", {}) | limits
             self.store.set_meta("budget", {k: v for k, v in budget.items() if v is not None})

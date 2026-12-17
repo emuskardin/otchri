@@ -73,6 +73,13 @@ A local app with two planted bugs; nothing to report upstream.
 
 7-state model of Otchri's own lifecycle; every transition replayed. No bugs found.
 
+A second run on 2026-12-17 learned seven other behaviours and found eleven issues:
+[demo/bootstrapping/FINDINGS.md](demo/bootstrapping/FINDINGS.md).
+
+- **A candidate no run had shown could be recorded as a finding.** Fixed, as are nine others.
+- A batch is not restored after a restart; only the error message changed.
+- No bug in running, stopping, killing and restarting jobs, apart from that.
+
 ## Raft harnesses (`demo/raft/`)
 
 Harnesses for etcd, hashicorp, dragonboat and NuRaft; no learning results or findings yet.

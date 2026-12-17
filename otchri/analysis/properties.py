@@ -5,8 +5,10 @@ property can talk about inputs, outputs, or both: ``"confirm / 200"``, ``"/ 401"
 
 Kinds:
   never         ``target`` never happens.
-  requires      every ``target`` is preceded by ``requires`` since the last ``reset`` (or since the start).
-  absent_after  after ``trigger``, ``target`` does not happen until ``release``.
+  requires      every ``target`` is preceded by ``requires`` since the last ``reset`` (or since the start). A step
+                that is ``requires`` and ``reset`` counts as ``requires``.
+  absent_after  after ``trigger``, ``target`` does not happen until ``release``. A step that is ``target`` and
+                ``release`` violates it; one that is ``trigger`` and ``release`` releases.
 
 A violated property comes with its shortest witness word, ready to confirm on the system with run_word. Properties
 given to a learning job are checked on every hypothesis and confirmed on the system right away.

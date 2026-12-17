@@ -28,7 +28,8 @@ def validation(report: dict[str, Any], raw_limit: int | None) -> dict[str, Any]:
 
     :param report: ``Project.validate_adapter`` result.
     :param raw_limit: Preview characters per observation, None for all, 0 for none (only which inputs answered alike).
-    :return: ``all_ok``, ``observed`` (a raw and the run of each input that returned it) and ``failed`` inputs.
+    :return: ``all_ok``, ``observed`` (a raw and the run of each input that returned it), ``failed`` inputs, and
+        ``not_run``, the inputs the budget left out.
     """
     observed: dict[str, dict[str, Any]] = {}
     failed = {}
@@ -46,6 +47,8 @@ def validation(report: dict[str, Any], raw_limit: int | None) -> dict[str, Any]:
     out: dict[str, Any] = {"all_ok": report["all_ok"], "observed": list(observed.values())}
     if failed:
         out["failed"] = failed
+    if "not_run" in report:
+        out["not_run"] = report["not_run"]
     return out
 
 
@@ -60,7 +63,8 @@ def register(t: Tools) -> None:
     @t.tool("Load and version a Python adapter with its config (see guide('adapter')). Returns its ID and the "
             "current learning inputs. With `validate` (default), runs each concrete input from reset: `observed` "
             "gives each distinct raw observation once with the inputs that returned it (input: run_id), `failed` "
-            "the inputs that failed and why. Loading an unchanged file keeps its ID and also re-validates. "
+            "the inputs that failed and why, `not_run` the inputs the budget left out. Loading an unchanged file "
+            "keeps its ID and also re-validates. "
             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
             "sample allows trace reuse under the current mapper, and raw-verified traces work with any mapper. "
             "A refused `same_as` still loads the adapter, without the earlier traces. Each version keeps its own "

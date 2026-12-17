@@ -92,7 +92,8 @@ class LearningJob(JobProgress):
         self.started_at = time.time()
         self.ended_at: float | None = None  # when the job reached its final status: its duration stops there
         limit = params.get("time_limit_s")
-        self.deadline = self.started_at + limit if limit else None
+        # monotonic: a machine that sleeps, or a clock that is set, does not use up the limit
+        self.deadline = time.monotonic() + limit if limit else None
         self.phase = "starting"
         self._phase_started: tuple[float, int, dict[str, int]] | None = None
         self._phase_run_id = 0

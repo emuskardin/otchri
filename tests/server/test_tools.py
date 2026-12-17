@@ -428,7 +428,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
         ("record_finding", {"candidate_id": witness["candidate"], "detail": "Original explanation."}),
         ("project_summary", {"section": "candidates"}),
     ])
-    assert unconfirmed.is_error and f"candidate {never} is open" in unconfirmed.content[0].text
+    assert unconfirmed.is_error and f"no run has shown candidate {never} (status open)" in unconfirmed.content[0].text
     runs = replayed.structured_content["runs"]
     assert replayed.structured_content["status"] == "reproduced"
     assert [(r["adapter_id"], r["observed"]) for r in runs] == [

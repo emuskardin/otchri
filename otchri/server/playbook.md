@@ -23,8 +23,10 @@ runs. The same behaviour (the same word with the same outputs on the same adapte
 job or another check, is the same candidate. It keeps its ID and decision. `job_status` lists prior decisions under
 `seen_before`, and `check_model` shows them on the witness.
 A candidate with the word of an earlier one but other outputs, often the same bug seen at a finer abstraction level,
-names it in `same_word_as`; `record_finding(candidate_id=..., id=<its finding>)` adds it to that finding. `record_finding(kind='retracted', candidate_id=[...])` dismisses
-candidates the specification allows. `project_summary(section='candidates')` lists them.
+names it in `same_word_as`; `record_finding(candidate_id=..., id=<its finding>)` adds it to that finding. A finding
+needs a run that showed its candidate, also when it starts as a question. `matches` says whether this replay showed
+it; `status` keeps an earlier reproduction or decision. `record_finding(kind='retracted', candidate_id=[...])`
+dismisses candidates the specification allows. `project_summary(section='candidates')` lists them.
 
 ## Setup
 

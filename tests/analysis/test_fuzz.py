@@ -1,12 +1,14 @@
 """Post-learning value fuzzing: values outside the declared classes, sent from every state of a learned model, with
 one fuzzed value used for the whole episode. Fuzz runs are stored but never become evidence."""
 
+import random
 import textwrap
 
 import anyio
 import pytest
 from conftest import call_tools, mealy, wait_job
 from mcp import Client
+from random_target import Target
 
 from otchri.adapter.host import AdapterError
 from otchri.analysis import fuzz as fuzzing
@@ -449,3 +451,16 @@ def test_a_failure_of_the_adapters_own_code_is_no_candidate(project, tmp_path):
     dropped = errors['"drop"']
     assert dropped["example"]["error"] == "step 0 (add): ConnectionError: the target dropped the connection"
     assert "candidate" in dropped
+
+
+def test_a_reset_that_fails_while_fuzzing_makes_no_candidate(project, tmp_path):
+    # Learn a target, let its worker die at every reset and fuzz it: no input was sent, so nothing could be replayed.
+    target = Target(random.Random(0), tmp_path, max_states=3)
+    project.load_adapter(tmp_path / "base.py")
+    project.set_mapper(tmp_path / "plain.py")
+    project.set_partition(project.input_abstraction().split("send", None), reason="one class per input")
+    assert wait_job(JobRegistry(project).start(walks_per_state=5))["status"] == "done"
+    target.switch("adapter", "exits 0")
+    (report,) = call_tools(project, [("fuzz_values", {"values": {"kind": ["z"]}, "mutations": []})])
+    assert "exited during 'reset'" in report.structured_content["errors"][0]["example"]["error"]
+    assert project.candidates.all() == []

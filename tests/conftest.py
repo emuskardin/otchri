@@ -97,6 +97,29 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+SEEDS, MANY_SEEDS = 50, 2000  # random scenarios per test, and with --exhaustive
+
+
+def pytest_addoption(parser):
+    """Add the options of the randomized end-to-end tests."""
+    parser.addoption("--exhaustive", action="store_true", help=f"run {MANY_SEEDS} random scenarios per test instead "
+                     f"of {SEEDS}, and force failures at every step")
+    parser.addoption("--seed", type=int, help="run only the random scenario with this seed")
+
+
+@pytest.fixture
+def exhaustive(request):
+    """:return: Whether the randomized tests should take their time."""
+    return request.config.getoption("--exhaustive")
+
+
+@pytest.fixture
+def seeds(request, exhaustive):
+    """:return: The seeds of a random scenario test: the same ones on every run."""
+    seed = request.config.getoption("--seed")
+    return [seed] if seed is not None else range(MANY_SEEDS if exhaustive else SEEDS)
+
+
 @pytest.fixture(scope="session")
 def shop_url():
     from demo.shop.app import app

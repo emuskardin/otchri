@@ -34,7 +34,7 @@ def check_running(stop: threading.Event, deadline: float | None) -> None:
     """Raise the corresponding job result when cancelled or past the deadline."""
     if stop.is_set():
         raise Stop("stopped", {"reason": "stop_job was called"})
-    if deadline is not None and time.time() > deadline:
+    if deadline is not None and time.monotonic() > deadline:
         raise Stop("time_limit")
 
 
@@ -95,7 +95,7 @@ class ProjectSUL(SUL):
         self.terminal_audit_every = terminal_audit_every
         self._parallel_runs: set[int] = set()  # runs made next to other workers, which may yet prove to interfere
         self._last_run: int | None = None  # the latest recorded run
-        self.deadline: float | None = None  # time.time() after which no new query starts
+        self.deadline: float | None = None  # time.monotonic() after which no new query starts
 
     # AALpy's SUL interface. Otchri answers whole queries only: membership queries (query) and L#'s adaptive
     # queries (adaptive_query), which AALpy's cache passes through.

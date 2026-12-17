@@ -1,6 +1,7 @@
 """Adapter versions: a new version inherits an earlier one's traces only if it answers a sample of them the same."""
 
-from conftest import CONN, CONN_MAPPER, wait_job
+import pytest
+from conftest import CONN, CONN_MAPPER, call_tools, wait_job
 from conftest import load_conn as _conn
 
 from otchri.learning.jobs.registry import JobRegistry
@@ -146,3 +147,41 @@ def test_failed_recheck_revokes_prior_inherited_evidence(project, tmp_path):
     result = project.load_adapter(tmp_path / "changing.py", config, same_as=old)
     assert not result["same_as"]["ok"]
     assert old_run not in {r.trace.run_id for r in project.view().runs}
+
+
+def test_a_sample_that_is_not_positive_loads_nothing(project, tmp_path):
+    # Ask for an empty comparison: the call is refused before the current adapter changes.
+    _conn(project, tmp_path, terminal=False)
+    old = project.adapter_id
+    source = CONN.format(reopens=False) + "# refactored\n"
+    with pytest.raises(ValueError, match="sample must be at least 1, got 0.*nothing was loaded"):
+        _version(project, tmp_path, "conn2.py", source, same_as=old, sample=0)
+    assert project.adapter_id == old and len(project.adapters()) == 1
+
+
+def test_a_load_the_budget_cuts_short_reports_the_loaded_adapter(project, tmp_path):
+    # Use up the budget and load a revision: the result names the adapter, the comparison and the inputs not run.
+    _conn(project, tmp_path, terminal=False)
+    old = project.adapter_id
+    project.run_word(["hello", "data"])
+    project.set_budget(max_queries=1)
+    (tmp_path / "conn2.py").write_text(CONN.format(reopens=False) + "# refactored\n")
+    (loaded,) = call_tools(project, [("load_adapter", {"path": str(tmp_path / "conn2.py"), "same_as": old})])
+    res = loaded.structured_content
+    assert not loaded.is_error and res["adapter_id"] == project.adapter_id != old
+    assert not res["same_as"]["ok"] and "query budget exhausted" in res["same_as"]["reason"]
+    assert not res["validation"]["all_ok"] and res["validation"]["not_run"]["inputs"] == list(res["inputs"])
+    assert "query budget exhausted" in res["validation"]["not_run"]["reason"]
+
+
+def test_an_unfinished_recheck_keeps_the_evidence_reused_before(project, tmp_path):
+    # Inherit a trace, use up the budget and load the revision again with same_as: the trace is still reused.
+    _conn(project, tmp_path, terminal=False)
+    old = project.adapter_id
+    old_run = project.run_word(["hello", "data"])["run_id"]
+    source = CONN.format(reopens=False) + "# refactored\n"
+    assert _version(project, tmp_path, "conn2.py", source, same_as=old)["same_as"]["ok"]
+    project.set_budget(max_queries=0)
+    again = project.load_adapter(tmp_path / "conn2.py", same_as=old)["same_as"]
+    assert not again["ok"] and "did not finish" in again["reason"]
+    assert old_run in {r.trace.run_id for r in project.view().runs}

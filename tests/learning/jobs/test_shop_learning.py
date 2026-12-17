@@ -105,7 +105,7 @@ def test_state_budget(shop_project, tmp_path):
     # Learn the shop with a small state cap and verify that the report attributes the stop to the budget.
     shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
     # seed 2: with some seeds the stop comes so early that 3 of 13 real outputs were seen once, and the leak rule
-    # calls that outputs_too_fine (see Open in AGENTS.md)
+    # calls that outputs_too_fine (see Open bugs in AGENTS.md)
     st = _wait(JobRegistry(shop_project).start(max_states=3, seed=2))
     assert st["status"] == "needs_refinement"
     assert st["refinement_report"]["kind"] == "state_budget"

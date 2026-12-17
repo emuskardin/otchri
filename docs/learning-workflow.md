@@ -21,7 +21,8 @@ flowchart TD
 
 `start_learning(adapters=[...])` runs one job per adapter in sequence, each loaded like `load_adapter`, and stops
 at the first job that ends other than `done` or `time_limit`. `stop_job` ends a job or batch as `stopped`. When
-the project budget (`set_budget`) is used up, the job ends as `stopped` too.
+the project budget (`set_budget`) is used up, the job ends as `stopped` too. After a server restart the jobs of a batch
+are restored, the batch itself is not.
 
 A stopped or refuted job can still have an inspectable hypothesis. `job_status.model_status` distinguishes
 inspection from eligibility as a verification source and completion of the configured checks. A timeout can make a
@@ -49,7 +50,9 @@ flowchart TD
 Both `@action` and `@action()` register methods with default input metadata. By default, `load_adapter` runs
 each concrete input from reset to validate it. `load_adapter(same_as=...)` can
 reuse earlier adapter evidence after comparing a replay sample; when it is refused, the adapter is still loaded,
-without that evidence. Mapped comparisons scope reuse to the mapper, while raw-verified traces can remain eligible
+without that evidence. A comparison or validation that cannot finish (the project budget, a mapper that fails) is
+reported in the result, with the adapter loaded; evidence reused before stays.
+Mapped comparisons scope reuse to the mapper, while raw-verified traces can remain eligible
 under other mappers. An adapter can also limit reuse to a prefix. Each adapter version keeps its own input groups:
 loading it again restores them, and a version loaded for the first time starts from the groups of `same_as` or of
 the adapter it replaces. An existing version in an older project takes its initial groups from the project's
@@ -173,7 +176,7 @@ count as passed comparisons. At a time limit the latest hypothesis is likely fin
 `limits.likely_final_factor` (default 2) times the tests any earlier round needed for its counterexample, and at
 least `limits.likely_final_min_tests` (default 20). It is then compared with the stored traces once more, without
 queries and outside any phase, since parallel tests cut off by the limit are stored but were never compared. The
-deadline is checked at query and step boundaries.
+deadline is checked at query and step boundaries. It counts time the machine runs: sleep does not use it up.
 
 `job_status(verbose=true)` also shows `system_runs_by_purpose` and the check outcomes for recent rounds in
 `checks_per_round`. Use `job_status(include_phases=true)` to also see the timing and costs of completed phases
@@ -223,3 +226,8 @@ it. Fuzzing can also reproduce a candidate during confirmation. Replay uses each
 mapper, input groups, and concrete values where available. A reproduced candidate can be recorded directly. An
 unresolved candidate can be recorded as a question, and one that is not a bug dismissed with
 `record_finding(kind='retracted', candidate_id=...)`.
+
+A candidate becomes a finding only after a run showed it, also when a question was recorded from it first. Each entry
+lists its `candidates`, and their status follows it: `recorded` while an entry from the candidate stands, `dismissed`
+once all are retracted, by entry or by candidate. Recording a dismissed candidate again undoes the dismissal. `matches`
+in a replay says whether that replay showed the candidate; `status` keeps an earlier reproduction or decision.

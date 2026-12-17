@@ -6,7 +6,7 @@ import sys
 import textwrap
 
 import pytest
-from conftest import CONN, load_conn
+from conftest import CONN, call_tools, load_conn
 
 from otchri.core import project as project_module
 from otchri.core.project import BudgetExceeded, NoMapper, Project, ProjectBusy, Run
@@ -257,3 +257,15 @@ def test_a_candidate_joining_a_retracted_entry_brings_it_back_as_a_finding(proje
                  "run_ids": [7], "expect": [{"word": ["edit"]}]}
     joined = project.record_finding(None, "seen again", finding_id=first["id"], candidate=candidate)
     assert joined["kind"] == "finding" and joined["runs"] == [7]
+
+
+def test_budget_limits_left_out_stay(project):
+    # Set one limit over MCP, then another, then none: each limit stays until it is null, and none is negative.
+    first, second, read, lifted, negative = call_tools(project, [
+        ("set_budget", {"max_queries": 5}), ("set_budget", {"max_steps": 9}), ("set_budget", {}),
+        ("set_budget", {"max_queries": None}), ("set_budget", {"max_steps": -1})])
+    assert first.structured_content["limits"] == {"max_queries": 5}
+    assert second.structured_content["limits"] == {"max_queries": 5, "max_steps": 9}
+    assert read.structured_content["limits"] == second.structured_content["limits"]
+    assert lifted.structured_content["limits"] == {"max_steps": 9}
+    assert negative.is_error and "max_steps must be 0 or more" in negative.content[0].text

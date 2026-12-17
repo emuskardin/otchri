@@ -112,3 +112,9 @@ def test_results_are_short(project, tmp_path):
     brief_size, verbose_size, _ = [e["data"]["chars"] for e in project.store.events(kind="tool")
                                   if e["data"]["name"] == "job_status"]
     assert max(brief_size, verbose_size) < 2000
+
+
+def test_an_unknown_batch_says_where_its_jobs_are(project, tmp_path):
+    # Ask for the batch of an earlier session: the error names the call that lists its jobs.
+    (gone,) = call_tools(project, [("job_status", {"job_id": "batch_00000000"})])
+    assert gone.is_error and "project_summary(section='jobs')" in gone.content[0].text

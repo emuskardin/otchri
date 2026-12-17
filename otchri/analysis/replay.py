@@ -10,7 +10,14 @@ from contextlib import ExitStack
 from typing import Any
 
 from otchri.adapter.host import ADAPTER_CODE, AdapterError, AdapterTimeout, MapperHost
-from otchri.core.candidates import NOT_REPRODUCED, OPEN, REPLAY_CONTEXT, REPRODUCED, require_comparable_runs
+from otchri.core.candidates import (
+    NOT_REPRODUCED,
+    OPEN,
+    REPLAY_CONTEXT,
+    REPRODUCED,
+    require_comparable_runs,
+    was_reproduced,
+)
 from otchri.core.inputs import InputAbstraction
 from otchri.core.project import Project
 from otchri.core.store import adapter_id
@@ -111,7 +118,8 @@ def replay(project: Project, cid: str, raw: bool = False) -> dict[str, Any]:
     :param project: The project.
     :param cid: Candidate ID.
     :param raw: Add each run's raw observations.
-    :return: The candidate's status and each run's expected and observed outputs.
+    :return: The candidate's status, whether this replay showed it (``matches``), and each run's expected and
+        observed outputs.
     """
     runs = []
     with project.target_access(), ExitStack() as mappers:
@@ -140,11 +148,14 @@ def replay(project: Project, cid: str, raw: bool = False) -> dict[str, Any]:
             if res["error"]:
                 run["error"] = res["error"].splitlines()[0][:300]
             runs.append(run)
-        saved = project.candidates.record_replay(cid, expect, [r["run_id"] for r in runs],
-                                                all(r["matches"] for r in runs))
+        matches = all(r["matches"] for r in runs)
+        saved = project.candidates.record_replay(cid, expect, [r["run_id"] for r in runs], matches)
     status = saved["status"]
-    out = {"candidate": cid, "title": c["title"], "status": status, "runs": runs}
-    if status == REPRODUCED:
+    out = {"candidate": cid, "title": c["title"], "status": status, "matches": matches, "runs": runs}
+    if not matches and was_reproduced(saved):
+        out["next"] = ("This replay did not show it, an earlier run did, so its status stays. Replay it again: a rare "
+                       "race can recur, a target that was changed or fixed no longer shows it.")
+    elif status == REPRODUCED:
         out["next"] = (f"The system shows it. If the specification does not allow it, "
                        f"record_finding(candidate_id='{cid}'); otherwise record_finding(candidate_id='{cid}', "
                        "kind='retracted') with why it is allowed.")
@@ -239,6 +250,8 @@ def from_fuzz_group(project: Project, job_id: str, verdict: str, group: dict[str
     except (AdapterError, AdapterTimeout):
         return None  # An adapter failure can also have an unmappable prefix.
     sent = steps + ([record["failed_step"]] if "failed_step" in record else [])  # the step that failed, too
+    if not sent:  # the reset failed: no input reached the target, so there is nothing to send again
+        return None
     expect = [{"adapter_id": record["adapter_id"], "mapper_id": project.mapper_id,
                "input_partition": project.input_abstraction().partition,
                "word": ex["word"][:len(sent)], "outputs": outputs, **_concrete(sent),

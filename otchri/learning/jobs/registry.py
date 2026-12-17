@@ -250,7 +250,9 @@ class JobRegistry:
         :return: The matching batch.
         """
         if batch_id not in self.batches:
-            raise ValueError(f"no batch {batch_id}")
+            raise ValueError(f"no batch {batch_id} in this session: a batch is not kept when the server restarts, its "
+                             "jobs are. project_summary(section='jobs') lists them; start_learning(adapters=[...]) "
+                             "learns the adapters that have none")
         return self.batches[batch_id]
 
     def ensure_idle(self) -> None:

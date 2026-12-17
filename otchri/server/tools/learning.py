@@ -98,7 +98,8 @@ def register(t: Tools) -> None:
         return out
 
     @t.tool("Read progress, warnings, reports, and merge candidates for a job or batch. Defaults "
-            "to the latest. `wait_s` caps the wait for completion, a new warning, or a newly "
+            "to the latest; after a server restart that is the latest job, since batches are not kept. "
+            "`wait_s` caps the wait for completion, a new warning, or a newly "
             "confirmed property violation. Property verdicts are `violated` (seen on the system), "
             "`holds` (on the final model), or `open`. A finished model adds `suspicious` (counts per rule), the "
             "job's undecided finding `candidates`, and `next_tools`. "

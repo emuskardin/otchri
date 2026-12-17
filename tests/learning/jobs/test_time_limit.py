@@ -2,7 +2,9 @@
 
 import random
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from aalpy.automata import MealyMachine
@@ -13,7 +15,7 @@ from otchri.core.project import BudgetExceeded, Run
 from otchri.learning.checks.pipeline import Stop
 from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
-from otchri.learning.system import parallel
+from otchri.learning.system import parallel, sul
 from otchri.learning.system.oracles import DEFAULT_WALKS_PER_SCENARIO, RandomW
 from otchri.learning.system.sul import ProjectSUL
 
@@ -274,3 +276,11 @@ def test_equivalence_batch_dispatches_only_tests_before_a_cached_mismatch(
         mismatch = ("data",) if earlier_output == "wrong" else ("hello",)
         assert sul.first_cex(tests, hypothesis) == (mismatch, mismatch)
     assert sorted(dispatched) == sorted(earlier)
+
+
+def test_a_clock_that_jumps_does_not_use_up_the_time_limit(project, tmp_path, monkeypatch):
+    # The wall clock is an hour ahead at every deadline check, as after a laptop slept: the job still finishes.
+    _conn(project, tmp_path)
+    monkeypatch.setattr(sul, "time", SimpleNamespace(time=lambda: time.time() + 3600, monotonic=time.monotonic))
+    job = JobRegistry(project).start(walks_per_state=5, time_limit_s=60)
+    assert wait_job(job)["status"] == "done"
