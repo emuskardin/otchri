@@ -15,21 +15,22 @@ conflict. What is left:
 
 ``check`` replays the concrete steps from reset on one worker, groups the recorded outputs, and compares raw
 observations at the first differing symbol. A value that is new in every run points at modelling. A few outcomes
-that recur point at the system. When a full check reproduces only one side, the other trace can be
-excluded from this adapter's evidence and remains available for inspection.
+that recur point at the system. Replays that all agree against a run made next to other workers point at the
+workers: they share something. When a full check reproduces only one side, the other trace can be excluded from this
+adapter's evidence and remains available for inspection.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.core.inputs import Combo, concrete_name
 from otchri.core.obstree import Conflict
 from otchri.core.project import BudgetExceeded, Project, Run
-from otchri.core.store import NOT_REPRODUCED
+from otchri.core.store import INTERFERED, NOT_REPRODUCED
 
 REPLAYS = 6  # replays of each concrete word in a conflict: one word, or one per run when the classes differ
 PATHS_LIMIT = 12  # differing raw paths shown in a report
@@ -158,7 +159,7 @@ def _first_difference(outputs: list[tuple[str, ...]]) -> int:
 
 def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
           check_running: Callable[[], None] | None = None, job_id: str | None = None,
-          replays: int = REPLAYS) -> dict[str, Any]:
+          replays: int = REPLAYS, parallel: Collection[int] = ()) -> dict[str, Any]:
     """Replay a conflict's runs with their own concrete inputs, and say whether it is the system's.
 
     Runs that sent the same concrete inputs are replayed as one word. Runs that drew different parameter classes are
@@ -171,6 +172,8 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     :param check_running: Optional callback that raises when the job must stop.
     :param job_id: Job that met the conflict.
     :param replays: How many times to replay each concrete word: the one both runs sent, or each run's own.
+    :param parallel: IDs of the job's runs made next to other workers and not accepted as evidence yet. The replays
+        run alone, so when they all agree against such a run, the workers interfere and all these runs are discarded.
     :return: The conflict report with replay evidence and the resulting diagnosis, when available.
     """
     n = len(conflict.inputs)
@@ -187,22 +190,24 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
         stored.append({"run_id": run_id, "adapter_id": record["adapter_id"], "replay": False,
                        "raws": [s["raw"] for s in prefix], "outputs": outputs,
                        "steps": [(s["input"], s.get("params", {})) for s in prefix]})
+    shared = any(run["run_id"] in parallel for run in stored)
     if report["cause"] != "input":
         runs, evidence = _replayed(project, stored, replays, mapper_id, check_running, job_id)
         if "replays_stopped" in evidence:
-            return _incomplete(report, evidence)
-        return _diagnose(project, runs, report, evidence)
+            return _incomplete(report, evidence, shared)
+        return _diagnose(project, runs, report, evidence, parallel)
 
     planned = replays * len(stored)
     for i, run in enumerate(stored):
         runs, evidence = _replayed(project, [run], replays, mapper_id, check_running, job_id)
         if "replays_stopped" in evidence:
             return _incomplete(report, {"replays": i * replays + evidence["replays"],
-                                        "replays_planned": planned, "replays_stopped": evidence["replays_stopped"]})
+                                        "replays_planned": planned, "replays_stopped": evidence["replays_stopped"]},
+                               shared)
         if len(evidence["outcomes"]) > 1:
             evidence["inputs"] = [concrete_name(*step) for step in run["steps"]]
             return _diagnose(project, runs, {k: v for k, v in report.items() if k != "parameter_classes_differ"},
-                             evidence)
+                             evidence, parallel)
     return report | {
         "determinism_check": {"replays": planned, "replays_planned": planned},
         "explanation": report["explanation"] + (f" Each run was replayed {replays} times from reset with its "
@@ -210,31 +215,67 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     }
 
 
-def _incomplete(report: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+def _incomplete(report: dict[str, Any], evidence: dict[str, Any], shared: bool) -> dict[str, Any]:
     """Keep a conflict's first diagnosis when its replays could not finish, and say what that leaves open.
 
     :param report: The conflict report to extend.
     :param evidence: The replays made and planned, and what stopped them.
+    :param shared: Whether a conflicting run was made next to other workers.
     :return: The report with the evidence and the next step.
     """
-    open_question = (" The system's own nondeterminism is not ruled out." if report["cause"] == "input" else "")
+    kept = (" The replay check was incomplete. A conflicting run was made next to other workers, which may share "
+            "something, so this job's parallel runs stay out of the evidence." if shared else
+            " The replay check was incomplete, so both original traces remain evidence.")
+    open_question = " The system's own nondeterminism is not ruled out." if report["cause"] == "input" else ""
+    retry = "restart learning with one worker" if shared else "retry the check by restarting learning"
     return report | {
         "determinism_check": evidence,
-        "explanation": report["explanation"] + (" The replay check was incomplete, so both original traces remain "
-                                                "evidence.") + open_question,
+        "explanation": report["explanation"] + kept + open_question,
         "next": ("Inspect determinism_check and the stored runs. Resolve any adapter or mapper error, or give "
-                 "the project more budget if it ran out, then retry the check by restarting learning."),
+                 f"the project more budget if it ran out, then {retry}."),
+    }
+
+
+def _interference(project: Project, report: dict[str, Any], run: dict[str, Any], replayed: list[dict[str, Any]],
+                  parallel: Collection[int]) -> dict[str, Any]:
+    """Report workers that disturb each other, and discard what the job ran in parallel.
+
+    :param project: Project holding the runs.
+    :param report: The conflict report, for its inputs.
+    :param run: A run made next to other workers that no replay repeated.
+    :param replayed: The replays of its concrete inputs, made alone, which all agree.
+    :param parallel: IDs of the job's parallel runs.
+    :return: The interference report.
+    """
+    project.discard_runs(list(parallel), INTERFERED)
+    alone = replayed[0]["outputs"]
+    step = _first_difference([run["outputs"], alone])
+    return {
+        "kind": "interference",
+        "cause": "workers",
+        "inputs": report["inputs"][:step + 1],
+        "parallel_run": {"run_id": run["run_id"], "output": run["outputs"][step]},
+        "alone": {"run_ids": [r["run_id"] for r in replayed], "output": alone[step]},
+        "parallel_runs_discarded": len(parallel),
+        "explanation": (f"A run made next to other workers disagreed with the same inputs run {len(replayed)} times "
+                        "on one worker, and those lone runs all agree: the workers share something (a directory, an "
+                        "account, server-side data, a reset that clears what another uses). The independence check "
+                        "before the job did not catch it."),
+        "next": ("Give each worker its own resources (self.worker in the adapter), or learn with workers=1. Every "
+                 "run this job made in parallel is marked interfered and no longer counts; runs made on one "
+                 "worker are kept, so restarting re-queries only what the parallel runs answered."),
     }
 
 
 def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, Any],
-              evidence: dict[str, Any]) -> dict[str, Any]:
+              evidence: dict[str, Any], parallel: Collection[int]) -> dict[str, Any]:
     """Say why runs of the same concrete inputs gave different outputs.
 
     :param project: Project holding the runs.
     :param runs: One or two conflicting runs, then their replays.
     :param report: The conflict report to extend.
     :param evidence: The runs grouped by outcome; extended with what the diagnosis found.
+    :param parallel: IDs of the job's runs made next to other workers.
     :return: The report with its cause, explanation and next step.
     """
     out = report | {"determinism_check": evidence}
@@ -245,8 +286,12 @@ def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, An
     step = _first_difference([runs[0]["outputs"], other["outputs"]])
     same_raw = json.dumps(runs[0]["raws"][step], sort_keys=True) == json.dumps(other["raws"][step], sort_keys=True)
     agreed = replayed[0]["outputs"]
-    if not same_raw and len(outcomes) == 2 and all(r["outputs"] == agreed for r in replayed):
-        odd = next(r for r in runs if r["outputs"] != agreed)
+    recurring = not same_raw and all(r["outputs"] == agreed for r in replayed)
+    odd_runs = [r for r in runs if r["outputs"] != agreed]
+    if recurring and all(r["run_id"] in parallel for r in odd_runs):
+        return _interference(project, report, odd_runs[0], replayed, parallel)
+    if recurring and len(odd_runs) == 1:
+        odd = odd_runs[0]
         odd_id = odd["run_id"]
         if odd["adapter_id"] != project.adapter_id:
             excluded = project.revoke_inherited_run(odd_id)

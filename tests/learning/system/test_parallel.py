@@ -8,8 +8,12 @@ from conftest import COUNTER_ADAPTER, MAPPER, load_counter, wait_job
 from conftest import load_conn as _conn
 
 from otchri.analysis.model import run
+from otchri.core.obstree import Conflict
+from otchri.core.project import Run
 from otchri.core.store import COMPLETE, INTERFERED
+from otchri.learning.heuristics import determinism
 from otchri.learning.heuristics.bounds import BOUNDED
+from otchri.learning.heuristics.refinement import conflict_report
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system import parallel
 
@@ -332,8 +336,70 @@ def test_interference_during_learning_stops_the_job(project, tmp_path, monkeypat
     report = st["refinement_report"]
     assert report["kind"] == "interference"
     assert project.store.run(report["parallel_run"]["run_id"])["status"] == INTERFERED
+    # one set of replays, made alone, decides it
+    assert len(report["alone"]["run_ids"]) == 6 and report["alone"]["output"] != report["parallel_run"]["output"]
+    assert st["system_runs_by_purpose"]["determinism"]["queries"] == 6
     assert len(project.view().conflicts) == 0
     assert project.store.get_meta("independence")[project.adapter_id]["ok"] is False
+
+
+def test_nondeterminism_met_in_parallel_is_not_blamed_on_the_workers(project, tmp_path, monkeypatch):
+    # Every worker answers A and B in turn by itself. The replays alone disagree too, so the system is named.
+    (tmp_path / "turns.py").write_text(textwrap.dedent("""
+        from otchri.adapter import Adapter, action
+
+        class Turns(Adapter):
+            resets = 0
+
+            def reset(self):
+                Turns.resets += 1
+
+            @action()
+            def go(self):
+                return "AB"[Turns.resets % 2]
+    """))
+    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.load_adapter(tmp_path / "turns.py")
+    project.set_mapper(tmp_path / "mapper.py")
+    monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 2})
+    job = JobRegistry(project).start(walks_per_state=20, workers=2)
+    st = wait_job(job)
+    report = st["refinement_report"]
+    assert report["kind"] == "conflict" and report["cause"] == "nondeterministic" and report["lean"] == "system"
+    assert "candidate" in report and not project.store.pending_parallel_runs(job.id)
+
+
+def test_two_parallel_runs_that_are_both_wrong_show_interference(project, tmp_path):
+    # Two workers give two different answers, and neither is the one given alone: both runs are the workers' fault.
+    (tmp_path / "named.py").write_text(textwrap.dedent("""
+        from otchri.adapter import Adapter, action
+
+        class Named(Adapter):
+            def reset(self):
+                pass
+
+            @action()
+            def go(self):
+                return f"worker {self.worker}" if self.worker else "alone"
+    """))
+    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.load_adapter(tmp_path / "named.py")
+    project.set_mapper(tmp_path / "mapper.py")
+    hosts, ids = project.worker_hosts(3), []
+    try:
+        for host in hosts[1:]:
+            with Run(project, "equivalence", host, job_id="job_test", worker=host.worker) as made:
+                made.reset(required_steps=1)
+                made.step("go", {})
+                ids.append(made.finish())
+            project.remember_symbols(project.mapper_id, ids[-1], project.map_raws(made.raws))
+    finally:
+        for host in hosts[1:]:
+            host.close()
+    conflict = Conflict(("go",), "worker 1", "worker 2", *ids)
+    report = determinism.check(project, conflict, conflict_report(project, conflict), parallel=ids)
+    assert report["kind"] == "interference" and report["alone"]["output"] == "alone"
+    assert {project.store.run(i)["status"] for i in ids} == {INTERFERED}
 
 
 def test_workers_out_of_range(project, tmp_path):

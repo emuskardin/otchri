@@ -104,6 +104,7 @@ class LearningJob(JobProgress):
         self._sul: ProjectSUL | None = None
         self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
         self.independence: dict[str, Any] | None = None
+        self._parallel_unconfirmed = False  # a conflict with a parallel run whose replays did not finish
         self.earlier = False  # restored from an earlier session's event log
         self.violations_reported = 0  # confirmed property violations that job_status has returned
         specs = params.get("bounds")
@@ -408,8 +409,9 @@ class LearningJob(JobProgress):
             except BudgetExceeded as exc:
                 status, self.error = "stopped", str(exc)
                 self._emit({"type": "stopped", "error": self.error})
-            pending_check = (self.report or {}).get("interference_check", {}).get("status") == "pending"
-            if self.workers > 1 and not pending_check:
+            if self._parallel_unconfirmed or (self.report or {}).get("kind") == "interference":
+                self._remember_independence({"ok": False, "workers": self.workers})
+            if self.workers > 1 and not self._parallel_unconfirmed:
                 self.project.accept_parallel_runs(self.project.store.pending_parallel_runs(self.id))
         except Exception as exc:  # a job thread must always end with a status
             status = "failed"
@@ -562,45 +564,27 @@ class LearningJob(JobProgress):
         return status
 
     def _report_conflict(self, conflict: Conflict) -> dict[str, Any]:
-        """Report the disagreement and resolve the status of any implicated parallel evidence.
+        """Report a conflict and replay its runs alone, to tell parameter classes that behave differently, modelling
+        problems and workers that interfere from the system's own nondeterminism (see ``determinism``).
+
+        When a conflicting run was made next to other workers and the replays do not finish, the job's parallel runs
+        stay out of the evidence.
 
         :param conflict: First conflicting prefix and its concrete run IDs.
-        :return: Conflict report with the result of any sequential interference check.
+        :return: Conflict or interference report with the replay evidence.
         """
         pending = self.project.store.pending_parallel_runs(self.id)
-        if conflict.known_run not in pending and conflict.observed_run not in pending:
-            return self._classify_conflict(conflict)
-        try:
-            check_running = self._sul._check_can_start if self._sul is not None else None
-            report = parallel.confirm(self.project, conflict, pending, check_running)
-        except (BudgetExceeded, AdapterError, AdapterTimeout, Stop) as exc:
-            self._remember_independence({"ok": False, "workers": self.workers})
-            return conflict_report(self.project, conflict) | {
-                "cause": "parallel_confirmation_pending",
-                "interference_check": {"status": "pending", "error": str(exc), "parallel_runs": len(pending)},
-                "explanation": "Parallel runs disagreed and the sequential check could not finish.",
-                "next": "Inspect the conflicting runs with runs(run_id). Restart learning with one worker to check the "
-                        "behavior sequentially. Pending parallel runs stay out of learning evidence.",
-            }
-        if report is not None:
-            self._remember_independence({"ok": False, "workers": self.workers})
-            return report
-        return self._classify_conflict(conflict)
-
-    def _classify_conflict(self, conflict: Conflict) -> dict[str, Any]:
-        """Report a conflict and replay its runs, to tell parameter classes that behave differently and modelling
-        problems from the system's own nondeterminism (see ``determinism``).
-
-        :param conflict: First conflicting prefix and its concrete run IDs.
-        :return: Conflict report with the replay evidence.
-        """
         report = conflict_report(self.project, conflict)
+        self._parallel_unconfirmed = conflict.known_run in pending or conflict.observed_run in pending
         try:
             out = determinism.check(self.project, conflict, report, check_running=self._check_can_replay,
-                                    job_id=self.id)
+                                    job_id=self.id, parallel=pending)
         except Stop as stop:
             stop.detail["conflict"] = report
             raise
+        replays = out.get("determinism_check")
+        if out["kind"] == "interference" or (replays and "replays_stopped" not in replays):
+            self._parallel_unconfirmed = False
         if out.get("lean") == "system":
             out["candidate"] = replay.from_nondeterminism(self.project, self.id, self.params, out)
         return out

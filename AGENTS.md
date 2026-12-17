@@ -85,6 +85,33 @@ Example: `edit` declares the text classes `short`, `long` and `empty`.
 Measured on DocFlow on 2026-12-17 with a script outside the repository, before conflicts between classes were replayed;
 the "not split" counts now rise by up to 12 queries per such conflict.
 
+### Should `start_learning(verify=...)` be replaced by learning again?
+
+A verify job loads a finished model and tests it. A new learning job with a larger test budget does nearly the same,
+since stored runs answer most of its membership queries.
+
+Example: `start_learning(verify=job_id, oracle={walks_per_state: 100})` against
+`start_learning(alphabet=[...], oracle={walks_per_state: 100})`.
+
+- **For replacing:** one job mode, and no `verified` or `refuted` status. A counterexample continues learning instead of
+  ending the job.
+- **For keeping:** `refuted` says plainly that the model analysed before was wrong. The agent does not repeat the
+  alphabet, bounds and properties.
+- **Measured 2026-12-17:** on DocFlow's middle and fine levels, 12 pairs with KV and L#, learning again gave the same
+  number of states for about 3–7% more queries.
+- **Before deciding:** measure a larger model, and a target with several workers.
+
+### Should `checks.bounds` be dropped in favour of bounds in the adapter?
+
+Example: at most two uploads, as `checks={bounds: [{up: ["upload"], max: 2}]}`, or as an adapter that counts uploads on
+itself and returns "not taken" past two, with `reusable_prefix`.
+
+- **For dropping:** a blocked input gets an output without a run, which needs a special case in at least 14 modules, and
+  the guidance explains two ways to do one thing. None of 35 recorded jobs used it (transactions, bootstrapping,
+  DocFlow).
+- **For keeping:** a bound can change without a new adapter version, and stored runs stay usable.
+- **Before deciding:** check the FTP, SSH and Raft runs, which are not in the repository.
+
 ## Code rules
 
 - **Imports:**
@@ -207,6 +234,18 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
   outputs repeat. `test_state_budget` pins `seed=2` around it (`learning/heuristics/refinement.py`).
 
 **2026-12-17**
+- change: one set of replays diagnoses every conflict. `parallel.confirm`, which first replayed a parallel run twice to
+  look for interference, is gone: when the six replays, made alone, all agree against a run made next to other workers,
+  the report is `interference`.
+  - A conflict with a parallel run that is not interference costs at least two queries less, and interference up to
+    ten more. Two parallel runs that are both wrong are recognised now, and a system that answers at random is no
+    longer taken for interference when two replays happen to agree.
+  - When the replays cannot finish, the job's parallel runs stay out of the evidence, as before. The report says so in
+    `determinism_check` instead of `interference_check`, and a job that was stopped or ran out of time during the
+    replays ends with that status instead of `needs_refinement`
+    (`learning/heuristics/determinism.py`, `learning/system/parallel.py`, `learning/jobs/job.py`).
+- change: the job section of docs/learning-workflow.md has three small diagrams (the loop, answering a word, why a job
+  stops) instead of one, and lists the kinds of refinement report.
 - fix: a conflict whose runs drew different parameter classes is replayed too, each run six times with its own
   classes. `cause: input` is given only when both runs repeat their outputs; the first run that does not is diagnosed
   as nondeterminism, modelling or not reproduced, with a candidate when it is the system's.

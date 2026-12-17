@@ -12,9 +12,8 @@ Two checks guard this:
    workers. Every concurrent run must match the reference for the same concrete steps. Failed checks fall back to
    one worker. Each run made one at a time is handed to ``admit`` as soon as it is made, so it enters the job's
    evidence through the job's checks of new runs.
-2. During the job, ``confirm`` re-runs a conflict that involves a parallel run twice, on one worker. If the two
-   replays agree and reproduce the other side of the conflict, the job marks all its parallel runs interfered and
-   reports the evidence.
+2. During the job, every conflict's runs are replayed alone (``heuristics/determinism.py``). When the replays all
+   agree against a run made in parallel, the job marks all its parallel runs interfered and reports the evidence.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from typing import Any
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
 from otchri.core.inputs import Combo
-from otchri.core.obstree import Conflict
 from otchri.core.project import Project, Run, View
 from otchri.core.store import INTERFERED
 from otchri.learning.heuristics.bounds import Bounds
@@ -214,44 +212,3 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
         out["note"] = ("Some words gave a different answer again on one worker: the system may be "
                        "nondeterministic on its own (see the conflict reports when learning).")
     return out
-
-
-def confirm(project: Project, conflict: Conflict, parallel_runs: list[int],
-            check_running: Callable[[], None] | None = None) -> dict[str, Any] | None:
-    """Replay conflicting concurrent evidence twice and discard affected runs if interference is confirmed.
-
-    :param project: Project holding the conflicting evidence.
-    :param conflict: Conflicting outputs for one abstract word.
-    :param parallel_runs: IDs of runs that overlapped on different workers.
-    :param check_running: Optional callback that raises if the job is cancelled or has timed out.
-    :return: An interference report if the replays confirm it, or None.
-    """
-    parallel = set(parallel_runs)
-    word = conflict.inputs
-    for bad, alone in ((conflict.observed_run, conflict.known), (conflict.known_run, conflict.observed)):
-        if bad not in parallel:
-            continue
-        record = project.store.run(bad)
-        steps = [(s["input"], s.get("params", {})) for s in record["steps"][:len(word)]]
-        again = [_sequential(project, steps, check_running, job_id=record.get("job_id")) for _ in range(2)]
-        if again[0][1] == again[1][1] and again[0][1][-1] == alone:
-            break
-    else:
-        return None
-    wrong = conflict.observed if bad == conflict.observed_run else conflict.known
-    project.discard_runs(parallel_runs, INTERFERED)
-    return {
-        "kind": "interference",
-        "cause": "workers",
-        "inputs": list(word),
-        "parallel_run": {"run_id": bad, "output": wrong},
-        "alone": {"run_ids": [r for r, _ in again], "output": alone},
-        "parallel_runs_discarded": len(parallel_runs),
-        "explanation": ("A run made next to other workers disagreed with the same word run twice on one worker, "
-                        "and the two lone runs agree: the workers share something (a directory, an account, "
-                        "server-side data, a reset that clears what another uses). The independence check before "
-                        "the job did not catch it."),
-        "next": ("Give each worker its own resources (self.worker in the adapter), or learn with workers=1. Every "
-                 "run this job made in parallel is marked interfered and no longer counts; runs made on one "
-                 "worker are kept, so restarting re-queries only what the parallel runs answered."),
-    }

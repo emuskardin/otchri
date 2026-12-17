@@ -11,6 +11,7 @@ from conftest import CONN_MAPPER, MAPPER, VAULT, load_conn, load_counter, wait_j
 from otchri.analysis.model import model_to_dict
 from otchri.core.project import Project
 from otchri.core.store import PARALLEL_PENDING
+from otchri.learning.heuristics import determinism
 from otchri.learning.heuristics.refinement import volatility
 from otchri.learning.jobs import job as job_module
 from otchri.learning.jobs.registry import JobRegistry
@@ -190,10 +191,10 @@ def test_a_failure_while_reporting_still_ends_the_job(project, tmp_path, monkeyp
     assert history.get(job.id).error == job.error
 
 
-def test_budget_interrupted_confirmation_preserves_the_conflict_across_restart(tmp_path, monkeypatch):
-    # Interrupt conflict confirmation and verify reopening keeps the report and excludes pending parallel evidence.
-    adapter = tmp_path / "workers.py"
-    adapter.write_text(textwrap.dedent("""
+def _load_worker_dependent(project, tmp_path, monkeypatch):
+    """Load a target whose additional workers answer differently, past an independence check that missed it. Real
+    workers and replays still run."""
+    (tmp_path / "workers.py").write_text(textwrap.dedent("""
         from otchri.adapter import Adapter, action
 
         class WorkerDependent(Adapter):
@@ -204,33 +205,57 @@ def test_budget_interrupted_confirmation_preserves_the_conflict_across_restart(t
             def ping(self):
                 return 'other' if self.worker else 'main'
     """))
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text("def abstract(raw):\n    return raw\n")
-    confirm = parallel.confirm
-
-    def allow_one_replay(proj, conflict, runs, check_running):
-        proj.set_budget(max_queries=proj.store.counts()["queries"] + 1)
-        return confirm(proj, conflict, runs, check_running)
-
-    # Simulate an independence check that missed the difference. Real workers and replays still run.
+    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.load_adapter(tmp_path / "workers.py")
+    project.set_mapper(tmp_path / "mapper.py")
     monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})
-    monkeypatch.setattr(parallel, "confirm", allow_one_replay)
+
+
+def test_a_stop_during_the_replays_keeps_parallel_runs_out_of_the_evidence(project, tmp_path, monkeypatch):
+    # Cancel the job when the replays of a parallel conflict begin: nothing shows yet whether the workers interfere,
+    # so its parallel runs stay pending and the workers are not trusted by the next job.
+    _load_worker_dependent(project, tmp_path, monkeypatch)
+    check = determinism.check
+    started = threading.Event()
+
+    def stop_first(*args, **kwargs):
+        assert started.wait(5)
+        job.stop_event.set()
+        return check(*args, **kwargs)
+
+    monkeypatch.setattr(determinism, "check", stop_first)
+    job = JobRegistry(project).start(walks_per_state=12, workers=4, seed=3)
+    started.set()
+    assert wait_job(job)["status"] == "stopped"
+    pending = project.store.pending_parallel_runs(job.id)
+    assert pending and set(pending).isdisjoint(r.trace.run_id for r in project.view().runs)
+    assert project.store.get_meta("independence")[project.adapter_id]["ok"] is False
+
+
+def test_budget_interrupted_replays_preserve_the_conflict_across_restart(tmp_path, monkeypatch):
+    # Interrupt the conflict's replays and verify reopening keeps the report and excludes pending parallel evidence.
+    check = determinism.check
+
+    def allow_one_replay(proj, *args, **kwargs):
+        proj.set_budget(max_queries=proj.store.counts()["queries"] + 1)
+        return check(proj, *args, **kwargs)
+
+    monkeypatch.setattr(determinism, "check", allow_one_replay)
     root = tmp_path / "project"
     project = Project(root)
     try:
-        project.load_adapter(adapter)
-        project.set_mapper(mapper)
+        _load_worker_dependent(project, tmp_path, monkeypatch)
         job = JobRegistry(project).start(walks_per_state=12, workers=4, seed=3)
         status = wait_job(job)
         report = status["refinement_report"]
         assert status["status"] == "needs_refinement"
-        assert report["kind"] == "conflict" and report["interference_check"]["status"] == "pending"
-        assert "query budget exhausted" in report["interference_check"]["error"]
+        assert report["kind"] == "conflict" and "stay out of the evidence" in report["explanation"]
+        assert "query budget exhausted" in report["determinism_check"]["replays_stopped"]
         assert {report["a"]["symbol"], report["b"]["symbol"]} == {"main", "other"}
         pending = project.store.pending_parallel_runs(job.id)
         assert pending and any(report[key]["run_id"] in pending for key in ("a", "b"))
         assert {project.store.run(run_id)["worker"] for run_id in pending} >= {0, 1}
-        replays = [run for run in project.store.list_runs(limit=100) if run["purpose"] == "independence"]
+        replays = [run for run in project.store.list_runs(limit=100) if run["purpose"] == "determinism"]
         assert len(replays) == 1 and replays[0]["status"] == "complete"
     finally:
         project.close()
