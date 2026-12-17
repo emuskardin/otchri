@@ -39,7 +39,7 @@ from otchri.learning.checks.pipeline import CheckPipeline, Counterexample, Stop
 from otchri.learning.heuristics import determinism, growth
 from otchri.learning.heuristics.bounds import Bounds
 from otchri.learning.heuristics.refinement import conflict_report, terminal_report, unbounded_report, variety_report
-from otchri.learning.jobs.progress import JobProgress, event_cause
+from otchri.learning.jobs.progress import FINISHED, JobProgress, event_cause
 from otchri.learning.system import oracles, parallel
 from otchri.learning.system.sul import DEFAULT_TERMINAL_AUDIT_EVERY, ProjectSUL, check_running
 
@@ -48,7 +48,7 @@ DEFAULT_MAX_STATES = 200  # stops a model that keeps growing; counters and stack
 DEFAULT_MAX_OUTPUTS = 40  # stops a mapper that lets per-request values into the symbols
 # the status a job ends with, by the type of its last event (a job with none of these was cut off by the session's end)
 END_STATUS = {"final": "done", "time_limit": "time_limit", "refinement": "needs_refinement", "stopped": "stopped",
-              "failed": "failed", "verified": "verified", "refuted": "refuted"}
+              "failed": "failed", "verified": "verified", "not_tested": "not_tested", "refuted": "refuted"}
 log = logging.getLogger("otchri")
 PHASE_COUNTERS = {"reused_from_store": "reused", "synthetic_steps": "synthetic_steps",
                   "oracle_comparisons": "compared", "oracle_passes": "passed"}
@@ -147,7 +147,7 @@ class LearningJob(JobProgress):
                 job.workers = job.params.get("workers", 1) if job.independence["ok"] else 1
             job.events.append({k: v for k, v in event.items() if k != "model"})
         job.status = job.phase = END_STATUS.get(last["type"], "interrupted")
-        if last["type"] in ("final", "time_limit", "verified") and "model" in last:
+        if job.status in FINISHED and "model" in last:
             job.model = last["model"]
         job.report, job.error = last.get("report"), last.get("error")
         return job
@@ -219,8 +219,9 @@ class LearningJob(JobProgress):
         :return: Labels attached to this snapshot after the update.
         """
         with self._labels_lock:
-            if self.status in ("running", "interrupted"):
-                raise ValueError("labeling requires a learning job that has finished")
+            if self.status == "running":
+                raise ValueError("the job is still running and its states can change: wait for it to finish, or "
+                                 "stop_job, then label them")
             model = self.latest_model
             if model is None or self._model_event is None:
                 raise ValueError("the job has no model to label")
@@ -505,7 +506,8 @@ class LearningJob(JobProgress):
     def _verify(self) -> str:
         """Run common setup and check another job's finished model without rebuilding it.
 
-        :return: ``verified`` when the model passed, ``refuted`` with a stored counterexample otherwise.
+        :return: ``verified`` when the model passed, ``not_tested`` when it did without a single live query, and
+            ``refuted`` with a stored counterexample otherwise.
         """
         sul, inner = self._setup()
         self._add_equivalence_checks(sul, inner)
@@ -518,8 +520,10 @@ class LearningJob(JobProgress):
         cex = self.pipeline.find_cex(model_from_dict(model), self._set_phase)
         if cex is None:
             self.model = model
-            self._emit({"type": "verified", "states": len(model["states"]), "model": model})
-            return "verified"
+            # stored traces may be older than a change of the target: agreeing with them alone verifies nothing
+            status = "verified" if any(row["queries"] for row in self._live_usage().values()) else "not_tested"
+            self._emit({"type": status, "states": len(model["states"]), "model": model})
+            return status
         self._on_counterexample(cex)
         self._emit({"type": "refuted", "cex": list(cex.word), "oracle": cex.source})
         return "refuted"

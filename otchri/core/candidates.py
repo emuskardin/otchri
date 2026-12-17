@@ -41,6 +41,25 @@ class Candidates:
         """:param store: Project trace store."""
         self.store = store
         self._lock = threading.RLock()
+        self._settle_older()
+
+    def _settle_older(self) -> None:
+        """Say of each candidate saved before ``reproduced`` was a field whether a run had shown it.
+
+        Its saved status does not tell, since a question took ``recorded`` like a finding, nor do its replays, which
+        may have missed. The event log has every status it went through. A question that a replay showed only after it
+        was recorded kept its status, so it counts as not shown and needs another replay.
+
+        :return: None.
+        """
+        found = self.all()
+        older = [c for c in found if "reproduced" not in c]
+        if not older:
+            return
+        shown = {e["data"]["id"] for e in self.store.events(kind="candidate") if e["data"].get("status") == REPRODUCED}
+        for c in older:
+            c["reproduced"] = c["status"] == REPRODUCED or c["id"] in shown
+        self.store.set_meta("candidates", found)
 
     def all(self, status: str | None = None) -> list[dict[str, Any]]:
         """Read the candidates.
@@ -159,7 +178,7 @@ class Candidates:
                     continue
                 more_jobs = [j for j in job_ids if j not in c["job_ids"]]
                 more_runs = [r for r in run_ids or [] if r not in c["run_ids"]]
-                first_shown = status == REPRODUCED and not c.get("reproduced")
+                first_shown = status == REPRODUCED and not was_reproduced(c)
                 shown_now = status == REPRODUCED and c["status"] in (OPEN, NOT_REPRODUCED)
                 saved = [old | {"steps": new["steps"]} if "steps" in new and (shown_now or "steps" not in old) else old
                          for old, new in zip(saved, expect, strict=True)]
@@ -256,10 +275,10 @@ def candidates_of(entry: dict[str, Any], candidates: list[dict[str, Any]]) -> li
 def was_reproduced(candidate: dict[str, Any]) -> bool:
     """Whether a run has shown the candidate, whatever was decided about it since.
 
-    :param candidate: Saved candidate. One saved before this was kept counts as shown once it was recorded.
+    :param candidate: Saved candidate.
     :return: True once a run gave the expected outputs.
     """
-    return candidate.get("reproduced", candidate["status"] in (REPRODUCED, RECORDED))
+    return candidate["reproduced"]
 
 
 def require_reproduced(candidate: dict[str, Any]) -> None:

@@ -4,6 +4,7 @@ restore those of earlier sessions from the event log."""
 from __future__ import annotations
 
 import logging
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from otchri.learning.jobs.progress import DEFAULT_LIKELY_FINAL_FACTOR, DEFAULT_L
 from otchri.learning.system import oracles, parallel
 from otchri.learning.system.sul import DEFAULT_TERMINAL_AUDIT_EVERY
 
+DEFAULT_SEED = 1
 log = logging.getLogger("otchri")
 
 
@@ -137,7 +139,7 @@ class JobRegistry:
     def _start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
                walks_per_state: int = oracles.DEFAULT_WALKS_PER_STATE, walk_len: int = oracles.DEFAULT_WALK_LEN,
                max_states: int | None = DEFAULT_MAX_STATES, max_outputs: int = DEFAULT_MAX_OUTPUTS,
-               seed: int = 1, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False,
+               seed: int | None = None, workers: int = 1, time_limit_s: float | None = None, owns_target: bool = False,
                walks_per_scenario: int = oracles.DEFAULT_WALKS_PER_SCENARIO,
                bounds: list[dict[str, Any]] | None = None, stop_on_counter: bool = True,
                properties: list[dict[str, Any]] | None = None, verify: str | None = None,
@@ -154,7 +156,8 @@ class JobRegistry:
         :param walk_len: Maximum random-walk length.
         :param max_states: Maximum allowed hypothesis states, or None for no limit.
         :param max_outputs: Maximum allowed distinct output symbols.
-        :param seed: Seed for input choices and test generation.
+        :param seed: Seed for input choices and test generation. Left out, it is 1 for learning, so a repeated job
+                     finds its tests in the store, and one that no job has used for verify, which needs new tests.
         :param workers: Requested number of isolated adapter workers.
         :param time_limit_s: Optional elapsed time limit in seconds.
         :param owns_target: Whether to claim the target directly instead of using a batch's lease.
@@ -194,6 +197,8 @@ class JobRegistry:
             oracle = "combined" if scenarios else "random_w"
         if oracle != "random_w" and not scenarios:
             raise ValueError(f"oracle {oracle!r} needs scenarios over this alphabet: propose_scenarios first")
+        if seed is None:
+            seed = DEFAULT_SEED if verify is None else self._unused_seed()
         words = [list(s.inputs) for s in scenarios]
         job = LearningJob(self.project, {"algorithm": algorithm, "oracle": oracle, "scenarios": words,
                                  "alphabet": alphabet, "walks_per_state": walks_per_state,
@@ -225,6 +230,16 @@ class JobRegistry:
         if owns_target:
             self.latest = job.id
         return job
+
+    def _unused_seed(self) -> int:
+        """The smallest seed that no job of the project has used.
+
+        The same seed draws the same tests, and stored traces answer those without asking the system.
+
+        :return: The seed.
+        """
+        used = [job.params.get("seed") for job in self.jobs.values()]
+        return next(seed for seed in count(1) if seed not in used)
 
     def _checked_model(self, job_id: str, alphabet: list[str] | None) -> dict[str, Any]:
         """The finished model a verify job checks, once the project answers as it did for that job.

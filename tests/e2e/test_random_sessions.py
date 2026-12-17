@@ -201,7 +201,9 @@ class Session:
                     assert set(old.get(field, ())) <= set(entry.get(field, ())), f"{field} lost evidence"
 
     def after_start_learning(self, arguments, reply, before, used):
-        """A job that finds evidence for a candidate has shown it."""
+        """A job that finds evidence for a candidate has shown it. Only a job that asked the system verifies a model."""
+        if "verify" in arguments and reply.ok and reply.data["status"] in ("verified", "not_tested"):
+            assert (reply.data["status"] == "verified") == (reply.data["system_queries"] > 0), reply.text
         old = {c["id"]: c["run_ids"] for c in before["candidates"]}
         self.shown |= {c["id"] for c in self.now["candidates"] if len(c["run_ids"]) > len(old.get(c["id"], ()))}
 

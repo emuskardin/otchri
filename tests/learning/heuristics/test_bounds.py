@@ -198,7 +198,7 @@ def test_cached_terminal_and_bounded_answers_have_separate_counters(project, tmp
 
     status = wait_job(jobs.start(verify=source.id, oracle="scenarios"))
 
-    assert status["status"] == "verified"
+    assert status["status"] == "not_tested"
     assert status["system_queries"] == 0 and status["reused_from_store"] == 1
     assert status["synthetic_steps"] == 2
     assert status["model_status"]["oracle_comparisons"] == {"completed": 1, "passed": 1, "planned": 1}

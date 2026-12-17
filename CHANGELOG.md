@@ -5,6 +5,31 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
 ## 2026-12-17
 
+- fix: two problems found in a review of `fa5d8fb`, both confirmed by running them.
+  - Bug: a question from a project that an older version wrote could become a finding although no run had shown its
+    candidate, also when its replay had missed, and another miss then saved it as reproduced. Candidates saved before
+    the field `reproduced` existed took it from their status, which is `recorded` for questions too. They take it from
+    the event log now, once, when the project is opened (`core/candidates.py`). A question that a replay showed only
+    after it was recorded has no such entry and needs one more replay.
+  - Tests: `test_random_models.py` accepted some wrong replies: a comparison that left out the differing input or gave
+    no witness, and a property witness that does not break the rule. It computes the shared inputs itself, requires a
+    shortest witness, and runs the rule on it. Its second machine was always a different one; some cases compare two
+    equal ones now, one with an input more.
+- fix: four problems found by learning the current Otchri with Otchri again. The first two appear when the target changes
+  while its adapter version stays the same, for example when a bug in it is fixed.
+  - Bug: `start_learning(verify=...)` could say `verified` for a model that no longer held. Its default seed repeated the
+    learning job's tests, which stored traces answered: 4 of 10 changed targets passed, with at most one new test each.
+    A verification without a seed now takes one that no job has used (`learning/jobs/registry.py`).
+  - Changed: a verification that passes without a live query ends `not_tested` instead of `verified`, and `next_tools`
+    says how to test. Its model stays usable (`learning/jobs/job.py`, `progress.py`).
+  - Bug: after such a change the reports only said to learn again, but a job sets aside one outdated run at a time: 113
+    jobs until a model was finished. The `refuted` hint, `not_reproduced` for a run older than the job,
+    `inherited_evidence_mismatch`, and a replay that contradicts a model now say to load the adapter as a new version
+    without `same_as`, which takes one job (`TARGET_CHANGED` in `core/project.py`).
+  - Bug: a bound on an action that was split since was refused as outside the alphabet, without naming its groups. The
+    message names them and the alphabet, as for `alphabet` (`learning/heuristics/bounds.py`, `core/inputs.py`).
+  - Bug: the model of a job that the end of its server interrupted could not be labelled. Only a running job refuses
+    labels now (`learning/jobs/job.py`).
 - feature: random end-to-end tests against Mealy machines that AALpy generates, with `--exhaustive` and `--seed N`
   (`tests/e2e/test_random_models.py`, `test_random_sessions.py`, `test_forced_failures.py`). The suite had 92% coverage
   and missed the bugs of the next entry, because it did not combine calls or fail inside them. On the commit before

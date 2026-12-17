@@ -20,7 +20,7 @@ from __future__ import annotations
 import itertools
 import random
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -346,9 +346,18 @@ def unknown_inputs(unknown: list[str], inputs: Iterable[str]) -> str:
     :return: The message.
     """
     inputs = sorted(inputs)
-    split = [f"{a} is split into {', '.join(g)}" for a in unknown
-             if (g := [i for i in inputs if i.startswith(f"{a}[")])]
-    return f"unknown inputs {unknown}" + "".join(f"; {s}" for s in split) + f"; the inputs are {inputs}"
+    return f"unknown inputs {unknown}{split_into(unknown, inputs)}; the inputs are {inputs}"
+
+
+def split_into(names: list[str], inputs: Sequence[str]) -> str:
+    """Name the groups of each action that is split, for a message about names that are no inputs any more.
+
+    :param names: The names that are not inputs.
+    :param inputs: The current inputs.
+    :return: "; <action> is split into <groups>" for each such action, or an empty string.
+    """
+    groups = {name: sorted(i for i in inputs if i.startswith(f"{name}[")) for name in names}
+    return "".join(f"; {name} is split into {', '.join(g)}" for name, g in groups.items() if g)
 
 
 def combo_name(combo: Combo) -> str:

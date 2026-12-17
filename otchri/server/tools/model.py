@@ -48,7 +48,7 @@ def register(t: Tools) -> None:
     project, jobs = t.project, t.jobs
 
     @t.tool("The learned model of a job (or its latest hypothesis while running). format: 'text' (compact listing "
-            "per state), 'json', or 'dot'. `labels` ({state: name}, finished jobs only) gives states short "
+            "per state), 'json', or 'dot'. `labels` ({state: name}, not while the job runs) gives states short "
             "meaningful names first; they show in the text and in replays, and are kept.")
     def get_hypothesis(job_id: str | None = None, format: str = "text",  # noqa: A002
                        labels: dict[str, str] | None = None) -> Any:
@@ -56,7 +56,7 @@ def register(t: Tools) -> None:
 
         :param job_id: Learning job ID.
         :param format: Text, JSON, or DOT.
-        :param labels: Names for states of a finished job's model.
+        :param labels: Names for states of the model of a job that is not running.
         :return: The rendered hypothesis.
         """
         job = jobs.get(job_id)

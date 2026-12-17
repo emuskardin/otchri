@@ -216,7 +216,7 @@ answers without querying the system.
 
   | test | what one case does | default | `--exhaustive` |
   |---|---|---|---|
-  | `test_random_models.py` | learns a machine after a random history; compares the model, the queries, properties, replays and the comparison with a second machine | 50 seeds | 2,000 |
+  | `test_random_models.py` | learns a machine after a random history; compares the model, the queries, properties, replays and the comparison with a second machine, equal or not | 50 seeds | 2,000 |
   | `test_random_sessions.py` | 40 random calls, faults and restarts; checks after each one what Otchri promises | 50 seeds | 2,000 |
   | `test_forced_failures.py` | breaks the adapter, mapper or budget inside one call: an error must have changed nothing, any other reply must name the failure, and the call must work afterwards | 3 steps per call | every step |
 

@@ -3,8 +3,9 @@
 import random
 import re
 
+import pytest
 from live_session import LiveSession
-from random_target import MAPPERS, Target, difference, learned
+from random_target import MAPPERS, Machine, Target, difference, learned
 from seeds import run_seeds
 
 TIMEOUT = 5  # seconds a worker may take to answer
@@ -106,6 +107,15 @@ class Case:
                 assert loaded["same_as"]["ok"], loaded["same_as"]
 
 
+async def check_verification(case, job_id):
+    """Verify a right model: with the tests of its own job, which are all stored, and with the default ones, which are
+    new. Only a job that asked the system says ``verified``."""
+    stored = await case.session.get("start_learning", verify=job_id, oracle={"kind": "scenarios"})
+    assert stored["status"] == "not_tested" and stored["system_queries"] == 0, stored
+    tested = await case.session.get("start_learning", verify=job_id, oracle={"kind": "random_w", "walks_per_state": 2})
+    assert tested["status"] == ("verified" if tested["system_queries"] else "not_tested"), tested
+
+
 async def check_queries(case, job_id, model, reference):
     """Compare what the model tools answer with what the reference machine does."""
     session, rng = case.session, case.rng
@@ -138,6 +148,25 @@ async def check_queries(case, job_id, model, reference):
     assert met["same_state"] == (difference(reference, reference, start=ends[0], other_start=ends[1]) is None)
 
 
+def monitor(rule, armed, step):
+    """Take one step of a safety property.
+
+    :param rule: The property as check_model takes it.
+    :param armed: Whether its target is forbidden at this step.
+    :param step: The step as "input / output".
+    :return: Whether the step breaks the property, and whether its target is forbidden at the next one.
+    """
+    def matches(name):
+        return name in rule and re.search(rule[name], step) is not None
+
+    broken = armed and matches("target")
+    if rule["kind"] == "requires":  # a step that is both satisfies the rule
+        armed = not matches("requires") and (armed or matches("reset"))
+    elif rule["kind"] == "absent_after":  # a step that is both releases
+        armed = not matches("release") and (armed or matches("trigger"))
+    return broken, armed
+
+
 def violation(reference, rule):
     """The length of the shortest word that breaks a safety property, found on the reference with a monitor.
 
@@ -145,28 +174,40 @@ def violation(reference, rule):
     :param rule: The property as check_model takes it.
     :return: The length, or None when the property holds.
     """
-    def matches(name, step):
-        return name in rule and re.search(rule[name], step) is not None
-
-    start = (reference.initial, rule["kind"] != "absent_after")  # armed: the target is forbidden now
+    start = (reference.initial, rule["kind"] != "absent_after")
     level, seen, length = [start], {start}, 1
     while level:
         following = []
         for state, armed in level:
             for name, (next_state, output) in reference.table[state].items():
-                step = f"{name} / {output}"
-                if armed and matches("target", step):
+                broken, after = monitor(rule, armed, f"{name} / {output}")
+                if broken:
                     return length
-                after = armed
-                if rule["kind"] == "requires":  # a step that is both satisfies the rule
-                    after = not matches("requires", step) and (armed or matches("reset", step))
-                elif rule["kind"] == "absent_after":  # a step that is both releases
-                    after = not matches("release", step) and (armed or matches("trigger", step))
                 if (next_state, after) not in seen:
                     seen.add((next_state, after))
                     following.append((next_state, after))
         level, length = following, length + 1
     return None
+
+
+def judge_property(result, rule, reference):
+    """Compare a property's verdict and witness with the reference: the witness is a shortest word that the reference
+    answers as the witness says, and its last step breaks the rule.
+
+    :param result: What check_model returned.
+    :param rule: The property it was asked for.
+    :param reference: The machine.
+    """
+    shortest = violation(reference, rule)
+    assert result["holds"] == (shortest is None), rule
+    if shortest is None:
+        return
+    word, outputs = result["witness"]["word"], [step["output"] for step in result["witness"]["steps"]]
+    assert len(word) == shortest and outputs == reference.outputs(word)
+    broken, armed = False, rule["kind"] != "absent_after"
+    for name, output in zip(word, outputs, strict=True):
+        broken, armed = monitor(rule, armed, f"{name} / {output}")
+    assert broken, f"{word} answered by {outputs} does not break {rule}"
 
 
 async def check_properties(case, job_id, reference):
@@ -182,14 +223,11 @@ async def check_properties(case, job_id, reference):
     for kind, needed in (("never", ()), ("requires", ("requires", "reset")), ("absent_after", ("trigger", "release"))):
         rule = {"kind": kind, "target": event(), **{name: event() for name in needed}}
         result = await session.get("check_model", job_id=job_id, **rule)
-        shortest = violation(reference, rule)
-        assert result["holds"] == (shortest is None), rule
-        if shortest is None:
+        judge_property(result, rule, reference)
+        if result["holds"]:
             continue
         witness = result["witness"]
-        assert len(witness["word"]) == shortest
         outputs_seen = [step["output"] for step in witness["steps"]]
-        assert outputs_seen == reference.outputs(witness["word"])
         replayed = await session.get("run_word", candidate=witness["candidate"])
         assert [run["observed"] for run in replayed["runs"]] == [outputs_seen]
         if "decision" not in witness:
@@ -197,18 +235,37 @@ async def check_properties(case, job_id, reference):
             assert (await session.get("record_finding", candidate_id=witness["candidate"]))["kind"] == "finding"
 
 
-async def check_comparison(case, job_id, reference):
-    """Learn the other machine too, and compare the two models as the reference machines compare."""
-    await case.session.get("load_adapter", path=case.path("other.py"))
-    other_id, _, other = await case.learn("other.py")
-    result = await case.session.get("check_model", kind="equivalent", job_id=job_id, other_job=other_id)
-    shortest = difference(reference.only(result["shared_inputs"]), other.only(result["shared_inputs"]))
+def judge_comparison(result, reference, other):
+    """Compare a comparison of two models with the reference machines: the inputs they share, the verdict, and, when
+    they differ, words that the references answer differently, a shortest one first.
+
+    :param result: What check_model returned for the two models.
+    :param reference: The machine of the first.
+    :param other: The machine of the second.
+    :return: Each differing word with the entry that reports it.
+    """
+    shared = sorted(reference.table[reference.initial].keys() & other.table[other.initial].keys())
+    assert sorted(result["shared_inputs"]) == shared
+    shortest = difference(reference.only(shared), other.only(shared))
     assert result["equivalent"] == (shortest is None)
     words = [([*context["word"], entry["input"]], entry) for context in result["contexts"]
              for entry in context["differ"]]
-    assert not words or len(words[0][0]) == len(shortest)
+    assert [len(word) for word, _ in words[:1]] == ([len(shortest)] if shortest else [])
     for word, entry in words:
-        assert (entry["output_a"], entry["output_b"]) == (reference.outputs(word)[-1], other.outputs(word)[-1])
+        outputs = reference.outputs(word)[-1], other.outputs(word)[-1]
+        assert (entry["output_a"], entry["output_b"]) == outputs and outputs[0] != outputs[1]
+    return words
+
+
+async def check_comparison(case, job_id, reference, file):
+    """Learn a second adapter and compare the two models as the reference machines compare: one that serves the other
+    machine, or one that serves the same machine with an input more or less."""
+    second = case.rng.choice(["other.py", "other.py", "wider.py" if file == "base.py" else "base.py"])
+    await case.session.get("load_adapter", path=case.path(second))
+    other_id, _, other = await case.learn(second)
+    result = await case.session.get("check_model", kind="equivalent", job_id=job_id, other_job=other_id)
+    words = judge_comparison(result, reference, other)
+    assert result["equivalent"] or second == "other.py"
     if words:
         word, entry = case.rng.choice(words)
         replayed = await case.session.get("run_word", candidate=entry["candidate"])
@@ -232,9 +289,8 @@ async def scenario(seed, folder):
         job_id, model, reference = await case.learn(file)
         await check_queries(case, job_id, model, reference)
         await check_properties(case, job_id, reference)
-        verified = await session.get("start_learning", verify=job_id, oracle={"kind": "scenarios"})
-        assert verified["status"] == "verified" and verified["system_queries"] == 0
-        await check_comparison(case, job_id, reference)
+        await check_verification(case, job_id)
+        await check_comparison(case, job_id, reference, file)
         await session.restart()
         assert learned(await session.get("get_hypothesis", job_id=job_id, format="json")) == model
 
@@ -243,3 +299,46 @@ def test_random_machines_are_learned_and_every_answer_matches_them(seeds):
     # Learn a generated machine per seed after a random history, and compare the model, the queries on it, the
     # properties, their replays and the comparison with a second machine to the generated ones.
     run_seeds(scenario, seeds)
+
+
+def machine(**outputs):
+    """:return: A machine with one state that answers each input with the given output."""
+    return Machine("s", {"s": {name: ("s", output) for name, output in outputs.items()}})
+
+
+DIFFERS = {"word": [], "differ": [{"input": "x", "output_a": "low", "output_b": "high"}]}
+
+
+@pytest.mark.parametrize("reply", [
+    pytest.param({"equivalent": True, "shared_inputs": [], "contexts": []}, id="leaves-out-the-differing-input"),
+    pytest.param({"equivalent": True, "shared_inputs": ["x"], "contexts": []}, id="misses-the-difference"),
+    pytest.param({"equivalent": False, "shared_inputs": ["x"], "contexts": []}, id="no-witness"),
+    pytest.param({"equivalent": False, "shared_inputs": ["x"], "contexts": [DIFFERS | {"word": ["x"]}]},
+                 id="longer-witness"),
+    pytest.param({"equivalent": False, "shared_inputs": ["x"],
+                  "contexts": [{"word": [], "differ": [DIFFERS["differ"][0] | {"output_b": "low"}]}]},
+                 id="wrong-output"),
+])
+def test_a_wrong_comparison_is_noticed(reply):
+    # Judge made-up comparisons of two machines that answer x differently: the right one passes, each wrong one fails.
+    judge_comparison({"equivalent": False, "shared_inputs": ["x"], "contexts": [DIFFERS]}, machine(x="low"),
+                     machine(x="high"))
+    with pytest.raises(AssertionError):
+        judge_comparison(reply, machine(x="low"), machine(x="high"))
+
+
+@pytest.mark.parametrize(("rule", "right", "wrong"), [
+    ({"kind": "never", "target": " / high$"}, ["y"], ["x"]),
+    ({"kind": "requires", "target": "^y / ", "requires": "^x / "}, ["y"], ["x"]),
+    ({"kind": "absent_after", "target": "^y / ", "trigger": "^x / "}, ["x", "y"], ["y", "x"]),
+])
+def test_a_witness_that_does_not_break_the_rule_is_noticed(rule, right, wrong):
+    # Judge a witness that breaks the rule, and one of the same length, with true outputs, that does not.
+    reference = machine(x="low", y="high")
+
+    def reply(word):
+        return {"holds": False, "witness": {"word": word, "steps": [{"output": o} for o in reference.outputs(word)]}}
+
+    judge_property(reply(right), rule, reference)
+    with pytest.raises(AssertionError, match="does not break"):
+        judge_property(reply(wrong), rule, reference)

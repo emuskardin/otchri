@@ -61,7 +61,7 @@ def test_refine_stored_evidence_and_learn(project, tmp_path):
             await tool("set_budget", max_queries=budget["budget"]["used"]["queries"])
             verifying = await tool("start_learning", verify=learned["job_id"], oracle={"kind": "scenarios"})
             checked = await tool.wait(verifying["job_id"])
-            assert checked["status"] == "verified" and checked["system_queries"] == 0
+            assert checked["status"] == "not_tested" and checked["system_queries"] == 0
             assert checked["verification"]["stored_evidence_only"]
 
     anyio.run(run)

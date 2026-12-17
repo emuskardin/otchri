@@ -55,9 +55,11 @@ def register(t: Tools) -> None:
             "this many queries cut at a terminal output runs to the end. "
             "`adapters=[{path, config, same_as}]` learns a batch in sequence. "
             "`verify=job_id` runs job setup and checks that job's saved model with its saved bounds. "
-            "Leave `checks.bounds` out when verifying. A passing check ends `verified`. A "
-            "counterexample ends `refuted` and is available for the next job. `stored_conflicts` in the result "
-            "means the stored traces already conflict: the job replays those runs and stops without learning.")
+            "Leave `checks.bounds` out when verifying, and `seed` too: verify then draws tests no job has run. A "
+            "passing check ends `verified`, or `not_tested` when stored traces answered every test and none reached "
+            "the system. A counterexample ends `refuted` and is available for the next job. `stored_conflicts` in "
+            "the result means the stored traces already conflict: the job replays those runs and stops without "
+            "learning.")
     def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
                        oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,
                        checks: dict[str, Any] | None = None, adapters: list[dict[str, Any]] | None = None,

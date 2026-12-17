@@ -30,6 +30,21 @@ def test_a_job_cut_off_by_the_session_end_keeps_its_latest_hypothesis(project, t
     job.thread.join()
 
 
+def test_a_job_cut_off_by_the_session_end_can_be_labelled(project, tmp_path, monkeypatch):
+    # Label the latest hypothesis of an interrupted job. The label shows in the model and survives another restart.
+    load_conn(project, tmp_path)
+    job = JobRegistry(project).start(walks_per_state=100_000)
+    while not any(e["type"] == "hypothesis" for e in job.events):
+        anyio.run(anyio.sleep, 0.05)
+    monkeypatch.setattr(job, "_emit", lambda event: None)  # as after a kill, nothing more reaches the event log
+    job.stop_event.set()
+    job.thread.join()
+    (labeled,) = call_tools(project, [("get_hypothesis", {"job_id": job.id, "labels": {"s0": "start"}})])
+    assert not labeled.is_error and "s0 [start]" in labeled.content[0].text
+    restored = JobRegistry(project).get(job.id)
+    assert restored.status == "interrupted" and restored.labels == {"s0": "start"}
+
+
 def test_findings_and_project_summary(project, tmp_path):
     load_conn(project, tmp_path)
     run_id = project.run_word(["bye", "data"])["run_id"]

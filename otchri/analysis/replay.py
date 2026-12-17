@@ -19,7 +19,7 @@ from otchri.core.candidates import (
     was_reproduced,
 )
 from otchri.core.inputs import InputAbstraction
-from otchri.core.project import Project
+from otchri.core.project import TARGET_CHANGED, Project
 from otchri.core.store import adapter_id
 from otchri.learning.heuristics.bounds import BOUNDED, Bounds
 
@@ -161,7 +161,8 @@ def replay(project: Project, cid: str, raw: bool = False) -> dict[str, Any]:
                        "kind='retracted') with why it is allowed.")
     elif status == NOT_REPRODUCED:
         out["next"] = ("The system did not do what the model predicted, so the model is wrong there: the new runs are "
-                       "evidence, and learning again corrects the model. Replay again to rule out a rare race.")
+                       "evidence, and learning again corrects the model. Replay again to rule out a rare race. "
+                       + TARGET_CHANGED)
     return out
 
 

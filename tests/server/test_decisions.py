@@ -1,10 +1,13 @@
 """What was decided about a finding candidate, and the entries recorded from it, stay in step over the MCP tools."""
 
+import json
+import sqlite3
 import textwrap
 
 import pytest
 from conftest import call_tools, wait_job
 
+from otchri.core.project import Project
 from otchri.learning.jobs.registry import JobRegistry
 
 # a lamp that lights up when it is switched on, until the file `repaired` exists
@@ -109,3 +112,59 @@ def test_a_replay_that_misses_says_so(project, lamp):
     assert shown.structured_content["matches"] and "The system shows it" in shown.structured_content["next"]
     assert missed.structured_content["status"] == "reproduced" and not missed.structured_content["matches"]
     assert "did not show it" in missed.structured_content["next"]
+
+
+@pytest.fixture
+def older(project, lamp):
+    """A project as versions before the candidates' field ``reproduced`` left it, reopened. Its three candidates are
+    saved as ``recorded``: c1 as the question f1, never replayed; c2 as the question f2, after a replay that missed; c3
+    as the finding f3, after a replay that showed it."""
+    call_tools(project, [QUESTION, ("check_model", {"kind": "absent_after", "trigger": "^peek ", "target": "/ lit$"})])
+    lamp.touch()  # repaired, so that the replay of c2 misses
+    (missed,) = call_tools(project, [("run_word", {"candidate": "c2"})])
+    lamp.unlink()
+    *_, shown, _ = call_tools(project, [
+        ("record_finding", {"candidate_id": "c2", "kind": "question"}),
+        ("check_model", {"kind": "never", "target": "^on / ok$"}),
+        ("run_word", {"candidate": "c3"}), ("record_finding", {"candidate_id": "c3"})])
+    assert (missed.structured_content["status"], shown.structured_content["status"]) == ("not_reproduced", "reproduced")
+    project.close()
+    with sqlite3.connect(project.root / "otchri.sqlite") as db:
+        (saved,) = db.execute("SELECT value FROM meta WHERE key='candidates'").fetchone()
+        candidates = [{k: v for k, v in c.items() if k != "reproduced"} for c in json.loads(saved)]
+        assert [(c["id"], c["status"], c["replays"]) for c in candidates] == [
+            ("c1", "recorded", 0), ("c2", "recorded", 1), ("c3", "recorded", 1)]
+        db.execute("UPDATE meta SET value=? WHERE key='candidates'", (json.dumps(candidates),))
+        db.execute("UPDATE events SET data=json_remove(data, '$.reproduced') WHERE kind='candidate'")
+    db.close()
+    reopened = Project(project.root, step_timeout=2.0, reset_timeout=5.0)
+    yield reopened
+    reopened.close()
+
+
+@pytest.mark.parametrize("promote", [{"id": "f1"}, {"candidate_id": "c1"}, {"candidate_id": "c1", "id": "f1"}])
+def test_a_question_from_an_older_version_becomes_a_finding_only_once_a_run_showed_it(older, promote):
+    # Promote a question that was never replayed: refused, until a replay shows the candidate.
+    promote = ("record_finding", {"kind": "finding"} | promote)
+    (refused,) = call_tools(older, [promote])
+    assert refused.is_error and "no run has shown candidate c1" in refused.content[0].text
+    replayed, recorded = call_tools(older, [REPLAY, promote])
+    assert replayed.structured_content["matches"] and not recorded.is_error
+
+
+def test_a_replay_that_missed_in_an_older_version_shows_nothing(older, lamp):
+    # The replay of c2 missed before the upgrade and misses again: it does not become a finding, nor claim a run.
+    lamp.touch()
+    promote = ("record_finding", {"kind": "finding", "id": "f2"})
+    refused, replayed, again = call_tools(older, [promote, ("run_word", {"candidate": "c2"}), promote])
+    assert refused.is_error and again.is_error and "no run has shown candidate c2" in again.content[0].text
+    assert not replayed.structured_content["matches"]
+    assert "an earlier run did" not in replayed.structured_content.get("next", "")
+    assert older.candidates.get("c2")["reproduced"] is False
+
+
+def test_a_finding_from_an_older_version_keeps_its_evidence(older):
+    # c3 was saved with the same fields as c2, but its replay had shown it: it can be recorded without another one.
+    assert older.candidates.get("c3")["reproduced"] is True
+    (recorded,) = call_tools(older, [("record_finding", {"candidate_id": "c3", "title": "on answers ok"})])
+    assert not recorded.is_error and recorded.structured_content["runs"] == older.candidates.get("c3")["run_ids"]

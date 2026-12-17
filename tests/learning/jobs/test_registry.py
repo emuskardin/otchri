@@ -43,6 +43,14 @@ def test_an_action_split_since_names_its_groups(vault):
         JobRegistry(vault).start(alphabet=["open", "close"])
 
 
+def test_a_bound_on_an_action_split_since_names_its_groups(vault):
+    # A bound written before the split names the action; the error names the groups to use, as for the alphabet.
+    vault.set_partition(vault.input_abstraction().split("open", None), reason="test")
+    with pytest.raises(ValueError, match=r"alphabet: \['open'\]; open is split into open\[right\], "
+                                         r"open\[right_spaced\], open\[wrong\]"):
+        JobRegistry(vault).start(bounds=[{"up": ["open"], "max": 1}])
+
+
 @pytest.mark.parametrize(("max_states", "status"), [(4, "needs_refinement"), (None, "done")])
 def test_state_cap_can_be_lifted(project, tmp_path, max_states, status):
     # Learn a seven-state counter with a cap below its size and with no cap; only the uncapped job finishes.
@@ -382,6 +390,112 @@ def test_verify_reports_an_observed_counterexample_when_recheck_has_no_budget(va
     assert result["last_counterexample"] == word and result["system_queries"] == 0
 
 
+# A door that opens with `enter` after `knock`, unless the file CHANGED exists: a target that changes while its adapter
+# stays the same version.
+DOOR = textwrap.dedent("""
+    from pathlib import Path
+
+    from otchri.adapter import Adapter, action
+
+    class Door(Adapter):
+        def reset(self):
+            self.knocked = False
+
+        @action()
+        def knock(self):
+            self.knocked = True
+            return {{"msg": "heard"}}
+
+        @action()
+        def enter(self):
+            opens = self.knocked and not Path({changed!r}).exists()
+            return {{"msg": "open" if opens else "shut"}}
+""")
+
+
+def _load_door(project, tmp_path):
+    """Load the door adapter; returns the file whose existence changes the target."""
+    changed = tmp_path / "changed"
+    (tmp_path / "door.py").write_text(DOOR.format(changed=str(changed)))
+    project.load_adapter(tmp_path / "door.py")
+    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw['msg']\n")
+    project.set_mapper(tmp_path / "mapper.py")
+    return changed
+
+
+def test_every_verification_draws_new_tests(project, tmp_path):
+    # Verify a model twice with the options of its learning job: each time tests reach the system, with a seed that no
+    # job has used, also after a restart.
+    _load_door(project, tmp_path)
+    source = JobRegistry(project).start(walks_per_state=5)
+    assert wait_job(source)["status"] == "done"
+    seeds = [source.params["seed"]]
+    for _ in range(2):
+        job = JobRegistry(project).start(verify=source.id, walks_per_state=5)
+        status = wait_job(job)
+        assert status["status"] == "verified" and status["system_queries"] > 0, status
+        assert job.params["seed"] not in seeds
+        seeds.append(job.params["seed"])
+
+
+def test_verify_notices_that_the_target_changed(project, tmp_path):
+    # Change the target after learning and verify with the same options: the old model must not pass. Learning twice
+    # leaves a stored answer for each of the job's own tests, so only new tests can notice the change.
+    changed = _load_door(project, tmp_path)
+    jobs = JobRegistry(project)
+    for _ in range(2):
+        source = jobs.start(walks_per_state=5)
+        assert wait_job(source)["status"] == "done"
+    changed.touch()
+    assert wait_job(jobs.start(verify=source.id, walks_per_state=5))["status"] in ("refuted", "needs_refinement")
+
+
+def test_a_new_adapter_version_learns_a_changed_target_in_one_job(project, tmp_path):
+    # After a change, the stored traces stop the next job, whose report says to load a new version. That one starts
+    # without them, so a single job learns what the target does now.
+    changed = _load_door(project, tmp_path)
+    jobs = JobRegistry(project)
+    assert wait_job(jobs.start(walks_per_state=5))["hypothesis_states"] == 2
+    changed.touch()
+    stopped = wait_job(jobs.start(walks_per_state=5, seed=2))
+    assert stopped["refinement_report"]["cause"] == "not_reproduced"
+    assert "without same_as" in stopped["refinement_report"]["next"]
+    project.load_adapter(tmp_path / "door.py", {"deployment": 2})
+    relearned = wait_job(jobs.start(walks_per_state=5))
+    assert relearned["status"] == "done" and relearned["hypothesis_states"] == 1
+
+
+def test_a_verification_answered_by_stored_traces_is_not_tested(project, tmp_path):
+    # Repeat the learning job's own tests by naming its seed. No test reaches the system, so the job does not say
+    # verified, says how to test, and still offers the model, also after a restart.
+    _load_door(project, tmp_path)
+    jobs = JobRegistry(project)
+    for _ in range(2):  # the second job also finishes the test that stopped early at the first one's counterexample
+        source = jobs.start(walks_per_state=5)
+        assert wait_job(source)["status"] == "done"
+    job = jobs.start(verify=source.id, walks_per_state=5, seed=source.params["seed"])
+    status = wait_job(job)
+    assert status["status"] == "not_tested" and status["system_queries"] == 0
+    assert status["verification"] == {"source_job": source.id, "stored_evidence_only": True}
+    assert status["next_tools"][0].startswith(f"start_learning(verify='{source.id}'")
+    restored = JobRegistry(project).get(job.id)
+    assert restored.status == "not_tested" and restored.model == job.model == source.model
+    assert restored.verification_ready and restored.provisional() is None
+
+
+def test_a_refuted_model_names_both_ways_on(project, tmp_path):
+    # The counterexample may correct a wrong model or come from a target that changed, which needs a new version.
+    _load_door(project, tmp_path)
+    jobs = JobRegistry(project)
+    untested = jobs.start(walks_per_state=0)
+    assert wait_job(untested)["hypothesis_states"] == 1
+    status = wait_job(jobs.start(verify=untested.id, walks_per_state=10))
+    assert status["status"] == "refuted"
+    (hint,) = status["next_tools"]
+    assert "learning again corrects the model" in hint
+    assert "If the target changed" in hint and "without same_as" in hint
+
+
 def test_verify_uses_saved_bounds_for_its_queries(project, tmp_path):
     # A verification job answers a blocked input with the same bound as the source model.
     load_counter(project, tmp_path, limit=2)
@@ -391,7 +505,7 @@ def test_verify_uses_saved_bounds_for_its_queries(project, tmp_path):
     assert wait_job(original)["status"] == "done"
 
     result = wait_job(jobs.start(verify=original.id, oracle="scenarios"))
-    assert result["status"] == "verified"
+    assert result["status"] == "not_tested"  # the learning job already ran the only scenario
     assert result["params"]["bounds"] == original.params["bounds"] and result["synthetic_steps"] == 1
 
 
@@ -402,11 +516,11 @@ def test_job_status_identifies_verification_using_only_stored_evidence(project, 
     assert wait_job(original)["status"] == "done"
     project.run_word(["hello", "hello"])
     project.add_scenarios([{"inputs": ["hello", "hello"]}])
-    verified = jobs.start(verify=original.id, oracle="scenarios",
-                          properties=[{"kind": "never", "target": "hello / ERR"}])
-    status = wait_job(verified)
+    checked = jobs.start(verify=original.id, oracle="scenarios",
+                         properties=[{"kind": "never", "target": "hello / ERR"}])
+    status = wait_job(checked)
 
-    assert status["status"] == "verified"
+    assert status["status"] == "not_tested"
     assert status["verification"] == {"source_job": original.id, "stored_evidence_only": True}
     assert status["model_status"] == {"inspectable": True, "eligible_for_verification": True, "checks_completed": True,
                                       "oracle_comparisons": {"completed": 1, "passed": 1, "planned": 1}}
@@ -417,7 +531,7 @@ def test_job_status_identifies_verification_using_only_stored_evidence(project, 
     ]
     oracle = status["phases"][4]
     assert oracle["oracle_comparisons"] == oracle["oracle_passes"] == oracle["reused_from_store"] == 1
-    restored = JobRegistry(project).get(verified.id)
+    restored = JobRegistry(project).get(checked.id)
     assert restored.brief()["verification"] == status["verification"]
     assert restored.status_dict()["phases"] == status["phases"]
 

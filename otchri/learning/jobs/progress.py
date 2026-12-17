@@ -9,6 +9,7 @@ from typing import Any
 from otchri.analysis import structure
 from otchri.analysis.model import model_from_dict
 from otchri.core import candidates
+from otchri.core.project import TARGET_CHANGED
 from otchri.learning.checks import hypothesis, verdicts
 from otchri.learning.heuristics import growth
 from otchri.learning.system import oracles
@@ -17,7 +18,7 @@ FEATURE_SIZE = 8  # more inputs than this in one job: suggest learning one featu
 DEFAULT_LIKELY_FINAL_FACTOR = 2  # a hypothesis that passed this many times more tests than any earlier check...
 DEFAULT_LIKELY_FINAL_MIN_TESTS = 20  # ...and at least this many, is reported as likely final when time runs out
 CHECK_ROUNDS_SHOWN = 5  # verbose job_status: the checks of this many latest rounds
-FINISHED = ("done", "time_limit", "verified")  # statuses with a model to work with
+FINISHED = ("done", "time_limit", "verified", "not_tested")  # statuses with a model to work with
 PHASE_SUMMARIES = {"preflight": "checking stored evidence before learning or verification",
                    "worker_isolation": "setting up workers and checking isolation",
                    "hypothesis": "inspecting the current hypothesis",
@@ -74,7 +75,7 @@ class JobProgress:
     @property
     def checks_completed(self) -> bool:
         """Whether the job's model passed every configured check; any other model is provisional."""
-        return self.status in ("done", "verified")
+        return self.status in ("done", "verified", "not_tested")
 
     def provisional(self) -> dict[str, Any] | None:
         """Describe the job's model for a tool that reads it, when the job did not finish its checks.
@@ -98,8 +99,8 @@ class JobProgress:
                 "planned": self._eq_planned}
 
     def _stored_verification(self, real: int) -> bool:
-        """Identify a verified model checked against stored evidence without live runs."""
-        return (self.status == "verified" and self._eq_base is not None and real == 0
+        """Identify a model that a verify job checked against stored evidence without live runs."""
+        return (self.status in ("verified", "not_tested") and self._eq_base is not None and real == 0
                 and any(e.get("seeded_traces", 0) for e in self.events))
 
     def _live_usage(self) -> dict[str, dict[str, int]]:
@@ -278,7 +279,7 @@ class JobProgress:
             out |= self._after_learning(out)
         if self.status == "refuted":
             out["next_tools"] = [f"start_learning(): the counterexample is stored, so learning again corrects "
-                                 f"the model of {self.params['verify']}"]
+                                 f"the model of {self.params['verify']}. {TARGET_CHANGED}"]
         if self.error:
             out["error"] = self.error
         return out
@@ -314,6 +315,10 @@ class JobProgress:
         if decided:
             out["seen_before"] = decided  # this job found them again; they keep their decision
         tools = []
+        if self.status == "not_tested":
+            tools.append(f"start_learning(verify='{self.params['verify']}', oracle={{kind: 'random_w', "
+                         "walks_per_state: ..., walk_len: ...}): no test of this job reached the system, so it does "
+                         "not show that the model still holds. Leave seed out, and use more or longer walks")
         if rules:
             tools.append("check_model(kind='suspicious'): inputs that change the state although they answer with "
                          "an error, or act differently when repeated; each entry is a candidate to replay")

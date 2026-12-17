@@ -118,6 +118,22 @@ def test_run_that_does_not_recur_is_set_aside(project, tmp_path):
     assert st["status"] == "done", st
 
 
+def test_an_older_run_that_does_not_recur_may_mean_a_changed_target(project, tmp_path):
+    # The target answered B when the first run was stored and answers A ever since. The report says that the target may
+    # have changed, and what to do then.
+    _, report = _conflict(project, ["B"] + ["A"] * 50, tmp_path)
+    assert report["cause"] == "not_reproduced" and "changed since" in report["explanation"]
+    assert "If the target changed" in report["next"] and "without same_as" in report["next"]
+
+
+def test_a_run_of_the_job_that_does_not_recur_is_not_blamed_on_a_changed_target(project, tmp_path):
+    # The job itself made the only run that answered B, moments before the replays: no change of the target explains it.
+    _setup(project, tmp_path, ["A", "A", "B"] + ["A"] * 50, MSG)
+    report = wait_job(JobRegistry(project).start(walks_per_state=5, walk_len=3))["refinement_report"]
+    assert report["cause"] == "not_reproduced"
+    assert "changed" not in report["explanation"] + report["next"] and "Restart learning" in report["next"]
+
+
 @pytest.mark.parametrize(("script", "budget", "error"), [
     (["A", "B"], 3, "BudgetExceeded"),
     (["A", "B", "A", None], None, "AdapterError"),

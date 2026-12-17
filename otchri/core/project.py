@@ -24,6 +24,10 @@ from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, Trace, Tr
 BUDGET_KEYS = ("max_queries", "max_steps", "max_wall_s")
 SAME_AS_SAMPLE = 20  # stored traces of the old version replayed on the new one before it inherits them
 FINDING_KINDS = ("finding", "note", "question", "retracted")
+# what to do when stored traces are older than a change of the target; said wherever a run contradicts older ones
+TARGET_CHANGED = ("If the target changed since (a fix, an update), its stored traces are outdated, and each job sets "
+                  "aside only one: load the adapter as a new version instead (load_adapter with a changed file or "
+                  "config, without same_as) and learn on that.")
 log = logging.getLogger("otchri")
 
 

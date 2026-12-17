@@ -60,7 +60,9 @@ dismisses candidates the specification allows. `project_summary(section='candida
    `likely_final`, say that its equivalence check was cut short. Otherwise give it more time or narrow the
    feature. After `done`, check the model with a larger equivalence-test budget:
    `start_learning(verify=job_id, oracle={walks_per_state: ...})` tests it without learning again and ends
-   `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. A finished job
+   `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. Leave `seed` out:
+   verify then draws tests that no job has run. `not_tested` means that stored traces answered every test, so nothing
+   was checked on the system: use more or longer walks. Verify again whenever the target may have changed. A finished job
    lists `next_tools`. Verification uses the saved model's bounds. Review `merge_candidates` for inputs you can
    combine with `input_partitioning(merge=...)`.
 
@@ -88,7 +90,10 @@ dismisses candidates the specification allows. `project_summary(section='candida
      whether that is allowed; if not, `record_finding(candidate_id=...)` with the report's `candidate`, then make
      learning deterministic again (control the cause in the adapter, or merge the outcomes in the mapper and say so).
      `not_reproduced` means all replays of a run agreed with each other and not with it; that run is set aside.
-     Restart and watch for that behavior to recur. `inherited_evidence_mismatch` means replays on the current adapter
+     Restart and watch for that behavior to recur. If the target changed since that run (a fix, an update), do not
+     restart: each job sets aside only one outdated run. Load the adapter as a new version, with a changed file or
+     config and without `same_as`, and learn on that. The same holds for a model that verify `refuted` after a change.
+     `inherited_evidence_mismatch` means replays on the current adapter
      contradicted an inherited run. Follow the report's `next` field to restart or recheck inheritance. When
      `determinism_check` has `replays_stopped`, the check did not finish and the cause is not proven, also for `input`:
      follow `next`. Read any run with `runs(run_id)`.

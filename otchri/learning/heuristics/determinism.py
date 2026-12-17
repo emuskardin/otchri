@@ -29,7 +29,7 @@ from typing import Any
 from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.core.inputs import Combo, concrete_name
 from otchri.core.obstree import Conflict
-from otchri.core.project import BudgetExceeded, Project, Run
+from otchri.core.project import TARGET_CHANGED, BudgetExceeded, Project, Run
 from otchri.core.store import INTERFERED, NOT_REPRODUCED
 from otchri.learning.checks.pipeline import Stop
 
@@ -192,6 +192,7 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
             return report
         prefix = record["steps"][:n]
         stored.append({"run_id": run_id, "adapter_id": record["adapter_id"], "replay": False,
+                       "older": record.get("job_id") != job_id,
                        "raws": [s["raw"] for s in prefix], "outputs": outputs,
                        "steps": [(s["input"], s.get("params", {})) for s in prefix]})
     shared = any(run["run_id"] in parallel for run in stored)
@@ -331,7 +332,8 @@ def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, An
                 "explanation": (f"All {len(replayed)} replays on the current adapter gave the same outputs. Inherited "
                                 f"run {odd_id} gave a different output for the same inputs under an earlier adapter."),
                 "next": ("Restart learning. The current adapter has stopped reusing that run. Use runs(run_id) to "
-                         "inspect the original and review the adapter change before reusing earlier traces."
+                         "inspect the original and review the adapter change before reusing earlier traces. "
+                         + TARGET_CHANGED
                          if excluded else "Recheck the adapter's inheritance with load_adapter and same_as."),
             }
         project.discard_runs([odd_id], NOT_REPRODUCED)
@@ -343,10 +345,13 @@ def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, An
             f"The concrete inputs of run {odd_id}, replayed {len(replayed)} times from reset, always gave the same "
             f"other outputs. Run {odd_id} did not recur. Either the target is nondeterministic "
             "but rarely (a race that seldom fires, which can be a bug), or that run started from state an earlier "
-            "query left behind (a reset that does not restore everything).")
+            "query left behind (a reset that does not restore everything)"
+            + (", or the target changed since that run, which is older than this job." if odd["older"] else "."))
         out["next"] = (
             "The run that did not recur is set aside (status not_reproduced): it no longer counts as evidence, and "
-            "runs(run_id) still shows it. Restart learning. Compare it with a replay (runs(run_id)) to see what "
+            "runs(run_id) still shows it. "
+            + (f"{TARGET_CHANGED} Otherwise restart learning. " if odd["older"] else "Restart learning. ")
+            + "Compare it with a replay (runs(run_id)) to see what "
             "differed; if it looks like a real behaviour, replay the word more often with run_word and "
             "record_finding when it comes back. If it followed a particular other query, check reset().")
         return out

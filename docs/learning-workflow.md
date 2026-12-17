@@ -9,12 +9,14 @@ L# algorithm to learn a Mealy machine, then can check a saved model in a verific
 ```mermaid
 flowchart TD
     Setup["Build and probe the abstraction"] --> Job["Learning or verification job"]
-    Job -->|"done or verified"| Analysis["Inspect the saved model"]
+    Job -->|"done, verified or not_tested"| Analysis["Inspect the saved model"]
     Job -->|"time_limit, with a snapshot available"| Preview["Inspect the latest hypothesis"]
     Job -->|"needs_refinement"| Report["Inspect the refinement report"]
     Report --> Setup
     Job -->|"refuted"| Retry["Learn again with the counterexample in the store"]
     Retry --> Job
+    Job -->|"refuted or not_reproduced after the target changed"| Version["Load the adapter as a new version, without same_as"]
+    Version --> Job
     Job -->|"stopped, failed, interrupted, or timeout without a snapshot"| Status["Inspect job status"]
     Analysis -->|"verify an eligible model"| Job
 ```
@@ -24,7 +26,8 @@ at the first job that ends other than `done` or `time_limit`. `stop_job` ends a 
 the project budget (`set_budget`) is used up, the job ends as `stopped` too. After a server restart the jobs of a batch
 are restored, the batch itself is not.
 
-A stopped or refuted job can still have an inspectable hypothesis. `job_status.model_status` distinguishes
+A stopped, refuted or interrupted job can still have an inspectable hypothesis, and its states can be labelled; only a
+running job refuses labels. `job_status.model_status` distinguishes
 inspection from eligibility as a verification source and completion of the configured checks. A timeout can make a
 snapshot eligible when enough oracle comparisons passed and the observation tree agrees with it. Its checks are
 still marked incomplete.
@@ -70,7 +73,10 @@ gets its outputs the same way (see [Answering a word](#answering-a-word)), and a
 report (see [Why a job stops](#why-a-job-stops)).
 
 `start_learning(verify=...)` uses the saved model's alphabet and bounds. Omit `checks.bounds` when verifying.
-A different bound requires a new learning job. When the stored traces already conflict under the current mapper
+A different bound requires a new learning job. Without `oracle.seed`, a learning job uses seed 1, so that a repeated job
+finds its tests in the store, and a verification the smallest seed that no job of the project has used, so that its
+tests are new. A verification that passes without a single live query ends `not_tested`, not `verified`: stored traces
+can be older than a change of the target. When the stored traces already conflict under the current mapper
 and groups, `start_learning` says so in `stored_conflicts`: the job starts but stops at preflight.
 
 ### The loop
@@ -82,7 +88,7 @@ flowchart TD
     Learn --> Size["Hypothesis: check its size and growth"]
     Size --> Check["Stored traces, then properties, then equivalence tests"]
     Load --> Check
-    Check -->|"all agree"| Done["done or verified"]
+    Check -->|"all agree"| Done["done, verified, or not_tested without a live query"]
     Check -->|"counterexample"| Recheck["Send it again with other parameter classes"]
     Recheck -->|"learn"| Learn
     Recheck -->|"verify"| Refuted["refuted"]
@@ -155,6 +161,9 @@ flowchart TD
 - `interference` discards every run the job made in parallel. `not_reproduced` sets the one run aside, and
   `inherited_evidence_mismatch` stops reusing it. Two runs made alone that both fail to recur are reported as
   `nondeterministic`.
+- Stored runs can be older than a change of the target. A job sets aside only one of them, so after `not_reproduced` for
+  a run from before the job, `inherited_evidence_mismatch`, or a refuted model, the report names the way on: load the
+  adapter as a new version (a changed file or config, without `same_as`), which starts without those runs.
 - If the replays cannot finish (an error, the project budget, a stopped job, its time limit), the cause stays open and
   both runs remain evidence. `determinism_check.replays_stopped` says why. The report keeps `cause: input`, and how to
   split, only while no replay contradicts the classes.
@@ -181,8 +190,9 @@ deadline is checked at query and step boundaries. It counts time the machine run
 `job_status(verbose=true)` also shows `system_runs_by_purpose` and the check outcomes for recent rounds in
 `checks_per_round`. Use `job_status(include_phases=true)` to also see the timing and costs of completed phases
 from setup and the latest five rounds. For older jobs, the portion of the saved totals that cannot be attributed
-to individual runs appears under `unattributed`. Cached-only verification is marked in `verification` when it
-used stored evidence and made zero live queries, including during setup.
+to individual runs appears under `unattributed`. A verification that made zero live queries, including during setup,
+ends `not_tested`; `verification.stored_evidence_only` says whether stored evidence answered it. Jobs recorded before
+that status existed keep `verified`.
 
 ## After a job
 
@@ -190,7 +200,7 @@ used stored evidence and made zero live queries, including during setup.
 flowchart TD
     Status["job_status and model_status"] -->|"snapshot available"| Read["get_hypothesis or query_model"]
     Status -->|"eligible for verification"| Verify["start_learning with verify"]
-    Verify -->|"verified or refuted"| Status
+    Verify -->|"verified, not_tested or refuted"| Status
     Verify -->|"refuted"| Learn["Learn again with the stored counterexample"]
     Read --> ModelCheck["check_model"]
     Read --> Growth["diagnose_growth"]

@@ -19,6 +19,8 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from typing import Any
 
+from otchri.core.inputs import split_into
+
 BOUNDED = "(bounded)"
 
 
@@ -52,7 +54,8 @@ class Bounds:
             if alphabet is not None:
                 unknown = sorted((set(up) | set(down)) - set(alphabet))
                 if unknown:
-                    raise ValueError(f"the bound names inputs outside the alphabet: {unknown}")
+                    raise ValueError(f"the bound names inputs outside the alphabet: {unknown}"
+                                     f"{split_into(unknown, alphabet)}; the alphabet is {sorted(alphabet)}")
             self.specs.append({"up": list(up), "down": list(down), "max": top})
         # per input, the bounds it moves (+1 up, -1 down); trackers read this instead of scanning the specs
         self.limits = [s["max"] for s in self.specs]
