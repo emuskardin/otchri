@@ -567,24 +567,27 @@ class LearningJob(JobProgress):
         """Report a conflict and replay its runs alone, to tell parameter classes that behave differently, modelling
         problems and workers that interfere from the system's own nondeterminism (see ``determinism``).
 
-        When a conflicting run was made next to other workers and the replays do not finish, the job's parallel runs
-        stay out of the evidence.
+        The job's parallel runs stay out of the evidence when a conflicting run was made next to other workers and
+        was not replayed to the end.
 
         :param conflict: First conflicting prefix and its concrete run IDs.
-        :return: Conflict or interference report with the replay evidence.
+        :return: Conflict or interference report with the replay evidence. Raises Stop, with that report, when the job
+            had to stop during the replays.
         """
         pending = self.project.store.pending_parallel_runs(self.id)
         report = conflict_report(self.project, conflict)
         self._parallel_unconfirmed = conflict.known_run in pending or conflict.observed_run in pending
-        try:
-            out = determinism.check(self.project, conflict, report, check_running=self._check_can_replay,
-                                    job_id=self.id, parallel=pending)
-        except Stop as stop:
-            stop.detail["conflict"] = report
-            raise
-        replays = out.get("determinism_check")
-        if out["kind"] == "interference" or (replays and "replays_stopped" not in replays):
+        out = determinism.check(self.project, conflict, report, check_running=self._check_can_replay,
+                                job_id=self.id, parallel=pending)
+        replays = out.get("determinism_check", {})
+        if out["kind"] == "interference" or (replays and not replays.keys() & {"replays_stopped", "not_replayed"}):
             self._parallel_unconfirmed = False
+        if "replays_stopped" in replays:
+            try:
+                self._check_can_replay()
+            except Stop as stop:
+                stop.detail["conflict"] = out
+                raise
         if out.get("lean") == "system":
             out["candidate"] = replay.from_nondeterminism(self.project, self.id, self.params, out)
         return out

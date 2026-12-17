@@ -147,14 +147,16 @@ flowchart TD
 ```
 
 - Runs that sent the same inputs are one word. Runs that drew different input classes are two words, replayed one
-  after the other: the classes are the cause only when both runs repeat their outputs, and the first run that does not
-  decides the diagnosis.
+  after the other, a run made next to other workers first: the classes are the cause only when both runs repeat their
+  outputs, and the first run that does not decides the diagnosis.
 - `interference` discards every run the job made in parallel. `not_reproduced` sets the one run aside, and
   `inherited_evidence_mismatch` stops reusing it. Two runs made alone that both fail to recur are reported as
   `nondeterministic`.
-- If the replays cannot finish, the cause stays open and both runs remain evidence. When one of them was made next to
-  other workers, the job's parallel runs stay out of the evidence instead, also when the job was stopped or ran out of
-  time.
+- If the replays cannot finish (an error, the project budget, a stopped job, its time limit), the cause stays open and
+  both runs remain evidence. `determinism_check.replays_stopped` says why. The report keeps `cause: input`, and how to
+  split, only while no replay contradicts the classes.
+- The job's parallel runs stay out of the evidence when a conflicting run was made next to other workers and its replays
+  did not finish, or were never made because the other run decided the diagnosis (`not_replayed`).
 - These live runs count even if preflight found the conflict.
 
 ### Counters and progress

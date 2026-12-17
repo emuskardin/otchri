@@ -268,6 +268,57 @@ def test_replays_cut_short_leave_the_cause_of_different_classes_open(project, tm
     assert project.view().conflicts
 
 
+def test_a_class_conflict_without_budget_for_replays_still_says_how_to_split(project, tmp_path):
+    # No query is left: the split needs none, so the report keeps that advice next to how to finish the check.
+    _load_param(project, tmp_path)
+    project.set_budget(max_queries=2)
+    _, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
+    assert report["determinism_check"]["replays"] == 0 and report["cause"] == "input"
+    assert "input_partitioning(split=...)" in report["next"] and "project budget" in report["next"]
+
+
+def test_replays_that_already_disagree_clear_the_classes_when_cut_short(project, tmp_path):
+    # The target ignores the parameter and answers A, B, A, ... The budget ends after three replays of the first run,
+    # which already disagree: the report shows them and does not blame the classes or advise a split.
+    _setup(project, tmp_path, ["A", "B"], MSG, source=SCRIPTED_PARAM)
+    project.set_budget(max_queries=2 + 3)
+    _, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
+    assert report["cause"] == "output_or_reset" and "parameter_classes_differ" not in report
+    assert "do not split" in report["explanation"] and "input_partitioning" not in report["next"]
+    check = report["determinism_check"]
+    assert check["replays"] == 3 and check["replays_planned"] == 12 and check["inputs"] == ["go(n=small)"]
+    assert {o["outputs"][-1]: o["replays"] for o in check["outcomes"]} == {"A": 2, "B": 1}
+
+
+@pytest.mark.parametrize(("status", "reason"), [("stopped", "was stopped"), ("time_limit", "time limit")])
+def test_a_job_that_ends_during_the_replays_leaves_the_cause_open(project, tmp_path, monkeypatch, status, reason):
+    # End the job after the first replay of a class conflict: its report says what stopped the replays and that the
+    # cause is not proven, as when the budget ends.
+    _load_param(project, tmp_path)
+    for word in ("go(n=small)", "go(n=big)"):
+        project.run_word([word])
+    started, finish = threading.Event(), Run.finish
+
+    def finish_then_end(run, error=None):
+        run_id = finish(run, error)
+        if run.purpose == "determinism":
+            assert started.wait(5)
+            if status == "stopped":
+                job.stop_event.set()
+            else:
+                job.deadline = 0
+        return run_id
+
+    monkeypatch.setattr(Run, "finish", finish_then_end)
+    job = JobRegistry(project).start(alphabet=["go"], time_limit_s=60)
+    started.set()
+    st = wait_job(job)
+    assert st["status"] == status, st
+    conflict = (st["time_limit"] if status == "time_limit" else st["refinement_report"])["conflict"]
+    assert reason in conflict["determinism_check"]["replays_stopped"]
+    assert conflict["determinism_check"]["replays"] == 1 and "not ruled out" in conflict["explanation"]
+
+
 @pytest.mark.parametrize("second", ["small", "big"])
 def test_nondeterminism_is_found_whatever_classes_the_runs_drew(project, tmp_path, second):
     # The target answers A, B, A, B, ... and ignores the parameter, so the class sent cannot explain the conflict.

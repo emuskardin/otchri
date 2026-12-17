@@ -87,8 +87,9 @@ candidates the specification allows. `project_summary(section='candidates')` lis
      learning deterministic again (control the cause in the adapter, or merge the outcomes in the mapper and say so).
      `not_reproduced` means all replays of a run agreed with each other and not with it; that run is set aside.
      Restart and watch for that behavior to recur. `inherited_evidence_mismatch` means replays on the current adapter
-     contradicted an inherited run. Follow the report's `next` field to restart or recheck inheritance. An incomplete
-     replay check keeps both original runs as evidence. Read any run with `runs(run_id)`.
+     contradicted an inherited run. Follow the report's `next` field to restart or recheck inheritance. When
+     `determinism_check` has `replays_stopped`, the check did not finish and the cause is not proven, also for `input`:
+     follow `next`. Read any run with `runs(run_id)`.
    - For `unbounded_state`, read the included `diagnosis` or run `diagnose_growth(job_id)` if the report only
      lists candidate segments. Leave out the counting inputs or bound the count. Use `checks={bounds}` when inputs
      determine the count, and track observed values in the adapter otherwise. See `guide('adapter')` for

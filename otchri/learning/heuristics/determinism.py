@@ -31,6 +31,7 @@ from otchri.core.inputs import Combo, concrete_name
 from otchri.core.obstree import Conflict
 from otchri.core.project import BudgetExceeded, Project, Run
 from otchri.core.store import INTERFERED, NOT_REPRODUCED
+from otchri.learning.checks.pipeline import Stop
 
 REPLAYS = 6  # replays of each concrete word in a conflict: one word, or one per run when the classes differ
 PATHS_LIMIT = 12  # differing raw paths shown in a report
@@ -123,7 +124,7 @@ def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, mapp
     :param stored: Stored runs of the same concrete inputs.
     :param replays: How many times to replay them.
     :param mapper_id: Version that produced the output symbols.
-    :param check_running: Optional callback that raises when the job must stop.
+    :param check_running: Optional callback that raises when the job must stop; that ends the replays early too.
     :param job_id: Job that asked for the replays.
     :return: The stored runs followed by the replays, and the evidence: the replays made and planned, the outcomes
         with the most frequent first, and what stopped the replays early, if anything.
@@ -135,9 +136,10 @@ def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, mapp
         except (BudgetExceeded, AdapterError, AdapterTimeout) as exc:
             error = f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:200]
             break
+        except Stop as stop:
+            error = "the job reached its time limit" if stop.kind == "time_limit" else "the job was stopped"
+            break
         runs.append({"run_id": run_id, "replay": True, "raws": raws, "outputs": tuple(outputs)})
-    if check_running:
-        check_running()
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for r in runs:
         groups.setdefault(r["outputs"], []).append(r)
@@ -163,8 +165,10 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     """Replay a conflict's runs with their own concrete inputs, and say whether it is the system's.
 
     Runs that sent the same concrete inputs are replayed as one word. Runs that drew different parameter classes are
-    replayed one after the other: the classes explain the conflict only when both runs repeat their outputs. The
-    first run that does not is diagnosed like a conflict between identical inputs.
+    replayed one after the other, those made next to other workers first: the classes explain the conflict only when
+    both runs repeat their outputs. The first run that does not is diagnosed like a conflict between identical inputs.
+
+    Replays cut short, also by ``check_running``, give a report that leaves the cause open (``replays_stopped``).
 
     :param project: Project holding the conflicting runs.
     :param conflict: Abstract word and the two runs that disagree on it.
@@ -198,16 +202,29 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
         return _diagnose(project, runs, report, evidence, parallel)
 
     planned = replays * len(stored)
+    stored.sort(key=lambda run: run["run_id"] not in parallel)
     for i, run in enumerate(stored):
         runs, evidence = _replayed(project, [run], replays, mapper_id, check_running, job_id)
+        repeats = len(evidence["outcomes"]) == 1
         if "replays_stopped" in evidence:
-            return _incomplete(report, {"replays": i * replays + evidence["replays"],
-                                        "replays_planned": planned, "replays_stopped": evidence["replays_stopped"]},
-                               shared)
-        if len(evidence["outcomes"]) > 1:
-            evidence["inputs"] = [concrete_name(*step) for step in run["steps"]]
-            return _diagnose(project, runs, {k: v for k, v in report.items() if k != "parameter_classes_differ"},
-                             evidence, parallel)
+            evidence |= {"replays": i * replays + evidence["replays"], "replays_planned": planned}
+        if repeats and "replays_stopped" in evidence:
+            del evidence["outcomes"]  # every replay so far repeated its run: nothing to show
+            return _incomplete(report, evidence, shared)
+        if repeats:
+            continue
+        evidence["inputs"] = [concrete_name(*step) for step in run["steps"]]
+        unexplained = {k: v for k, v in report.items() if k != "parameter_classes_differ"}
+        if "replays_stopped" in evidence:
+            return _incomplete(unexplained | {"cause": "output_or_reset", "explanation": _not_the_classes(run)},
+                               evidence, shared)
+        out = _diagnose(project, runs, unexplained, evidence, parallel)
+        left = [r["run_id"] for r in stored[i + 1:] if r["run_id"] in parallel]
+        if left and out["kind"] != "interference":
+            evidence["not_replayed"] = left
+            out["explanation"] += (f" Run {left[0]} was made next to other workers and was not replayed, so this job's "
+                                   "parallel runs stay out of the evidence.")
+        return out
     return report | {
         "determinism_check": {"replays": planned, "replays_planned": planned},
         "explanation": report["explanation"] + (f" Each run was replayed {replays} times from reset with its "
@@ -215,24 +232,37 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     }
 
 
-def _incomplete(report: dict[str, Any], evidence: dict[str, Any], shared: bool) -> dict[str, Any]:
-    """Keep a conflict's first diagnosis when its replays could not finish, and say what that leaves open.
+def _not_the_classes(run: dict[str, Any]) -> str:
+    """Say that different parameter classes are not shown to be a conflict's cause, since one run does not repeat."""
+    return (f"The conflicting runs drew different parameter classes, but run {run['run_id']} does not repeat its "
+            "outputs with its own, so the classes are not shown to be the cause: do not split them on this.")
 
-    :param report: The conflict report to extend.
+
+def _incomplete(report: dict[str, Any], evidence: dict[str, Any], shared: bool) -> dict[str, Any]:
+    """Say what a conflict's replays showed before they were cut short, and what that leaves open.
+
+    :param report: The conflict report to extend. Cause ``input`` means that no replay contradicted the classes.
     :param evidence: The replays made and planned, and what stopped them.
     :param shared: Whether a conflicting run was made next to other workers.
     :return: The report with the evidence and the next step.
     """
-    kept = (" The replay check was incomplete. A conflicting run was made next to other workers, which may share "
-            "something, so this job's parallel runs stay out of the evidence." if shared else
-            " The replay check was incomplete, so both original traces remain evidence.")
-    open_question = " The system's own nondeterminism is not ruled out." if report["cause"] == "input" else ""
-    retry = "restart learning with one worker" if shared else "retry the check by restarting learning"
+    explanation, split = report["explanation"], ""
+    if report["cause"] == "input":
+        explanation = ("The two runs gave the same abstract inputs but chose different parameter classes for them "
+                       "(parameter_classes_differ). That is the likely cause, not a proven one: the system's own "
+                       "nondeterminism is not ruled out.")
+        split = ("If the specification says these classes differ, split the input now: input_partitioning(split=...) "
+                 "re-abstracts the stored traces without a query, and probe(kind='params') shows which classes behave "
+                 "alike. To prove the cause first: ")
+    explanation += (" The replay check was incomplete. A conflicting run was made next to other workers, which may "
+                    "share something, so this job's parallel runs stay out of the evidence." if shared else
+                    " The replay check was incomplete, so both original traces remain evidence.")
     return report | {
         "determinism_check": evidence,
-        "explanation": report["explanation"] + kept + open_question,
-        "next": ("Inspect determinism_check and the stored runs. Resolve any adapter or mapper error, or give "
-                 f"the project more budget if it ran out, then {retry}."),
+        "explanation": explanation,
+        "next": (split + "Resolve what stopped the replays (determinism_check.replays_stopped): an adapter or mapper "
+                 "error, the project budget, or the job's time limit. Then restart learning"
+                 + (" with one worker." if shared else ".")),
     }
 
 
@@ -326,9 +356,7 @@ def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, An
     out["cause"] = "nondeterministic"
     stored = len(runs) - len(replayed)
     conflicting = "the two conflicting runs" if stored == 2 else f"run {runs[0]['run_id']}"
-    head = ("" if stored == 2 else
-            f"The conflicting runs drew different parameter classes, but run {runs[0]['run_id']} does not repeat its "
-            "outputs with its own, so the classes are not shown to be the cause: do not split them on this. ")
+    head = "" if stored == 2 else _not_the_classes(runs[0]) + " "
     head += (f"The same concrete inputs from reset gave {len(outcomes)} different outcomes in {len(runs)} runs "
              f"({conflicting} and {len(replayed)} replays). This is not an abstraction that merges too much: on a "
              "deterministic target identical inputs give identical outputs. It is either a modelling problem (the "

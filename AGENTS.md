@@ -234,6 +234,16 @@ the affected tool or module. Move an open bug to the dated list when it is fixed
   outputs repeat. `test_state_budget` pins `seed=2` around it (`learning/heuristics/refinement.py`).
 
 **2026-12-17**
+- fix: a conflict whose replays are cut short says that its cause is not proven, also when the job was stopped or ran
+  out of time. A code review of the replay changes below found these four bugs:
+  - Bug: when the runs drew different classes and the finished replays already disagreed, the report still gave
+    `cause: input` and left those replays out. It shows them now, with `cause: output_or_reset` and no advice to split.
+  - Bug: a job stopped or timed out during the replays attached the report from before them, which blamed the classes
+    as proven. `determinism.check` now turns the stop into `replays_stopped`, and the job ends with that report.
+  - Bug: with no budget for replays, the report no longer said how to split, which needs no query. `next` says both.
+  - Bug: a conflicting run made next to other workers could become evidence without a replay, when the other run
+    already decided the diagnosis. Such runs are replayed first now. When one is still left out (`not_replayed`), the
+    job's parallel runs stay out of the evidence (`learning/heuristics/determinism.py`, `learning/jobs/job.py`).
 - change: one set of replays diagnoses every conflict. `parallel.confirm`, which first replayed a parallel run twice to
   look for interference, is gone: when the six replays, made alone, all agree against a run made next to other workers,
   the report is `interference`.

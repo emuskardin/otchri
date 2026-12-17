@@ -10,10 +10,11 @@ from conftest import load_conn as _conn
 from otchri.analysis.model import run
 from otchri.core.obstree import Conflict
 from otchri.core.project import Run
-from otchri.core.store import COMPLETE, INTERFERED
+from otchri.core.store import COMPLETE, INTERFERED, PARALLEL_PENDING
 from otchri.learning.heuristics import determinism
 from otchri.learning.heuristics.bounds import BOUNDED
 from otchri.learning.heuristics.refinement import conflict_report
+from otchri.learning.jobs.job import LearningJob
 from otchri.learning.jobs.registry import JobRegistry
 from otchri.learning.system import parallel
 
@@ -400,6 +401,67 @@ def test_two_parallel_runs_that_are_both_wrong_show_interference(project, tmp_pa
     report = determinism.check(project, conflict, conflict_report(project, conflict), parallel=ids)
     assert report["kind"] == "interference" and report["alone"]["output"] == "alone"
     assert {project.store.run(i)["status"] for i in ids} == {INTERFERED}
+
+
+def _class_conflict(project, tmp_path, answer, workers):
+    """Run ``go`` once per worker number, with another parameter class each time, and report the conflict.
+
+    :param answer: Expression for what ``go`` returns, from ``self.worker`` and ``S.resets``.
+    :param workers: The worker of each of the two runs; 0 makes the run alone, on the project's own.
+    :return: The job, the IDs of the two runs, and the job's report.
+    """
+    (tmp_path / "classes.py").write_text(textwrap.dedent(f"""
+        from otchri.adapter import Adapter, action
+
+        class S(Adapter):
+            resets = 0
+
+            def reset(self):
+                S.resets += 1
+
+            @action(params={{"n": {{"small": 1, "big": 100}}}})
+            def go(self, n):
+                return {answer}
+    """))
+    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.load_adapter(tmp_path / "classes.py")
+    project.set_mapper(tmp_path / "mapper.py")
+    job = LearningJob(project, {"adapter_id": project.adapter_id, "mapper_id": project.mapper_id, "alphabet": ["go"],
+                                "walk_len": 2, "workers": 2})
+    hosts, ids, symbols = project.worker_hosts(max(workers) + 1), [], []
+    try:
+        for worker, label in zip(workers, ("small", "big"), strict=True):
+            with Run(project, "equivalence", hosts[worker], job_id=job.id, worker=worker or None) as made:
+                made.reset(required_steps=1)
+                made.step("go", {"n": label})
+                ids.append(made.finish())
+            symbols.append(project.map_raws(made.raws))
+            project.remember_symbols(project.mapper_id, ids[-1], symbols[-1])
+    finally:
+        for host in hosts[1:]:
+            host.close()
+    return job, ids, job._report_conflict(Conflict(("go",), symbols[0][0], symbols[1][0], *ids))
+
+
+def test_the_parallel_run_of_a_class_conflict_is_replayed_first(project, tmp_path):
+    # Both runs are wrong: the lone one met leftover state, the parallel one was disturbed. The parallel run is
+    # replayed first, so it is discarded as interference instead of becoming evidence unchecked.
+    _, (lone, disturbed), report = _class_conflict(
+        project, tmp_path, "'disturbed' if self.worker else 'leftover' if S.resets == 1 else 'normal'", (0, 1))
+    assert report["kind"] == "interference" and report["parallel_run"]["run_id"] == disturbed
+    assert project.store.run(disturbed)["status"] == INTERFERED
+    assert project.store.run(lone)["status"] == COMPLETE
+
+
+def test_a_parallel_run_that_was_not_replayed_keeps_parallel_runs_out(project, tmp_path):
+    # Two parallel runs drew different classes on a target that answers at random. The first one's replays settle the
+    # diagnosis, so the second is never replayed: the report names it and the job does not accept its parallel runs.
+    job, (first, second), report = _class_conflict(
+        project, tmp_path, "'AB'[(S.resets + self.worker) % 2]", (1, 2))
+    assert report["cause"] == "nondeterministic"
+    assert report["determinism_check"]["not_replayed"] == [second]
+    assert "stay out of the evidence" in report["explanation"] and job._parallel_unconfirmed
+    assert {project.store.run(i)["status"] for i in (first, second)} == {PARALLEL_PENDING}
 
 
 def test_workers_out_of_range(project, tmp_path):
