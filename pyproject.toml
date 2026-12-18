@@ -8,11 +8,18 @@ license-files = ["LICENCE.txt"]
 authors = [
     { name = "Edi Muskardin" }
 ]
+keywords = ["automata-learning", "mealy-machine", "model-based-testing", "mcp", "aalpy"]
 requires-python = ">=3.12"
 dependencies = [
     "aalpy>=2.0.1",
     "mcp[cli]>=2.3.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/emuskardin/otchri"
+Repository = "https://github.com/emuskardin/otchri"
+Issues = "https://github.com/emuskardin/otchri/issues"
+Changelog = "https://github.com/emuskardin/otchri/blob/master/CHANGELOG.md"
 
 [project.scripts]
 otchri = "otchri.server.app:main"

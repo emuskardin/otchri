@@ -16,7 +16,7 @@
 </div>
 <hr />
 
-**Otchri: let an AI agent reverse engineer the state machine of any stateful system, with AALpy.**
+**Otchri: let the AI agent learn the state machine of any stateful system.**
 
 Otchri is an MCP server for active automata learning ([AALpy](https://github.com/DES-Lab/AALpy)) of black-box
 systems: web APIs, network protocols, CLIs. The agent writes the abstraction, Otchri learns the Mealy machine and
@@ -47,7 +47,7 @@ A list of some bugs found with Otchri can be found in [FINDINGS.md](FINDINGS.md)
 ## Quick start
 
 ```bash
-git clone https://github.com/<owner>/otchri.git && cd otchri
+git clone https://github.com/emuskardin/otchri.git && cd otchri
 uv sync
 claude mcp add otchri -- uv run --project "$PWD" otchri --project ./otchri-project
 ```
