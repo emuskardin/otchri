@@ -3,6 +3,19 @@
 Newest first. One entry per bug found, fix, or feature added, changed or removed: what and why, and the affected tool
 or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
+## 2026-12-18
+
+- change: the README is ready for the PyPI release 0.1.0 and the MCP registry (`README.md`).
+  - It carries the marker `mcp-name: io.github.emuskardin/otchri` in a hidden comment, which the MCP registry looks for
+    in the package description on PyPI to confirm ownership.
+  - Its images and links are absolute GitHub URLs, since PyPI cannot resolve the relative ones.
+  - The quick start and the client configurations run the PyPI package with `uvx otchri`; a checkout is the
+    alternative.
+  - Bug: the quick start told the agent to start with "the playbook tool", which does not exist; it is `guide`.
+- feature: `server.json` describes Otchri for the MCP registry as `io.github.emuskardin/otchri`: the PyPI package run
+  with `uvx`, over stdio, with the required `--project` directory. Its two `version` fields follow `pyproject.toml` on
+  every release, since the registry accepts each version once.
+
 ## 2026-12-17
 
 - change: AALpy comes from its release 2.0.1 on PyPI instead of its master branch, since the release has the fixes Otchri

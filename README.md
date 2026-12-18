@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/cover_dark.png">
-  <img width="100%" alt="Otchri: learns the state machine your system never documented" src="./docs/cover_light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/emuskardin/otchri/master/docs/cover_dark.png">
+  <img width="100%" alt="Otchri: learns the state machine your system never documented" src="https://raw.githubusercontent.com/emuskardin/otchri/master/docs/cover_light.png">
 </picture>
 
 <br>
@@ -11,10 +11,12 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
 [![MCP server](https://img.shields.io/badge/MCP-server-8A2BE2)](https://modelcontextprotocol.io)
 [![Built on AALpy](https://img.shields.io/badge/built%20on-AALpy-orange)](https://github.com/DES-Lab/AALpy)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENCE.txt)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/emuskardin/otchri/blob/master/LICENCE.txt)
 
 </div>
 <hr />
+
+<!-- mcp-name: io.github.emuskardin/otchri -->
 
 **Otchri: let the AI agent learn the state machine of any stateful system.**
 
@@ -23,7 +25,8 @@ systems: web APIs, network protocols, CLIs. The agent writes the abstraction, Ot
 tells the agent, with concrete evidence, where the abstraction breaks. In the GIF, Claude Code gets only a shop's
 OpenAPI description, a test account and Otchri, and finds both planted bugs plus two nobody planted.
 
-A list of some bugs found with Otchri can be found in [FINDINGS.md](FINDINGS.md).
+A list of some bugs found with Otchri can be found in
+[FINDINGS.md](https://github.com/emuskardin/otchri/blob/master/FINDINGS.md).
 
 <div align="center">
 
@@ -41,10 +44,22 @@ A list of some bugs found with Otchri can be found in [FINDINGS.md](FINDINGS.md)
 
 <br>
 <br>
-<img src="docs/demo.gif" alt="Claude Code learning the state machine of a web shop API with Otchri and finding its state bugs" width="100%">
+<img src="https://raw.githubusercontent.com/emuskardin/otchri/master/docs/demo.gif" alt="Claude Code learning the state machine of a web shop API with Otchri and finding its state bugs" width="100%">
 
 
 ## Quick start
+
+```bash
+claude mcp add otchri -- uvx otchri --project "$PWD/otchri-project"
+```
+
+Then ask: *learn the state machine of http://localhost:8080 with otchri and look for behavior that looks wrong;
+start with the guide tool.* Only point it at systems you are allowed to test.
+
+Otchri needs Python 3.12+ and AALpy 2.0.1 or newer; `uvx` installs it from PyPI with its dependencies.
+`--project` is the directory for traces, adapter and mapper versions, and the event log.
+
+To run it from a checkout instead:
 
 ```bash
 git clone https://github.com/emuskardin/otchri.git && cd otchri
@@ -52,39 +67,33 @@ uv sync
 claude mcp add otchri -- uv run --project "$PWD" otchri --project ./otchri-project
 ```
 
-Then ask: *learn the state machine of http://localhost:8080 with otchri and look for behavior that looks wrong;
-start with the playbook tool.* Only point it at systems you are allowed to test.
-
-Otchri needs Python 3.12+ and AALpy 2.0.1 or newer, which `uv sync` installs from PyPI with the other dependencies.
-`--project` is the directory for traces, adapter and mapper versions, and the event log.
-
 <details>
 <summary>Codex, VS Code, Gemini CLI, Cursor, Claude Desktop</summary>
 
-Codex: `codex mcp add otchri -- uv run --project /path/to/otchri otchri --project /path/to/otchri-project`, or in
-`~/.codex/config.toml`:
+Codex: `codex mcp add otchri -- uvx otchri --project /path/to/otchri-project`, or in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.otchri]
-command = "uv"
-args = ["run", "--project", "/path/to/otchri", "otchri", "--project", "/path/to/otchri-project"]
+command = "uvx"
+args = ["otchri", "--project", "/path/to/otchri-project"]
 ```
 
 VS Code (`.vscode/mcp.json`):
 
 ```json
-{"servers": {"otchri": {"type": "stdio", "command": "uv",
-  "args": ["run", "--project", "/path/to/otchri", "otchri", "--project", "/path/to/otchri-project"]}}}
+{"servers": {"otchri": {"type": "stdio", "command": "uvx",
+  "args": ["otchri", "--project", "/path/to/otchri-project"]}}}
 ```
 
 Gemini CLI, Cursor, Claude Desktop and most others (`~/.gemini/settings.json`, `.cursor/mcp.json`,
 `claude_desktop_config.json`):
 
 ```json
-{"mcpServers": {"otchri": {"command": "uv",
-  "args": ["run", "--project", "/path/to/otchri", "otchri", "--project", "/path/to/otchri-project"]}}}
+{"mcpServers": {"otchri": {"command": "uvx",
+  "args": ["otchri", "--project", "/path/to/otchri-project"]}}}
 ```
 
+From a checkout, use `uv` with `"args": ["run", "--project", "/path/to/otchri", "otchri", "--project", ...]` instead.
 Use absolute paths: clients may start the server from another directory.
 Use a separate project directory for each running Otchri server. A stopped server's project can be reopened.
 
@@ -96,11 +105,11 @@ Use a separate project directory for each running Otchri server. A stopped serve
 
 | **Demo** | **Result** |
 |---|---|
-| [Web shop](demo/shop) (the GIF) | A session that survives logout; an order confirmed without payment; negative and zero quantities accepted |
-| [Git](demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
-| [Transactions](demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
-| [Obsidian](demo/obsidian): three MCP servers for note vaults | A rename makes links silently open another note with the same name; mcp-server-obsidian never rewrites frontmatter links and writes into `.obsidian/`; MCPVault reports writing an absolute path while it writes inside the vault |
-| [Bootstrapping](demo/bootstrapping): Otchri learns Otchri | Seven models of Otchri's own behaviour and [eleven issues](demo/bootstrapping/FINDINGS.md); the worst let a bug no run had shown be recorded as a finding |
+| [Web shop](https://github.com/emuskardin/otchri/tree/master/demo/shop) (the GIF) | A session that survives logout; an order confirmed without payment; negative and zero quantities accepted |
+| [Git](https://github.com/emuskardin/otchri/tree/master/demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
+| [Transactions](https://github.com/emuskardin/otchri/tree/master/demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
+| [Obsidian](https://github.com/emuskardin/otchri/tree/master/demo/obsidian): three MCP servers for note vaults | A rename makes links silently open another note with the same name; mcp-server-obsidian never rewrites frontmatter links and writes into `.obsidian/`; MCPVault reports writing an absolute path while it writes inside the vault |
+| [Bootstrapping](https://github.com/emuskardin/otchri/tree/master/demo/bootstrapping): Otchri learns Otchri | Seven models of Otchri's own behaviour and [eleven issues](https://github.com/emuskardin/otchri/blob/master/demo/bootstrapping/FINDINGS.md); the worst let a bug no run had shown be recorded as a finding |
 
 </div>
 
@@ -116,7 +125,7 @@ uv sync --all-extras && uv run pytest -q
 ```
 
 Three tests run random scenarios against generated Mealy machines. Add `--exhaustive` to run thousands of them instead
-of a hundred, and `--seed N` to repeat one; [AGENTS.md](AGENTS.md#testing-and-evaluation) describes them.
+of a hundred, and `--seed N` to repeat one; [AGENTS.md](https://github.com/emuskardin/otchri/blob/master/AGENTS.md#testing-and-evaluation) describes them.
 
 The suite uses temporary projects and real adapter worker processes. The shop integration tests start a
 local HTTP server and require loopback sockets. To check growth diagnosis, input bounds, and trace reuse
@@ -133,7 +142,7 @@ issue.
 
 ## License
 
-Otchri is provided for research and for testing systems you are authorized to test. The [MIT license](LICENCE.txt)
+Otchri is provided for research and for testing systems you are authorized to test. The [MIT license](https://github.com/emuskardin/otchri/blob/master/LICENCE.txt)
 covers only the code and documents in this repository. What you use Otchri for, and on which systems, is your
 responsibility and outside its scope: Otchri grants no rights in the software you analyze, and observing a target,
 and building or distributing anything from what you observed, remain subject to that target's terms and the law

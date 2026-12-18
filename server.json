@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.emuskardin/otchri",
+  "title": "Otchri",
+  "description": "Learns the state machine your system never documented.",
+  "repository": {
+    "url": "https://github.com/emuskardin/otchri",
+    "source": "github",
+    "id": "1488310553"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "otchri",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--project",
+          "description": "Directory for traces, adapter and mapper versions, and the event log; created if missing. Use one per running server.",
+          "isRequired": true,
+          "format": "filepath",
+          "value": "{project_dir}",
+          "variables": {
+            "project_dir": {
+              "description": "Absolute path of the Otchri project directory",
+              "isRequired": true,
+              "format": "filepath"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
