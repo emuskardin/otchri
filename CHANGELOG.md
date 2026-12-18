@@ -15,6 +15,12 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 - feature: `server.json` describes Otchri for the MCP registry as `io.github.emuskardin/otchri`: the PyPI package run
   with `uvx`, over stdio, with the required `--project` directory. Its two `version` fields follow `pyproject.toml` on
   every release, since the registry accepts each version once.
+- release: 0.1.0 is on PyPI as `otchri` and in the MCP registry as `io.github.emuskardin/otchri`, both uploaded by hand.
+  The quick start adds the registry entry with one command and asks about the reader's own system instead of the demo's
+  `localhost:8080`; other clients and a checkout are folded below it. The README shows badges for the PyPI version, the
+  registry version, the wheel, monthly downloads, CI, open issues and pull requests, and the last commit (`README.md`).
+  The registry badge reads the version from the registry's `versions/latest` endpoint; the static `MCP server` badge is
+  gone.
 
 ## 2026-12-17
 

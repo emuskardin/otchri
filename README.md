@@ -8,10 +8,18 @@
 <br>
 <br>
 
+[![PyPI](https://img.shields.io/pypi/v/otchri)](https://pypi.org/project/otchri/)
+[![MCP registry](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0.1%2Fservers%2Fio.github.emuskardin%252Fotchri%2Fversions%2Flatest&query=%24.server.version&label=MCP%20registry&color=8A2BE2)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.emuskardin/otchri)
+[![PyPI - Wheel](https://img.shields.io/pypi/wheel/otchri)](https://pypi.org/project/otchri/#files)
+[![PyPI - Downloads](https://img.shields.io/pypi/dm/otchri)](https://pypistats.org/packages/otchri)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
-[![MCP server](https://img.shields.io/badge/MCP-server-8A2BE2)](https://modelcontextprotocol.io)
-[![Built on AALpy](https://img.shields.io/badge/built%20on-AALpy-orange)](https://github.com/DES-Lab/AALpy)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/emuskardin/otchri/blob/master/LICENCE.txt)
+
+[![CI](https://github.com/emuskardin/otchri/actions/workflows/ci.yml/badge.svg)](https://github.com/emuskardin/otchri/actions/workflows/ci.yml)
+[![GitHub issues](https://img.shields.io/github/issues/emuskardin/otchri)](https://github.com/emuskardin/otchri/issues)
+[![GitHub pull requests](https://img.shields.io/github/issues-pr/emuskardin/otchri)](https://github.com/emuskardin/otchri/pulls)
+[![Last commit](https://img.shields.io/github/last-commit/emuskardin/otchri)](https://github.com/emuskardin/otchri/commits/master)
+[![Built on AALpy](https://img.shields.io/badge/built%20on-AALpy-orange)](https://github.com/DES-Lab/AALpy)
 
 </div>
 <hr />
@@ -49,26 +57,22 @@ A list of some bugs found with Otchri can be found in
 
 ## Quick start
 
+Otchri is in the [MCP registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.emuskardin/otchri)
+as `io.github.emuskardin/otchri`. To add it to Claude Code, run this in the directory of your project:
+
 ```bash
 claude mcp add otchri -- uvx otchri --project "$PWD/otchri-project"
 ```
 
-Then ask: *learn the state machine of http://localhost:8080 with otchri and look for behavior that looks wrong;
-start with the guide tool.* Only point it at systems you are allowed to test.
+Then ask Claude Code to use it on your system: *learn the state machine of `<your service, protocol or CLI>` with
+otchri and look for behavior that looks wrong; start with the guide tool.* Only point it at systems you are allowed
+to test.
 
-Otchri needs Python 3.12+ and AALpy 2.0.1 or newer; `uvx` installs it from PyPI with its dependencies.
-`--project` is the directory for traces, adapter and mapper versions, and the event log.
-
-To run it from a checkout instead:
-
-```bash
-git clone https://github.com/emuskardin/otchri.git && cd otchri
-uv sync
-claude mcp add otchri -- uv run --project "$PWD" otchri --project ./otchri-project
-```
+`uvx` installs Otchri from PyPI with its dependencies; it needs Python 3.12+. `--project` is where Otchri keeps its
+traces, adapter and mapper versions, and event log.
 
 <details>
-<summary>Codex, VS Code, Gemini CLI, Cursor, Claude Desktop</summary>
+<summary>Codex, VS Code, Gemini CLI, Cursor, Claude Desktop, or a checkout</summary>
 
 Codex: `codex mcp add otchri -- uvx otchri --project /path/to/otchri-project`, or in `~/.codex/config.toml`:
 
@@ -93,7 +97,15 @@ Gemini CLI, Cursor, Claude Desktop and most others (`~/.gemini/settings.json`, `
   "args": ["otchri", "--project", "/path/to/otchri-project"]}}}
 ```
 
-From a checkout, use `uv` with `"args": ["run", "--project", "/path/to/otchri", "otchri", "--project", ...]` instead.
+From a checkout:
+
+```bash
+git clone https://github.com/emuskardin/otchri.git && cd otchri
+uv sync
+claude mcp add otchri -- uv run --project "$PWD" otchri --project ./otchri-project
+```
+
+Other clients take `uv` with `"args": ["run", "--project", "/path/to/otchri", "otchri", "--project", ...]`.
 Use absolute paths: clients may start the server from another directory.
 Use a separate project directory for each running Otchri server. A stopped server's project can be reopened.
 
