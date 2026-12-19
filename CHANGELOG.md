@@ -3,8 +3,29 @@
 Newest first. One entry per bug found, fix, or feature added, changed or removed: what and why, and the affected tool
 or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
+## 2026-12-19
+
+- change: the bootstrapping demo describes the runs that found bugs (`demo/bootstrapping`). Its README led with the
+  six-input lifecycle of 2026-12-11, which found none, and its task could only reproduce that run.
+  - `task.md` asks for the seven features of 2026-12-17 (candidates, evidence, versions, groups, budget, jobs, context),
+    with a fixture that can be repaired, the documentation as the specification, and `restart` as an input.
+  - Bug: the task told the agent to start with `playbook`, a tool that does not exist; it is `guide`.
+  - `FINDINGS.md` adds the second round's four bugs (12 to 15), and the README gives both rounds' models and counts.
+- add: a blind comparison of an agent with and without Otchri on DocFlow (`demo/docflow_rq`). DocFlow runs behind HTTP
+  on loopback, since its source names the planted bugs; both conditions get the same specification and task. In three
+  Sonnet 5.5 runs each, every Otchri run found B1, B2, B4 and B5, and the plain runs one or two planted bugs each; none
+  found B3 or B6 (`RESULTS.md`).
+  - Bug in the DocFlow target, not planted: `review` accepts any verdict and puts it into `state`. Only the plain runs
+    found it, by sending invalid values.
+
 ## 2026-12-18
 
+- add: database transactions demo (`demo/dbtx`): PostgreSQL and Valkey, both under permissive licenses, looking for
+  lost writes, writes kept after a rollback, disconnect or crash, and privileges that outlive a revoke or rollback.
+  `build.sh` fetches and builds the servers without root or containers. The agent's adapters start one server per
+  worker and speak the wire protocols with the standard library, with no client library installed. `record.sh` runs
+  otchri without network, in a nested user namespace that maps the user back to itself, since PostgreSQL refuses to
+  run as root.
 - change: the README is ready for the PyPI release 0.1.0 and the MCP registry (`README.md`).
   - It carries the marker `mcp-name: io.github.emuskardin/otchri` in a hidden comment, which the MCP registry looks for
     in the package description on PyPI to confirm ownership.

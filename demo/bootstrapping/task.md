@@ -1,32 +1,51 @@
-# Bootstrap Otchri
+# Bootstrap Otchri: test Otchri with Otchri
 
-Use the provided Otchri MCP server to learn another instance of this checkout. Start with `playbook`.
-Write the outer adapter and mapper and the inner fixture from scratch in `{WORK}`, using absolute paths.
+Use the provided Otchri MCP server (the outer one) to learn models of another instance of this checkout (the inner
+one) and to find bugs in it. Start with `guide`. Write the outer adapters and mappers and the inner fixtures from
+scratch in `{WORK}`, using absolute paths. The inner server's rules are its tool descriptions and the text its `guide`
+tool serves; a model that breaks one of them is a bug candidate.
 
-The outer adapter should start the inner server with
-`{PYTHON} -m otchri.server.app --project <fresh-directory>` and call its MCP tools over stdio. Initialize
-one MCP session per query and reuse it across the word. Each reset closes the old server and creates a new
-project in a temporary directory under `{WORK}`. Keep worker projects separate and clean them up in teardown.
+## The outer adapter
 
-Give the inner server a one-state fixture. Its `ping` action returns a fixed raw reply and its mapper turns
-that reply into `pong`. Reuse the same fixture paths and configuration on every load.
+Start the inner server with `{PYTHON} -m otchri.server.app --project <directory>` and call its MCP tools over stdio.
+Each reset closes the old server and starts a new one on a fresh project in a temporary directory under `{WORK}`, so
+every query starts from an empty project. Keep the projects of different workers apart and remove them in teardown.
+An input `restart` stops the inner server and starts it again on the same project: anything that changes across a
+restart is a bug.
 
-| Input | Call on the inner Otchri instance |
+Give the inner server small fixtures of one or two states, for example a `ping` action with a fixed reply, and a
+second fixture that has a bug a `check_model` property finds. Make that fixture switchable between buggy and repaired
+through a file the adapter writes, so that a feature can repair the target and break it again. Reuse the same fixture
+paths and configurations on every load, so that the same input loads the same adapter version.
+
+## The mapper
+
+Store the inner replies as raw observations. Map each step to `reply | state`: a short name for what the call answered
+(`saved:f1`, `refused:replay-first`, `loaded:reused`, an expected tool error) and then what the inner project says
+afterwards, read with read-only tools such as `project_summary`, `job_status` or `runs`. Keep ids, timing and exact
+counts out of the symbols; a count becomes `none`, `some` or `left`/`spent`/`over`. Bound what grows in the adapter, for
+example two entries or three runs, and answer `(bounded)` past it, so that every feature stays finite-state.
+
+## Features
+
+Learn one feature at a time. These are the ones that found bugs before; add others the documentation suggests.
+
+| feature | inputs (each one call on the inner server, after the setup it needs) |
 |---|---|
-| `load` | `load_adapter` with the fixture |
-| `mapper` | `set_mapper` with the fixture mapper |
-| `explore` | `run_word(["ping"])` |
-| `observe` | `observations` |
-| `learn` | `start_learning` on the fixture with a small walk budget, then wait for the outcome |
-| `model` | `get_hypothesis(format="json")` for the latest job |
+| `candidates` | `check` (a `check_model` property that saves a candidate), `replay`, `record`, `dismiss`, `retract`, `restore`, `join` (record into an existing finding), `restart` |
+| `evidence` | `replay`, `record`, `question`, `dismiss`, `join`, `repair`, `relapse` (break the fixture again), `restart` |
+| `versions` | `load_a`, `load_a2` (`same_as` a, compatible), `load_b` (`same_as` a, behaves differently), `load_zero` (`same_as` with `sample=0`), `run`, `restart` |
+| `groups` | `load_a`, `load_a2`, `load_zero`, `split`, `merge`, `restart` |
+| `budget` | `limit_queries`, `limit_steps`, `lift_queries`, `look` (`set_budget` without arguments), `run`, `restart` |
+| `jobs` | `start`, `finish`, `stop`, `kill` (end the inner server during a job), `batch`, `run`, `load_b`, `restart` |
+| `context` | `load_a`, `load_b`, `mapper_old`, `mapper_new`, `mapper_bad` (a mapper that fails), `merge`, `replay`, `verify`, `restart` |
 
-Store the inner MCP replies as raw observations. Map them to stable symbols for missing prerequisites,
-successful setup, raw or mapped exploration, empty or nonempty evidence, a completed job, and an available
-model. Keep job IDs, timing, and exact trace counts out of the symbols. Treat an expected tool error as an
-observation the learner can distinguish.
+For each feature, write the documented rules as `checks={properties: [...]}` before you learn, check the rest with
+`check_model` afterwards, and replay every violation on a live inner server with `run_word(candidate=...)` before you
+record it. A target that changes while its adapter version stays the same (`repair`, `relapse`) is part of the test:
+check what `verify`, replays and stored evidence say about it.
 
-Propose scenarios that explore before the mapper is installed, try learning with each prerequisite missing,
-and fetch the model before and after a nested job. Learn the six-input lifecycle, then replay each modeled
-transition from its shortest access word and try longer words. Check whether a raw trace becomes usable
-after mapper installation and whether a nested job can complete before both prerequisites are installed.
-Report the learned model and any confirmed mismatch with its input word and both output sequences.
+## Report
+
+Write `{WORK}/REPORT.md`: for each feature its inputs, model size, job status and query counts; for each confirmed bug
+the input word, the outputs it gave, the outputs the documentation promises, and the replay runs; and what held.

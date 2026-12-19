@@ -8,7 +8,8 @@ its MCP tools over stdio. The documented rules were checked on each model, each 
 server, and after the fixes six of the seven models were learned again and compared with the old ones.
 
 Eleven issues: ten bugs and one gap in the documentation. Ten are fixed. For the last bug (10) only the error message
-changed.
+changed. A [second round](#second-round-a-target-that-changes) the same day learned the fixed Otchri again and found four
+more bugs (12 to 15), all fixed.
 
 ## Issues
 
@@ -25,6 +26,10 @@ changed.
 | [9](#9-a-sleeping-machine-used-up-the-time-limit) | A sleeping machine used up `time_limit_s` | the run itself | yes |
 | [10](#10-a-batch-is-gone-after-a-restart) | A batch is gone after a restart | `jobs` | message only |
 | [11](#11-absent_after-did-not-say-what-a-releasing-target-means) | `absent_after` did not say what a releasing target means | the run itself | documented |
+| [12](#12-verify-said-verified-for-a-model-that-no-longer-held) | `verify` said `verified` for a model that no longer held | second round | yes |
+| [13](#13-after-a-target-change-the-reports-said-only-to-learn-again) | After a target change the reports said only to learn again | second round | yes |
+| [14](#14-a-bound-on-a-split-action-was-refused-without-naming-its-groups) | A bound on a split action was refused without naming its groups | second round | yes |
+| [15](#15-an-interrupted-jobs-model-could-not-be-labelled) | An interrupted job's model could not be labelled | second round | yes |
 
 In the tables below an output is `reply | state`: what the call answered, then what the project says afterwards. `c1` is
 the candidate, with its status and the entry it names; `f1` and `f2` are the entries, with their kind.
@@ -151,6 +156,39 @@ The jobs of a batch are restored, the batch is not, so nothing says which adapte
 
 A step that matches both `release` and `target` violates the property. A budget rule written without knowing that reported
 a violation that was none. The tool description says it now.
+
+## Second round: a target that changes
+
+After the fixes above, the fixed Otchri was learned again with a fixture that can be repaired while its adapter version
+stays the same, as when a bug in the target is fixed. Fixes: [changelog](../../CHANGELOG.md#2026-12-17), "four problems
+found by learning the current Otchri with Otchri again". No models of this round were kept.
+
+### 12. `verify` said `verified` for a model that no longer held
+
+A verification without `oracle.seed` repeated the learning job's tests, and stored traces answered them. On 10 changed
+targets, 4 passed, with at most one new test each.
+
+- **Fix:** a verification without a seed takes one that no job of the project has used. One that passes without a live
+  query ends `not_tested`, not `verified`, and `next_tools` says how to test.
+
+### 13. After a target change the reports said only to learn again
+
+A job sets aside one outdated run at a time, so learning again took 113 jobs until a model was finished.
+
+- **Fix:** `refuted`, `not_reproduced` for a run older than the job, `inherited_evidence_mismatch`, and a replay that
+  contradicts a model say to load the adapter as a new version without `same_as`, which takes one job.
+
+### 14. A bound on a split action was refused without naming its groups
+
+A bound on an action that had been split since was refused as outside the alphabet.
+
+- **Fix:** the message names the action's groups and the alphabet, as for `alphabet`.
+
+### 15. An interrupted job's model could not be labelled
+
+The model of a job that ended with its server could not be labelled.
+
+- **Fix:** only a running job refuses labels.
 
 ## What held
 
