@@ -1,0 +1,1761 @@
+196 states, inputs: all, grow, invert, none, rect, rect_add, shrink; initial s0
+
+s0  (reached by: ε)
+  all / full -> s1
+  invert / full -> s1
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  stays: grow/empty, none/empty, shrink/empty
+
+s1  (reached by: all)
+  invert / empty -> s0
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 1,1 6x6 -> s4
+  stays: all/full, grow/full, rect_add/full
+
+s2  (reached by: rect)
+  all / full -> s1
+  grow / rect 1,1 6x6 -> s4
+  invert / mask ########/########/##....##/##....##/##....##/##....##/########/######## -> s5
+  none / empty -> s0
+  rect_add / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  shrink / rect 3,3 2x2 -> s7
+  stays: rect/rect 2,2 4x4
+
+s3  (reached by: rect_add)
+  all / full -> s1
+  grow / rect 3,3 5x5 -> s8
+  invert / mask ########/########/########/########/####..../####..../####..../####.... -> s9
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/rect 4,4 4x4
+
+s4  (reached by: all shrink)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......#/#......#/#......#/#......#/#......#/######## -> s11
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  shrink / rect 2,2 4x4 -> s2
+
+s5  (reached by: rect invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/########/######## -> s13
+  invert / rect 2,2 4x4 -> s2
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  shrink / empty -> s0
+
+s6  (reached by: rect rect_add)
+  all / full -> s1
+  grow / mask ......../.######./.######./.#######/.#######/.#######/.#######/...##### -> s15
+  invert / mask ########/########/##....##/##....##/##....../##....../####..../####.... -> s16
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...##.../...##.../.....##./.....##./........ -> s17
+  stays: rect_add/mask ......../......../..####../..####../..######/..######/....####/....####
+
+s7  (reached by: rect shrink)
+  all / full -> s1
+  grow / rect 2,2 4x4 -> s2
+  invert / mask ########/########/########/###..###/###..###/########/########/######## -> s13
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s8  (reached by: rect_add grow)
+  all / full -> s1
+  grow / rect 2,2 6x6 -> s19
+  invert / mask ########/########/########/###...../###...../###...../###...../###..... -> s20
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 4,4 3x3 -> s21
+  stays: rect_add/rect 3,3 5x5
+
+s9  (reached by: rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / rect 4,4 4x4 -> s3
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...../.##...../.##...../.##...../........ -> s23
+
+s10  (reached by: rect_add shrink)
+  all / full -> s1
+  grow / rect 4,4 4x4 -> s3
+  invert / mask ########/########/########/########/########/#####..#/#####..#/######## -> s24
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s11  (reached by: all shrink invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....##/##....##/##....##/########/######## -> s5
+  invert / rect 1,1 6x6 -> s4
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#......#/#...####/#...####/#...####/######## -> s25
+  shrink / empty -> s0
+
+s12  (reached by: all shrink rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......#/#......#/#......./#......./#......./####.... -> s26
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../..####../..####../..####../..#####./.....##./........ -> s27
+  stays: rect_add/mask ......../.######./.######./.######./.#######/.#######/.#######/....####
+
+s13  (reached by: rect invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 3,3 2x2 -> s7
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........ -> s29
+
+s14  (reached by: rect invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..####../..####../..##..../..##..../......../........ -> s30
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/########/##....##/##....##/##..####/##..####/########/########
+
+s15  (reached by: rect rect_add grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......#/#......./#......./#......./#......./###..... -> s31
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../..####../..####../..#####./..#####./....###./........ -> s32
+  stays: rect_add/mask ......../.######./.######./.#######/.#######/.#######/.#######/...#####
+
+s16  (reached by: rect rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/#####.../#####.../#####... -> s33
+  invert / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  shrink / empty -> s0
+
+s17  (reached by: rect rect_add shrink)
+  all / full -> s1
+  grow / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  invert / mask ########/########/########/###..###/###..###/#####..#/#####..#/######## -> s34
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s18  (reached by: rect shrink rect_add)
+  all / full -> s1
+  grow / mask ......../......../..####../..######/..######/..######/...#####/...##### -> s35
+  invert / mask ########/########/########/###..###/###...../####..../####..../####.... -> s36
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../......../......../...##.../...#####/....####/....####/....####
+
+s19  (reached by: rect_add grow grow)
+  all / full -> s1
+  grow / rect 1,1 7x7 -> s37
+  invert / mask ########/########/##....../##....../##....../##....../##....../##...... -> s38
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 3,3 4x4 -> s39
+  stays: rect_add/rect 2,2 6x6
+
+s20  (reached by: rect_add grow invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/####..../####..../####..../####.... -> s9
+  invert / rect 3,3 5x5 -> s8
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###...../###.####/###.####/###.####/###.#### -> s40
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s21  (reached by: rect_add grow shrink)
+  all / full -> s1
+  grow / rect 3,3 5x5 -> s8
+  invert / mask ########/########/########/########/####...#/####...#/####...#/######## -> s42
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / rect 5,5 1x1 -> s43
+
+s22  (reached by: rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / rect 5,5 3x3 -> s45
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.######./.###..../.###..../.###..../........ -> s46
+
+s23  (reached by: rect_add invert shrink)
+  all / full -> s1
+  grow / mask ########/########/########/########/####..../####..../####..../####.... -> s9
+  invert / mask ########/#......#/#......#/#..#####/#..#####/#..#####/#..#####/######## -> s47
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.##...../.##.####/.##.####/.##.####/....#### -> s48
+  shrink / empty -> s0
+
+s24  (reached by: rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 5,5 2x2 -> s10
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.######./.###..../.###..../.###..../........ -> s46
+
+s25  (reached by: all shrink invert rect_add)
+  all / full -> s1
+  grow / mask ########/########/##....##/##.#####/##.#####/##.#####/########/######## -> s49
+  invert / mask ......../.######./.######./.######./.###..../.###..../.###..../........ -> s46
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/#......#/#......#/#......#/#...####/#...####/#...####/########
+
+s26  (reached by: all shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....##/##....##/##....../#####.../#####... -> s50
+  invert / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#......#/#...####/#...####/#...####/######## -> s25
+  shrink / empty -> s0
+
+s27  (reached by: all shrink rect_add shrink)
+  all / full -> s1
+  grow / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  invert / mask ########/########/##....##/##....##/##....##/##.....#/#####..#/######## -> s51
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  shrink / rect 3,3 2x2 -> s7
+
+s28  (reached by: rect invert grow rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...##.../...#..../......../......../........ -> s52
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../.######./.#....#./.#....#./.#....#./.#...##./.######./........ -> s53
+  stays: rect_add/mask ########/########/########/###..###/###.####/########/########/########
+
+s29  (reached by: rect invert grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/########/######## -> s13
+  invert / mask ########/#......#/#.####.#/#.####.#/#.####.#/#.####.#/#......#/######## -> s54
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....#./.#....#./.#..####/.#..####/.#######/....#### -> s55
+  shrink / empty -> s0
+
+s30  (reached by: rect invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../.######./.######./.######./.######./.####.../.####.../........ -> s56
+  invert / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  shrink / empty -> s0
+
+s31  (reached by: rect rect_add grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....##/##....../##....../####..../####.... -> s16
+  invert / mask ......../.######./.######./.#######/.#######/.#######/.#######/...##### -> s15
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#......./#...####/#...####/#...####/###.#### -> s57
+  shrink / empty -> s0
+
+s32  (reached by: rect rect_add grow shrink)
+  all / full -> s1
+  grow / mask ......../.######./.######./.#######/.#######/.#######/.#######/...##### -> s15
+  invert / mask ########/########/##....##/##....##/##.....#/##.....#/####...#/######## -> s58
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  shrink / mask ......../......../......../...##.../...##.../.....#../......../........ -> s59
+
+s33  (reached by: rect rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ......../......../......../...##.../...##.../.....###/.....###/.....### -> s60
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....#./.#....../.#....../.###..../........ -> s61
+
+s34  (reached by: rect rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...##.../...##.../.....##./.....##./........ -> s17
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....#./.#....../.#....../.###..../........ -> s61
+
+s35  (reached by: rect shrink rect_add grow)
+  all / full -> s1
+  grow / mask ......../.######./.#######/.#######/.#######/.#######/.#######/..###### -> s62
+  invert / mask ########/########/##....##/##....../##....../##....../###...../###..... -> s63
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...##.../...####./....###./....###./........ -> s64
+  stays: rect_add/mask ......../......../..####../..######/..######/..######/...#####/...#####
+
+s36  (reached by: rect shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....../.#....../.#....../.##...../........ -> s65
+
+s37  (reached by: rect_add grow grow grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......./#......./#......./#......./#......./#......./#....... -> s66
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 2,2 5x5 -> s67
+  stays: rect_add/rect 1,1 7x7
+
+s38  (reached by: rect_add grow grow invert)
+  all / full -> s1
+  grow / mask ########/########/########/###...../###...../###...../###...../###..... -> s20
+  invert / rect 2,2 6x6 -> s19
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....../##....../##..####/##..####/##..####/##..#### -> s68
+  shrink / empty -> s0
+
+s39  (reached by: rect_add grow grow shrink)
+  all / full -> s1
+  grow / rect 2,2 6x6 -> s19
+  invert / mask ########/########/########/###....#/###....#/###....#/###....#/######## -> s69
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...####./...#####/...#####/...#####/....#### -> s70
+  shrink / rect 4,4 2x2 -> s71
+
+s40  (reached by: rect_add grow invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...#####/...#..../...#..../...#..../...#.... -> s72
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../.######./.#....../.#....../.#....../.#...##./.#...##./........ -> s73
+  stays: rect_add/mask ########/########/########/###...../###.####/###.####/###.####/###.####
+
+s41  (reached by: rect_add grow invert shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###...../###...../###...../###...../###..... -> s20
+  invert / mask ########/#......#/#.######/#.######/#.######/#.######/#.######/######## -> s74
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....../.#....../.#..####/.#..####/.#..####/....#### -> s75
+  shrink / empty -> s0
+
+s42  (reached by: rect_add grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.##/########/######## -> s76
+  invert / rect 4,4 3x3 -> s21
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...../.##...../.##...../.##...../........ -> s23
+
+s43  (reached by: rect_add grow shrink shrink)
+  all / full -> s1
+  grow / rect 4,4 3x3 -> s21
+  invert / mask ########/########/########/########/########/#####.##/########/######## -> s76
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s44  (reached by: rect_add invert grow grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/########/#######. -> s77
+  invert / rect 6,6 2x2 -> s78
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.######./.######./.####.../.####.../........ -> s56
+
+s45  (reached by: rect_add invert grow invert)
+  all / full -> s1
+  grow / rect 4,4 4x4 -> s3
+  invert / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / rect 6,6 1x1 -> s79
+
+s46  (reached by: rect_add invert grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ########/#......#/#......#/#......#/#...####/#...####/#...####/######## -> s25
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  shrink / mask ......../......../..####../..#...../..#...../..#...../......../........ -> s80
+
+s47  (reached by: rect_add invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.######./.##...../.##...../.##...../.##...../........ -> s23
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 4,4 3x3 -> s21
+  stays: rect_add/mask ########/#......#/#......#/#..#####/#..#####/#..#####/#..#####/########
+
+s48  (reached by: rect_add invert shrink rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......#/#..#####/#..#..../#..#..../#..#..../####.... -> s81
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../.######./.######./.##...../.##.####/.##.####/.##.####/....####
+
+s49  (reached by: all shrink invert rect_add grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..####../..#...../..#...../..#...../......../........ -> s80
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 4,4 3x3 -> s21
+  stays: rect_add/mask ########/########/##....##/##.#####/##.#####/##.#####/########/########
+
+s50  (reached by: all shrink rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/######../######.. -> s82
+  invert / mask ......../......../..####../..####../..####../..######/.....###/.....### -> s83
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  shrink / empty -> s0
+
+s51  (reached by: all shrink rect_add shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/########/######## -> s13
+  invert / mask ......../......../..####../..####../..####../..#####./.....##./........ -> s27
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  shrink / empty -> s0
+
+s52  (reached by: rect invert grow rect_add invert)
+  all / full -> s1
+  grow / mask ......../......../..####../..####../..####../..###.../......../........ -> s84
+  invert / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s53  (reached by: rect invert grow rect_add shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  invert / mask ########/#......#/#.####.#/#.####.#/#.####.#/#.###..#/#......#/######## -> s85
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....#./.#....#./.#..####/.#..####/.#######/....#### -> s55
+  shrink / empty -> s0
+
+s54  (reached by: rect invert grow shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........ -> s29
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.####.#/#.####.#/#.######/#.######/#...####/######## -> s86
+  shrink / rect 3,3 2x2 -> s7
+
+s55  (reached by: rect invert grow shrink rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#.####.#/#.####.#/#.##..../#.##..../#......./####.... -> s87
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../.######./.#....#./.#....#./.#..####/.#..####/.#######/....####
+
+s56  (reached by: rect invert rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ########/#......#/#......#/#......#/#......#/#....###/#....###/######## -> s88
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  shrink / mask ......../......../..####../..####../..##..../..##..../......../........ -> s30
+
+s57  (reached by: rect rect_add grow invert rect_add)
+  all / full -> s1
+  grow / mask ########/########/##....##/##.#####/##.#####/##.#####/########/######## -> s49
+  invert / mask ......../.######./.######./.#######/.###..../.###..../.###..../...#.... -> s89
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/#......#/#......#/#......./#...####/#...####/#...####/###.####
+
+s58  (reached by: rect rect_add grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/#####.##/########/######## -> s90
+  invert / mask ......../......../..####../..####../..#####./..#####./....###./........ -> s32
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  shrink / empty -> s0
+
+s59  (reached by: rect rect_add grow shrink shrink)
+  all / full -> s1
+  grow / mask ......../......../..####../..####../..#####./..#####./....###./........ -> s32
+  invert / mask ########/########/########/###..###/###..###/#####.##/########/######## -> s90
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s60  (reached by: rect rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  invert / mask ########/########/########/###..###/###..###/#####.../#####.../#####... -> s33
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / rect 6,6 1x1 -> s79
+
+s61  (reached by: rect rect_add invert grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/#####.../#####.../#####... -> s33
+  invert / mask ########/#......#/#.####.#/#.####.#/#.######/#.######/#...####/######## -> s86
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....#./.#....#./.#..####/.#..####/.#######/....#### -> s55
+  shrink / empty -> s0
+
+s62  (reached by: rect shrink rect_add grow grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......./#......./#......./#......./#......./##...... -> s91
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../..####../..#####./..#####./..#####./...####./........ -> s92
+  stays: rect_add/mask ......../.######./.#######/.#######/.#######/.#######/.#######/..######
+
+s63  (reached by: rect shrink rect_add grow invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###...../####..../####..../####.... -> s36
+  invert / mask ......../......../..####../..######/..######/..######/...#####/...##### -> s35
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....../##..####/##..####/###.####/###.#### -> s93
+  shrink / empty -> s0
+
+s64  (reached by: rect shrink rect_add grow shrink)
+  all / full -> s1
+  grow / mask ......../......../..####../..######/..######/..######/...#####/...##### -> s35
+  invert / mask ########/########/########/###..###/###....#/####...#/####...#/######## -> s94
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / rect 5,5 1x1 -> s43
+
+s65  (reached by: rect shrink rect_add invert shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###...../####..../####..../####.... -> s36
+  invert / mask ########/#......#/#.####.#/#.######/#.######/#.######/#..#####/######## -> s95
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....#./.#....../.#..####/.#..####/.##.####/....#### -> s96
+  shrink / empty -> s0
+
+s66  (reached by: rect_add grow grow grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....../##....../##....../##....../##....../##...... -> s38
+  invert / rect 1,1 7x7 -> s37
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......./#......./#......./#...####/#...####/#...####/#...#### -> s97
+  shrink / empty -> s0
+
+s67  (reached by: rect_add grow grow grow shrink)
+  all / full -> s1
+  grow / rect 1,1 7x7 -> s37
+  invert / mask ########/########/##.....#/##.....#/##.....#/##.....#/##.....#/######## -> s98
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..#####./..#####./..######/..######/..######/....#### -> s99
+  shrink / rect 3,3 3x3 -> s100
+
+s68  (reached by: rect_add grow grow invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..######/..######/..##..../..##..../..##..../..##.... -> s101
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/########/##....../##....../##..####/##..####/##..####/##..####
+
+s69  (reached by: rect_add grow grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/####..##/####..##/########/######## -> s102
+  invert / rect 3,3 4x4 -> s39
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###....#/###.####/###.####/###.####/######## -> s103
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s70  (reached by: rect_add grow grow shrink rect_add)
+  all / full -> s1
+  grow / rect 2,2 6x6 -> s19
+  invert / mask ########/########/########/###....#/###...../###...../###...../####.... -> s104
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../......../....##../....###./.....##./........ -> s105
+  stays: rect_add/mask ......../......../......../...####./...#####/...#####/...#####/....####
+
+s71  (reached by: rect_add grow grow shrink shrink)
+  all / full -> s1
+  grow / rect 3,3 4x4 -> s39
+  invert / mask ########/########/########/########/####..##/####..##/########/######## -> s102
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s72  (reached by: rect_add grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../......../..######/..######/..######/..###.../..###.../..###... -> s106
+  invert / mask ########/########/########/###...../###.####/###.####/###.####/###.#### -> s40
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 3,3 5x5 -> s8
+  shrink / empty -> s0
+
+s73  (reached by: rect_add grow invert rect_add shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###...../###.####/###.####/###.####/###.#### -> s40
+  invert / mask ########/#......#/#.######/#.######/#.######/#.###..#/#.###..#/######## -> s107
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....../.#....../.#..####/.#..####/.#..####/....#### -> s75
+  shrink / empty -> s0
+
+s74  (reached by: rect_add grow invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 3,3 4x4 -> s39
+  stays: rect_add/mask ########/#......#/#.######/#.######/#.######/#.######/#.######/########
+
+s75  (reached by: rect_add grow invert shrink rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#.######/#.######/#.##..../#.##..../#.##..../####.... -> s108
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../.######./.#....../.#....../.#..####/.#..####/.#..####/....####
+
+s76  (reached by: rect_add grow shrink invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 5,5 1x1 -> s43
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.######./.###..../.###..../.###..../........ -> s46
+
+s77  (reached by: rect_add invert grow grow grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 7,7 1x1 -> s109
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.######./.######./.######./.#####../........ -> s110
+
+s78  (reached by: rect_add invert grow grow invert)
+  all / full -> s1
+  grow / rect 5,5 3x3 -> s45
+  invert / mask ########/########/########/########/########/########/######../######.. -> s44
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s79  (reached by: rect_add invert grow invert shrink)
+  all / full -> s1
+  grow / rect 5,5 3x3 -> s45
+  invert / mask ########/########/########/########/########/########/######.#/######## -> s111
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s80  (reached by: rect_add invert grow shrink shrink)
+  all / full -> s1
+  grow / mask ......../.######./.######./.######./.###..../.###..../.###..../........ -> s46
+  invert / mask ########/########/##....##/##.#####/##.#####/##.#####/########/######## -> s49
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..#...../..#.####/..#.####/....####/....#### -> s112
+  shrink / empty -> s0
+
+s81  (reached by: rect_add invert shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../.######./.######./.##...../.##.####/.##.####/.##.####/....#### -> s48
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#..#####/#..#####/#..#####/#..#####/######## -> s47
+  shrink / empty -> s0
+
+s82  (reached by: all shrink rect_add invert grow grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/########/#######. -> s77
+  invert / mask ......../......../......../...##.../...##.../......../......##/......## -> s113
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....#./.#....#./.#....../.####.../........ -> s114
+
+s83  (reached by: all shrink rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  invert / mask ########/########/##....##/##....##/##....##/##....../#####.../#####... -> s50
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  shrink / mask ......../......../......../...##.../...##.../......../......#./........ -> s115
+
+s84  (reached by: rect invert grow rect_add invert grow)
+  all / full -> s1
+  grow / mask ......../.######./.######./.######./.######./.######./.#####../........ -> s110
+  invert / mask ########/########/##....##/##....##/##....##/##...###/########/######## -> s116
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..####../..######/..######/....####/....#### -> s6
+  shrink / mask ......../......../......../...##.../...#..../......../......../........ -> s52
+
+s85  (reached by: rect invert grow rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....#./.#....#./.#....#./.#...##./.######./........ -> s53
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.####.#/#.####.#/#.######/#.######/#...####/######## -> s86
+  shrink / mask ......../......../......../...##.../...#..../......../......../........ -> s52
+
+s86  (reached by: rect invert grow shrink invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....#./.#....#./.#....../.#....../.###..../........ -> s61
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...##.../...##.../.....##./.....##./........ -> s17
+  stays: rect_add/mask ########/#......#/#.####.#/#.####.#/#.######/#.######/#...####/########
+
+s87  (reached by: rect invert grow shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../.######./.#....#./.#....#./.#..####/.#..####/.#######/....#### -> s55
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.####.#/#.####.#/#.######/#.######/#...####/######## -> s86
+  shrink / empty -> s0
+
+s88  (reached by: rect invert rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  invert / mask ......../.######./.######./.######./.######./.####.../.####.../........ -> s56
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#......#/#...####/#...####/#...####/######## -> s25
+  shrink / rect 6,6 1x1 -> s79
+
+s89  (reached by: rect rect_add grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ########/#......#/#......#/#......./#...####/#...####/#...####/###.#### -> s57
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.#######/.#######/.#######/.#######/...##### -> s15
+  shrink / mask ......../......../..####../..#...../..#...../..#...../......../........ -> s80
+
+s90  (reached by: rect rect_add grow shrink invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...##.../...##.../.....#../......../........ -> s59
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....#./.#....../.#....../.###..../........ -> s61
+
+s91  (reached by: rect shrink rect_add grow grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....../##....../##....../###...../###..... -> s63
+  invert / mask ......../.######./.#######/.#######/.#######/.#######/.#######/..###### -> s62
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......./#......./#...####/#...####/#...####/##..#### -> s117
+  shrink / empty -> s0
+
+s92  (reached by: rect shrink rect_add grow grow shrink)
+  all / full -> s1
+  grow / mask ......../.######./.#######/.#######/.#######/.#######/.#######/..###### -> s62
+  invert / mask ########/########/##....##/##.....#/##.....#/##.....#/###....#/######## -> s118
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..#####./..######/..######/...#####/....#### -> s119
+  shrink / mask ......../......../......../...##.../...###../....##../......../........ -> s120
+
+s93  (reached by: rect shrink rect_add grow invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..####../..######/..##..../..##..../...#..../...#.... -> s121
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/########/##....##/##....../##..####/##..####/###.####/###.####
+
+s94  (reached by: rect shrink rect_add grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.##/########/######## -> s76
+  invert / mask ......../......../......../...##.../...####./....###./....###./........ -> s64
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....../.#....../.#....../.##...../........ -> s65
+
+s95  (reached by: rect shrink rect_add invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....#./.#....../.#....../.#....../.##...../........ -> s65
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...##.../...####./....###./....###./........ -> s64
+  stays: rect_add/mask ########/#......#/#.####.#/#.######/#.######/#.######/#..#####/########
+
+s96  (reached by: rect shrink rect_add invert shrink rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#.####.#/#.######/#.##..../#.##..../#..#..../####.... -> s122
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../.######./.#....#./.#....../.#..####/.#..####/.##.####/....####
+
+s97  (reached by: rect_add grow grow grow invert rect_add)
+  all / full -> s1
+  grow / mask ########/########/##....../##.#####/##.#####/##.#####/##.#####/##.##### -> s123
+  invert / mask ......../.#######/.#######/.#######/.###..../.###..../.###..../.###.... -> s124
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/#......./#......./#......./#...####/#...####/#...####/#...####
+
+s98  (reached by: rect_add grow grow grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/###...##/###...##/###...##/########/######## -> s125
+  invert / rect 2,2 5x5 -> s67
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##.....#/##.....#/##..####/##..####/##..####/######## -> s126
+  shrink / empty -> s0
+
+s99  (reached by: rect_add grow grow grow shrink rect_add)
+  all / full -> s1
+  grow / rect 1,1 7x7 -> s37
+  invert / mask ########/########/##.....#/##.....#/##....../##....../##....../####.... -> s127
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...###../...###../...####./.....##./........ -> s128
+  stays: rect_add/mask ......../......../..#####./..#####./..######/..######/..######/....####
+
+s100  (reached by: rect_add grow grow grow shrink shrink)
+  all / full -> s1
+  grow / rect 2,2 5x5 -> s67
+  invert / mask ########/########/########/###...##/###...##/###...##/########/######## -> s125
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  shrink / rect 4,4 1x1 -> s130
+
+s101  (reached by: rect_add grow grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.#######/.####.../.####.../.####... -> s131
+  invert / mask ########/########/##....../##....../##..####/##..####/##..####/##..#### -> s68
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 2,2 6x6 -> s19
+  shrink / empty -> s0
+
+s102  (reached by: rect_add grow grow shrink invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 4,4 2x2 -> s71
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...../.##...../.##...../.##...../........ -> s23
+
+s103  (reached by: rect_add grow grow shrink invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...####./...#..../...#..../...#..../........ -> s132
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../.######./.#....../.#....../.#....../.#...##./.#...##./........ -> s73
+  stays: rect_add/mask ########/########/########/###....#/###.####/###.####/###.####/########
+
+s104  (reached by: rect_add grow grow shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/####..##/####..../#####.../#####... -> s133
+  invert / mask ......../......../......../...####./...#####/...#####/...#####/....#### -> s70
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###....#/###.####/###.####/###.####/######## -> s103
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s105  (reached by: rect_add grow grow shrink rect_add shrink)
+  all / full -> s1
+  grow / mask ......../......../......../...####./...#####/...#####/...#####/....#### -> s70
+  invert / mask ########/########/########/########/####..##/####...#/#####..#/######## -> s134
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s106  (reached by: rect_add grow invert rect_add invert grow)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.#######/.#######/.#####../.#####.. -> s135
+  invert / mask ########/########/##....../##....../##....../##...###/##...###/##...### -> s136
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 2,2 6x6 -> s19
+  shrink / mask ......../......../......../...####./...#..../...#..../...#..../........ -> s132
+
+s107  (reached by: rect_add grow invert rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....../.#....../.#....../.#...##./.#...##./........ -> s73
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.######/#.######/#.######/#.######/#.######/######## -> s74
+  shrink / mask ......../......../......../...####./...#..../...#..../...#..../........ -> s132
+
+s108  (reached by: rect_add grow invert shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../.######./.#....../.#....../.#..####/.#..####/.#..####/....#### -> s75
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.######/#.######/#.######/#.######/#.######/######## -> s74
+  shrink / empty -> s0
+
+s109  (reached by: rect_add invert grow grow grow invert)
+  all / full -> s1
+  grow / rect 6,6 2x2 -> s78
+  invert / mask ########/########/########/########/########/########/########/#######. -> s77
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s110  (reached by: rect_add invert grow grow grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/########/#######. -> s77
+  invert / mask ########/#......#/#......#/#......#/#......#/#......#/#.....##/######## -> s137
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.######./.#######/.#######/.#######/....#### -> s12
+  shrink / mask ......../......../..####../..####../..####../..###.../......../........ -> s84
+
+s111  (reached by: rect_add invert grow invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 6,6 1x1 -> s79
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.######./.######./.####.../.####.../........ -> s56
+
+s112  (reached by: rect_add invert grow shrink shrink rect_add)
+  all / full -> s1
+  grow / mask ......../.######./.######./.#######/.#######/.#######/.#######/...##### -> s15
+  invert / mask ########/########/##....##/##.#####/##.#..../##.#..../####..../####.... -> s138
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../......../..####../..#...../..#.####/..#.####/....####/....####
+
+s113  (reached by: all shrink rect_add invert grow grow invert)
+  all / full -> s1
+  grow / mask ......../......../..####../..####../..####../..######/.....###/.....### -> s83
+  invert / mask ########/########/########/###..###/###..###/########/######../######.. -> s82
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s114  (reached by: all shrink rect_add invert grow grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/######../######.. -> s82
+  invert / mask ########/#......#/#.####.#/#.####.#/#.####.#/#.######/#....###/######## -> s139
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#....#./.#....#./.#..####/.#..####/.#######/....#### -> s55
+  shrink / empty -> s0
+
+s115  (reached by: all shrink rect_add invert grow invert shrink)
+  all / full -> s1
+  grow / mask ......../......../..####../..####../..####../..######/.....###/.....### -> s83
+  invert / mask ########/########/########/###..###/###..###/########/######.#/######## -> s140
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s116  (reached by: rect invert grow rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  invert / mask ......../......../..####../..####../..####../..###.../......../........ -> s84
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##....##/##..####/##..####/########/######## -> s14
+  shrink / rect 6,6 1x1 -> s79
+
+s117  (reached by: rect shrink rect_add grow grow invert rect_add)
+  all / full -> s1
+  grow / mask ########/########/##....##/##.#####/##.#####/##.#####/########/######## -> s49
+  invert / mask ......../.######./.#######/.#######/.###..../.###..../.###..../..##.... -> s141
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/#......#/#......./#......./#...####/#...####/#...####/##..####
+
+s118  (reached by: rect shrink rect_add grow grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###...##/####..##/########/######## -> s142
+  invert / mask ......../......../..####../..#####./..#####./..#####./...####./........ -> s92
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##.....#/##..####/##..####/###.####/######## -> s143
+  shrink / empty -> s0
+
+s119  (reached by: rect shrink rect_add grow grow shrink rect_add)
+  all / full -> s1
+  grow / mask ......../.######./.#######/.#######/.#######/.#######/.#######/..###### -> s62
+  invert / mask ########/########/##....##/##.....#/##....../##....../###...../####.... -> s144
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...##.../...###../....###./.....##./........ -> s145
+  stays: rect_add/mask ......../......../..####../..#####./..######/..######/...#####/....####
+
+s120  (reached by: rect shrink rect_add grow grow shrink shrink)
+  all / full -> s1
+  grow / mask ......../......../..####../..#####./..#####./..#####./...####./........ -> s92
+  invert / mask ########/########/########/###..###/###...##/####..##/########/######## -> s142
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s121  (reached by: rect shrink rect_add grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../.######./.#######/.#######/.#######/.####.../.####.../..###... -> s146
+  invert / mask ########/########/##....##/##....../##..####/##..####/###.####/###.#### -> s93
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..######/..######/..######/...#####/...##### -> s35
+  shrink / empty -> s0
+
+s122  (reached by: rect shrink rect_add invert shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../.######./.#....#./.#....../.#..####/.#..####/.##.####/....#### -> s96
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.####.#/#.######/#.######/#.######/#..#####/######## -> s95
+  shrink / empty -> s0
+
+s123  (reached by: rect_add grow grow grow invert rect_add grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..######/..#...../..#...../..#...../..#...../..#..... -> s147
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 4,4 3x3 -> s21
+  stays: rect_add/mask ########/########/##....../##.#####/##.#####/##.#####/##.#####/##.#####
+
+s124  (reached by: rect_add grow grow grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ########/#......./#......./#......./#...####/#...####/#...####/#...#### -> s97
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 1,1 7x7 -> s37
+  shrink / mask ......../......../..#####./..#...../..#...../..#...../..#...../........ -> s148
+
+s125  (reached by: rect_add grow grow grow shrink invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/########/########/######## -> s149
+  invert / rect 3,3 3x3 -> s100
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s126  (reached by: rect_add grow grow grow shrink invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..#####./..#####./..##..../..##..../..##..../........ -> s151
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/########/##.....#/##.....#/##..####/##..####/##..####/########
+
+s127  (reached by: rect_add grow grow grow shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/###...##/###...##/###...../#####.../#####... -> s152
+  invert / mask ......../......../..#####./..#####./..######/..######/..######/....#### -> s99
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##.....#/##.....#/##..####/##..####/##..####/######## -> s126
+  shrink / empty -> s0
+
+s128  (reached by: rect_add grow grow grow shrink rect_add shrink)
+  all / full -> s1
+  grow / mask ......../......../..#####./..#####./..######/..######/..######/....#### -> s99
+  invert / mask ########/########/########/###...##/###...##/###....#/#####..#/######## -> s153
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  shrink / rect 4,4 1x1 -> s130
+
+s129  (reached by: rect_add grow grow grow shrink shrink rect_add)
+  all / full -> s1
+  grow / mask ......../......../..#####./..######/..######/..######/..######/...##### -> s154
+  invert / mask ########/########/########/###...##/###...../###...../####..../####.... -> s155
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../......../....#.../.....##./.....##./........ -> s156
+  stays: rect_add/mask ......../......../......../...###../...#####/...#####/....####/....####
+
+s130  (reached by: rect_add grow grow grow shrink shrink shrink)
+  all / full -> s1
+  grow / rect 3,3 3x3 -> s100
+  invert / mask ########/########/########/########/####.###/########/########/######## -> s149
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s131  (reached by: rect_add grow grow invert rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ########/#......./#......./#......./#......./#....###/#....###/#....### -> s157
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 1,1 7x7 -> s37
+  shrink / mask ......../......../..#####./..#####./..##..../..##..../..##..../........ -> s151
+
+s132  (reached by: rect_add grow grow shrink invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../......../..######/..######/..######/..###.../..###.../..###... -> s106
+  invert / mask ########/########/########/###....#/###.####/###.####/###.####/######## -> s103
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...####./...#####/...#####/...#####/....#### -> s70
+  shrink / empty -> s0
+
+s133  (reached by: rect_add grow grow shrink rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ......../......../......../......../....##../....####/.....###/.....### -> s158
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...../.##...../.##...../.##...../........ -> s23
+
+s134  (reached by: rect_add grow grow shrink rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../......../....##../....###./.....##./........ -> s105
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...../.##...../.##...../.##...../........ -> s23
+
+s135  (reached by: rect_add grow invert rect_add invert grow grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/########/#######. -> s77
+  invert / mask ########/#......./#......./#......./#......./#......./#.....##/#.....## -> s159
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 1,1 7x7 -> s37
+  shrink / mask ......../......../..#####./..#####./..#####./..###.../..###.../........ -> s160
+
+s136  (reached by: rect_add grow invert rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ########/########/########/###...../###.####/###.####/###.####/###.#### -> s40
+  invert / mask ......../......../..######/..######/..######/..###.../..###.../..###... -> s106
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....../##....../##..####/##..####/##..####/##..#### -> s68
+  shrink / rect 6,6 1x1 -> s79
+
+s137  (reached by: rect_add invert grow grow grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....##/##....##/##...###/########/######## -> s116
+  invert / mask ......../.######./.######./.######./.######./.######./.#####../........ -> s110
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#......#/#...####/#...####/#...####/######## -> s25
+  shrink / empty -> s0
+
+s138  (reached by: rect_add invert grow shrink shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../......../..####../..#...../..#.####/..#.####/....####/....#### -> s112
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##.#####/##.#####/##.#####/########/######## -> s49
+  shrink / empty -> s0
+
+s139  (reached by: all shrink rect_add invert grow grow shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....#./.#....#./.#....#./.#....../.####.../........ -> s114
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#.####.#/#.####.#/#.######/#.######/#...####/######## -> s86
+  shrink / mask ......../......../......../...##.../...##.../......../......#./........ -> s115
+
+s140  (reached by: all shrink rect_add invert grow invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...##.../...##.../......../......#./........ -> s115
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....#./.#....#./.#....../.####.../........ -> s114
+
+s141  (reached by: rect shrink rect_add grow grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ########/#......#/#......./#......./#...####/#...####/#...####/##..#### -> s117
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#######/.#######/.#######/.#######/.#######/..###### -> s62
+  shrink / mask ......../......../..####../..#...../..#...../..#...../......../........ -> s80
+
+s142  (reached by: rect shrink rect_add grow grow shrink invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...##.../...###../....##../......../........ -> s120
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....../.#....../.#....../.##...../........ -> s65
+
+s143  (reached by: rect shrink rect_add grow grow shrink invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..####../..#####./..##..../..##..../...#..../........ -> s161
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/########/##....##/##.....#/##..####/##..####/###.####/########
+
+s144  (reached by: rect shrink rect_add grow grow shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###...##/####..../#####.../#####... -> s162
+  invert / mask ......../......../..####../..#####./..######/..######/...#####/....#### -> s119
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....##/##.....#/##..####/##..####/###.####/######## -> s143
+  shrink / empty -> s0
+
+s145  (reached by: rect shrink rect_add grow grow shrink rect_add shrink)
+  all / full -> s1
+  grow / mask ......../......../..####../..#####./..######/..######/...#####/....#### -> s119
+  invert / mask ########/########/########/###..###/###...##/####...#/#####..#/######## -> s163
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / empty -> s0
+
+s146  (reached by: rect shrink rect_add grow invert rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ########/#......#/#......./#......./#......./#....###/#....###/##...### -> s164
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.#######/.#######/.#######/.#######/.#######/..###### -> s62
+  shrink / mask ......../......../..####../..#####./..##..../..##..../...#..../........ -> s161
+
+s147  (reached by: rect_add grow grow grow invert rect_add grow invert)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.###..../.###..../.###..../.###.... -> s124
+  invert / mask ########/########/##....../##.#####/##.#####/##.#####/##.#####/##.##### -> s123
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..######/..#...../..#.####/..#.####/..#.####/..#.#### -> s165
+  shrink / empty -> s0
+
+s148  (reached by: rect_add grow grow grow invert rect_add invert shrink)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.###..../.###..../.###..../.###.... -> s124
+  invert / mask ########/########/##.....#/##.#####/##.#####/##.#####/##.#####/######## -> s166
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..#####./..#...../..#.####/..#.####/..#.####/....#### -> s167
+  shrink / empty -> s0
+
+s149  (reached by: rect_add grow grow grow shrink invert grow grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 4,4 1x1 -> s130
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...#./.##...#./.##...#./.######./........ -> s168
+
+s150  (reached by: rect_add grow grow grow shrink invert grow rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...###../...#..../...#..../......../........ -> s169
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../.######./.#....../.#....../.#....../.#...##./.#...##./........ -> s73
+  stays: rect_add/mask ########/########/########/###...##/###.####/###.####/########/########
+
+s151  (reached by: rect_add grow grow grow shrink invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.#######/.####.../.####.../.####... -> s131
+  invert / mask ########/########/##.....#/##.....#/##..####/##..####/##..####/######## -> s126
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..#####./..#####./..######/..######/..######/....#### -> s99
+  shrink / empty -> s0
+
+s152  (reached by: rect_add grow grow grow shrink rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/########/######../######.. -> s170
+  invert / mask ......../......../......../...###../...###../...#####/.....###/.....### -> s171
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s153  (reached by: rect_add grow grow grow shrink rect_add shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/########/########/######## -> s149
+  invert / mask ......../......../......../...###../...###../...####./.....##./........ -> s128
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s154  (reached by: rect_add grow grow grow shrink shrink rect_add grow)
+  all / full -> s1
+  grow / rect 1,1 7x7 -> s37
+  invert / mask ########/########/##.....#/##....../##....../##....../##....../###..... -> s172
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../...###../...####./...####./....###./........ -> s173
+  stays: rect_add/mask ......../......../..#####./..######/..######/..######/..######/...#####
+
+s155  (reached by: rect_add grow grow grow shrink shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/#####.../#####.../#####... -> s174
+  invert / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s156  (reached by: rect_add grow grow grow shrink shrink rect_add shrink)
+  all / full -> s1
+  grow / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  invert / mask ########/########/########/########/####.###/#####..#/#####..#/######## -> s175
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s157  (reached by: rect_add grow grow invert rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....../##....../##..####/##..####/##..####/##..#### -> s68
+  invert / mask ......../.#######/.#######/.#######/.#######/.####.../.####.../.####... -> s131
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......./#......./#......./#...####/#...####/#...####/#...#### -> s97
+  shrink / rect 6,6 1x1 -> s79
+
+s158  (reached by: rect_add grow grow shrink rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ......../......../......../...####./...#####/...#####/...#####/....#### -> s70
+  invert / mask ########/########/########/########/####..##/####..../#####.../#####... -> s133
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / rect 6,6 1x1 -> s79
+
+s159  (reached by: rect_add grow invert rect_add invert grow grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....../##....../##....../##...###/##...###/##...### -> s136
+  invert / mask ......../.#######/.#######/.#######/.#######/.#######/.#####../.#####.. -> s135
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......./#......./#......./#...####/#...####/#...####/#...#### -> s97
+  shrink / empty -> s0
+
+s160  (reached by: rect_add grow invert rect_add invert grow grow shrink)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.#######/.#######/.#####../.#####.. -> s135
+  invert / mask ########/########/##.....#/##.....#/##.....#/##...###/##...###/######## -> s176
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..#####./..#####./..######/..######/..######/....#### -> s99
+  shrink / mask ......../......../......../...###../...#..../...#..../......../........ -> s169
+
+s161  (reached by: rect shrink rect_add grow grow shrink invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../.######./.#######/.#######/.#######/.####.../.####.../..###... -> s146
+  invert / mask ########/########/##....##/##.....#/##..####/##..####/###.####/######## -> s143
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..####../..#####./..######/..######/...#####/....#### -> s119
+  shrink / empty -> s0
+
+s162  (reached by: rect shrink rect_add grow grow shrink rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ......../......../......../...##.../...###../....####/.....###/.....### -> s177
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....../.#....../.#....../.##...../........ -> s65
+
+s163  (reached by: rect shrink rect_add grow grow shrink rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../...##.../...###../....###./.....##./........ -> s145
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###..###/###.####/########/########/######## -> s28
+  shrink / mask ......../.######./.#....#./.#....../.#....../.#....../.##...../........ -> s65
+
+s164  (reached by: rect shrink rect_add grow invert rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....../##..####/##..####/###.####/###.#### -> s93
+  invert / mask ......../.######./.#######/.#######/.#######/.####.../.####.../..###... -> s146
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......./#......./#...####/#...####/#...####/##..#### -> s117
+  shrink / rect 6,6 1x1 -> s79
+
+s165  (reached by: rect_add grow grow grow invert rect_add grow invert rect_add)
+  all / full -> s1
+  grow / rect 1,1 7x7 -> s37
+  invert / mask ########/########/##....../##.#####/##.#..../##.#..../##.#..../##.#.... -> s178
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../......../..######/..#...../..#.####/..#.####/..#.####/..#.####
+
+s166  (reached by: rect_add grow grow grow invert rect_add invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..#####./..#...../..#...../..#...../..#...../........ -> s148
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 4,4 3x3 -> s21
+  stays: rect_add/mask ########/########/##.....#/##.#####/##.#####/##.#####/##.#####/########
+
+s167  (reached by: rect_add grow grow grow invert rect_add invert shrink rect_add)
+  all / full -> s1
+  grow / rect 1,1 7x7 -> s37
+  invert / mask ########/########/##.....#/##.#####/##.#..../##.#..../##.#..../####.... -> s179
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../......../..#####./..#...../..#.####/..#.####/..#.####/....####
+
+s168  (reached by: rect_add grow grow grow shrink invert grow grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/########/########/######## -> s149
+  invert / mask ########/#......#/#......#/#..###.#/#..###.#/#..###.#/#......#/######## -> s180
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.##...#./.##.####/.##.####/.#######/....#### -> s181
+  shrink / empty -> s0
+
+s169  (reached by: rect_add grow grow grow shrink invert grow rect_add invert)
+  all / full -> s1
+  grow / mask ......../......../..#####./..#####./..#####./..###.../..###.../........ -> s160
+  invert / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  shrink / empty -> s0
+
+s170  (reached by: rect_add grow grow grow shrink rect_add invert grow grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/########/#######. -> s77
+  invert / mask ......../......../......../......../....#.../......../......##/......## -> s182
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...#./.##...#./.##...../.####.../........ -> s183
+
+s171  (reached by: rect_add grow grow grow shrink rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ......../......../..#####./..#####./..######/..######/..######/....#### -> s99
+  invert / mask ########/########/########/###...##/###...##/###...../#####.../#####... -> s152
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  shrink / mask ......../......../......../......../....#.../......../......#./........ -> s184
+
+s172  (reached by: rect_add grow grow grow shrink shrink rect_add grow invert)
+  all / full -> s1
+  grow / mask ########/########/########/###...##/###...../###...../####..../####.... -> s155
+  invert / mask ......../......../..#####./..######/..######/..######/..######/...##### -> s154
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##.....#/##....../##..####/##..####/##..####/###.#### -> s185
+  shrink / empty -> s0
+
+s173  (reached by: rect_add grow grow grow shrink shrink rect_add grow shrink)
+  all / full -> s1
+  grow / mask ......../......../..#####./..######/..######/..######/..######/...##### -> s154
+  invert / mask ########/########/########/###...##/###....#/###....#/####...#/######## -> s186
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  shrink / mask ......../......../......../......../....#.../.....#../......../........ -> s187
+
+s174  (reached by: rect_add grow grow grow shrink shrink rect_add invert grow)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/########/######../######.. -> s44
+  invert / mask ......../......../......../......../....#.../.....###/.....###/.....### -> s188
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...#./.##...../.##...../.###..../........ -> s189
+
+s175  (reached by: rect_add grow grow grow shrink shrink rect_add shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../......../....#.../.....##./.....##./........ -> s156
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...#./.##...../.##...../.###..../........ -> s189
+
+s176  (reached by: rect_add grow invert rect_add invert grow grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  invert / mask ......../......../..#####./..#####./..#####./..###.../..###.../........ -> s160
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##.....#/##.....#/##..####/##..####/##..####/######## -> s126
+  shrink / rect 6,6 1x1 -> s79
+
+s177  (reached by: rect shrink rect_add grow grow shrink rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ......../......../..####../..#####./..######/..######/...#####/....#### -> s119
+  invert / mask ########/########/########/###..###/###...##/####..../#####.../#####... -> s162
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../......../...##.../...#####/....####/....####/....#### -> s18
+  shrink / rect 6,6 1x1 -> s79
+
+s178  (reached by: rect_add grow grow grow invert rect_add grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../......../..######/..#...../..#.####/..#.####/..#.####/..#.#### -> s165
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##....../##.#####/##.#####/##.#####/##.#####/##.##### -> s123
+  shrink / empty -> s0
+
+s179  (reached by: rect_add grow grow grow invert rect_add invert shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../......../..#####./..#...../..#.####/..#.####/..#.####/....#### -> s167
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/##.....#/##.#####/##.#####/##.#####/##.#####/######## -> s166
+  shrink / empty -> s0
+
+s180  (reached by: rect_add grow grow grow shrink invert grow grow shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.######./.##...#./.##...#./.##...#./.######./........ -> s168
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#..###.#/#..#####/#..#####/#...####/######## -> s190
+  shrink / rect 4,4 1x1 -> s130
+
+s181  (reached by: rect_add grow grow grow shrink invert grow grow shrink rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......#/#..###.#/#..#..../#..#..../#......./####.... -> s191
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ......../.######./.######./.##...#./.##.####/.##.####/.#######/....####
+
+s182  (reached by: rect_add grow grow grow shrink rect_add invert grow grow invert)
+  all / full -> s1
+  grow / mask ......../......../......../...###../...###../...#####/.....###/.....### -> s171
+  invert / mask ########/########/########/########/####.###/########/######../######.. -> s170
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s183  (reached by: rect_add grow grow grow shrink rect_add invert grow grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/########/######../######.. -> s170
+  invert / mask ########/#......#/#......#/#..###.#/#..###.#/#..#####/#....###/######## -> s192
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.##...#./.##.####/.##.####/.#######/....#### -> s181
+  shrink / empty -> s0
+
+s184  (reached by: rect_add grow grow grow shrink rect_add invert grow invert shrink)
+  all / full -> s1
+  grow / mask ......../......../......../...###../...###../...#####/.....###/.....### -> s171
+  invert / mask ########/########/########/########/####.###/########/######.#/######## -> s193
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s185  (reached by: rect_add grow grow grow shrink shrink rect_add grow invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../..#####./..######/..##..../..##..../..##..../...#.... -> s194
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 5,5 2x2 -> s10
+  stays: rect_add/mask ########/########/##.....#/##....../##..####/##..####/##..####/###.####
+
+s186  (reached by: rect_add grow grow grow shrink shrink rect_add grow shrink invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/#####.##/########/######## -> s195
+  invert / mask ......../......../......../...###../...####./...####./....###./........ -> s173
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/########/########/###...##/###.####/###.####/########/######## -> s150
+  shrink / mask ......../.######./.#....../.#....../.#....../.#....../.#....../........ -> s41
+
+s187  (reached by: rect_add grow grow grow shrink shrink rect_add grow shrink shrink)
+  all / full -> s1
+  grow / mask ......../......../......../...###../...####./...####./....###./........ -> s173
+  invert / mask ########/########/########/########/####.###/#####.##/########/######## -> s195
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / empty -> s0
+
+s188  (reached by: rect_add grow grow grow shrink shrink rect_add invert grow invert)
+  all / full -> s1
+  grow / mask ......../......../......../...###../...#####/...#####/....####/....#### -> s129
+  invert / mask ########/########/########/########/####.###/#####.../#####.../#####... -> s174
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / rect 4,4 4x4 -> s3
+  shrink / rect 6,6 1x1 -> s79
+
+s189  (reached by: rect_add grow grow grow shrink shrink rect_add invert grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/########/####.###/#####.../#####.../#####... -> s174
+  invert / mask ########/#......#/#......#/#..###.#/#..#####/#..#####/#...####/######## -> s190
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../.######./.######./.##...#./.##.####/.##.####/.#######/....#### -> s181
+  shrink / empty -> s0
+
+s190  (reached by: rect_add grow grow grow shrink invert grow grow shrink invert rect_add)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.######./.##...#./.##...../.##...../.###..../........ -> s189
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../......../......../......../....#.../.....##./.....##./........ -> s156
+  stays: rect_add/mask ########/#......#/#......#/#..###.#/#..#####/#..#####/#...####/########
+
+s191  (reached by: rect_add grow grow grow shrink invert grow grow shrink rect_add invert)
+  all / full -> s1
+  grow / mask ########/########/########/########/########/#####.../#####.../#####... -> s22
+  invert / mask ......../.######./.######./.##...#./.##.####/.##.####/.#######/....#### -> s181
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#..###.#/#..#####/#..#####/#...####/######## -> s190
+  shrink / empty -> s0
+
+s192  (reached by: rect_add grow grow grow shrink rect_add invert grow grow shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.######./.##...#./.##...#./.##...../.####.../........ -> s183
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ########/#......#/#......#/#..###.#/#..#####/#..#####/#...####/######## -> s190
+  shrink / mask ......../......../......../......../....#.../......../......#./........ -> s184
+
+s193  (reached by: rect_add grow grow grow shrink rect_add invert grow invert shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../......../....#.../......../......#./........ -> s184
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...#./.##...#./.##...../.####.../........ -> s183
+
+s194  (reached by: rect_add grow grow grow shrink shrink rect_add grow invert rect_add invert)
+  all / full -> s1
+  grow / mask ......../.#######/.#######/.#######/.#######/.####.../.####.../.####... -> s131
+  invert / mask ########/########/##.....#/##....../##..####/##..####/##..####/###.#### -> s185
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / mask ......../......../..#####./..######/..######/..######/..######/...##### -> s154
+  shrink / empty -> s0
+
+s195  (reached by: rect_add grow grow grow shrink shrink rect_add grow shrink invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../......../......../......../....#.../.....#../......../........ -> s187
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  rect_add / full -> s1
+  shrink / mask ......../.######./.######./.##...#./.##...../.##...../.###..../........ -> s189

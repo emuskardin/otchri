@@ -1,0 +1,6 @@
+[["load_adapter", {"path": "$DEMO/cat_adapter.py", "config": {"flags": ["-s"]}, "validate": false}],
+ ["set_mapper", {"path": "$DEMO/cat_mapper.py"}],
+ ["run_word", {"inputs": ["drop_reader","blank","blank","line","line"]}],
+ ["run_word", {"inputs": ["line","blank","drop_reader","blank","line","line"]}],
+ ["run_word", {"inputs": ["drop_reader","eof"]}],
+ ["run_word", {"inputs": ["drop_reader","partial","eof"]}]]

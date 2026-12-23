@@ -1,0 +1,194 @@
+=== record_finding {"kind": "retracted", "candidate_id": ["c1"], "detail": "cat -s squeezes repeated empty lines: the second blank after a blank line prints nothing. Documented behaviour (-s, --squeeze-blank), reproduced on the system."}
+{
+ "dismissed": [
+  "c1"
+ ]
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["line", "blank", "partial", "special", "crblank", "eof"], "limits": {"max_states": 30}, "oracle": {"walks_per_state": 40}, "adapters": [{"path": "demo/cat/cat_adapter.py", "config": {"flags": ["-b"]}}, {"path": "demo/cat/
+{
+ "batch_id": "batch_086bd0f5",
+ "status": "running",
+ "jobs": [
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-b"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-bn"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-nb"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "--number-nonblank",
+     "--number"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-n",
+     "-b"
+    ]
+   }
+  }
+ ]
+}
+=== _wait {"timeout": 900}
+{
+ "batch_id": "batch_086bd0f5",
+ "status": "done",
+ "jobs": [
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-b"
+    ]
+   },
+   "job_id": "job_64d64868",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 119,
+     "passed": 119,
+     "planned": 119
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-bn"
+    ]
+   },
+   "job_id": "job_5e2892e8",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 119,
+     "passed": 119,
+     "planned": 119
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-nb"
+    ]
+   },
+   "job_id": "job_7092b873",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 119,
+     "passed": 119,
+     "planned": 119
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "--number-nonblank",
+     "--number"
+    ]
+   },
+   "job_id": "job_898adc5d",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 119,
+     "passed": 119,
+     "planned": 119
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-n",
+     "-b"
+    ]
+   },
+   "job_id": "job_655537ba",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 119,
+     "passed": 119,
+     "planned": 119
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  }
+ ]
+}

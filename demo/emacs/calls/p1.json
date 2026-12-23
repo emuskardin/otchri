@@ -1,0 +1,1 @@
+[["load_adapter", {"path": "$DEMO/emacs_adapter.py", "config": {}}], ["set_mapper", {"path": "$DEMO/emacs_prefix_mapper.py"}], ["probe", {"kind": "volatility", "inputs": ["c_x", "key_h", "c_g", "c_x", "c_x", "key_a", "c_c"], "repeats": 20}], ["run_word", {"inputs": ["c_x", "key_h", "c_x", "key_a", "key_a", "key_h", "c_x", "c_x"]}]]

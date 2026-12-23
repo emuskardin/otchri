@@ -1,0 +1,1286 @@
+=== check_model {"kind": "requires", "job_id": "job_4a062930", "target": "^exec / array with error", "requires": "^(sadd_a|get_a) / queued", "reset": "^(exec|discard) / "}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 27
+}
+=== check_model {"kind": "requires", "job_id": "job_4a062930", "target": "^exec / error EXECABORT", "requires": "^bad / error", "reset": "^multi / ok"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 27
+}
+=== check_model {"kind": "never", "job_id": "job_4a062930", "target": "^(set_a|sadd_a|get_a|del_a|multi|discard|bad) / (array|nil array)"}
+{
+ "holds": true,
+ "kind": "never",
+ "checked_states": 27
+}
+=== check_model {"kind": "absent_after", "job_id": "job_4a062930", "trigger": "^bad / error ERR wrong", "target": "^exec / array", "release": "^(multi|discard) / ok"}
+{
+ "holds": true,
+ "kind": "absent_after",
+ "checked_states": 27
+}
+=== check_model {"kind": "absent_after", "job_id": "job_4a062930", "trigger": "^(sadd_a|get_a) / queued", "target": "^exec / error EXECABORT", "release": "^(bad / error ERR wrong|multi / ok|discard / ok)"}
+{
+ "holds": false,
+ "kind": "absent_after",
+ "witness": {
+  "word": [
+   "multi",
+   "bad",
+   "get_a",
+   "exec"
+  ],
+  "start": "s0",
+  "steps": [
+   {
+    "input": "multi",
+    "output": "ok",
+    "state": "s1"
+   },
+   {
+    "input": "bad",
+    "output": "error ERR wrong number of arguments for 'set' command",
+    "state": "s4"
+   },
+   {
+    "input": "get_a",
+    "output": "queued",
+    "state": "s4"
+   },
+   {
+    "input": "exec",
+    "output": "error EXECABORT Transaction discarded because of previous errors.",
+    "state": "s0"
+   }
+  ],
+  "candidate": "c6"
+ }
+}
+=== check_model {"kind": "never", "job_id": "job_4a062930", "target": "^exec / array with error"}
+{
+ "holds": false,
+ "kind": "never",
+ "witness": {
+  "word": [
+   "multi",
+   "sadd_a",
+   "get_a",
+   "exec"
+  ],
+  "start": "s0",
+  "steps": [
+   {
+    "input": "multi",
+    "output": "ok",
+    "state": "s1"
+   },
+   {
+    "input": "sadd_a",
+    "output": "queued",
+    "state": "s6"
+   },
+   {
+    "input": "get_a",
+    "output": "queued",
+    "state": "s10"
+   },
+   {
+    "input": "exec",
+    "output": "array with error",
+    "state": "s2"
+   }
+  ],
+  "candidate": "c7"
+ }
+}
+=== check_model {"kind": "requires", "job_id": "job_4a062930", "target": "^exec / array with error", "requires": "^sadd_a / queued", "reset": "^(exec|discard) / "}
+{
+ "holds": false,
+ "kind": "requires",
+ "witness": {
+  "word": [
+   "sadd_a",
+   "multi",
+   "get_a",
+   "exec"
+  ],
+  "start": "s0",
+  "steps": [
+   {
+    "input": "sadd_a",
+    "output": "int 1",
+    "state": "s2"
+   },
+   {
+    "input": "multi",
+    "output": "ok",
+    "state": "s8"
+   },
+   {
+    "input": "get_a",
+    "output": "queued",
+    "state": "s14"
+   },
+   {
+    "input": "exec",
+    "output": "array with error",
+    "state": "s2"
+   }
+  ],
+  "candidate": "c8"
+ }
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "sadd_a"], "history_b": ["set_a", "multi", "sadd_a", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s20",
+ "state_b": "s20"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "sadd_a"], "history_b": ["set_a", "multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s20",
+ "state_b": "s19",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array with error"
+ ],
+ "outputs_b": [
+  "array ok"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "exec"
+  ],
+  [
+   "set_a",
+   "multi",
+   "get_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "sadd_a"], "history_b": ["set_a", "multi", "sadd_a", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s20",
+ "state_b": "s20"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "sadd_a"], "history_b": ["multi", "del_a", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s6",
+ "state_b": "s6"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["sadd_a", "multi", "sadd_a"], "history_b": ["sadd_a", "multi", "del_a", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s15",
+ "state_b": "s15"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["sadd_a", "multi", "get_a"], "history_b": ["sadd_a", "multi", "del_a", "sadd_a", "get_a"]}
+{
+ "same_state": true,
+ "state_a": "s14",
+ "state_b": "s14"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "sadd_a", "get_a"], "history_b": ["sadd_a", "multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s10",
+ "state_b": "s14",
+ "then": [
+  "discard",
+  "del_a"
+ ],
+ "outputs_a": [
+  "ok",
+  "int 0"
+ ],
+ "outputs_b": [
+  "ok",
+  "int 1"
+ ],
+ "replay": [
+  [
+   "multi",
+   "sadd_a",
+   "get_a",
+   "discard",
+   "del_a"
+  ],
+  [
+   "sadd_a",
+   "multi",
+   "get_a",
+   "discard",
+   "del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "sadd_a", "del_a"], "history_b": ["set_a", "multi", "del_a"]}
+{
+ "same_state": false,
+ "state_a": "s25",
+ "state_b": "s18",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array with error"
+ ],
+ "outputs_b": [
+  "array ok"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "del_a",
+   "exec"
+  ],
+  [
+   "set_a",
+   "multi",
+   "del_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "del_a", "sadd_a"], "history_b": ["multi", "sadd_a"]}
+{
+ "same_state": false,
+ "state_a": "s24",
+ "state_b": "s6",
+ "then": [
+  "discard",
+  "del_a"
+ ],
+ "outputs_a": [
+  "ok",
+  "int 1"
+ ],
+ "outputs_b": [
+  "ok",
+  "int 0"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "multi",
+   "del_a",
+   "sadd_a",
+   "discard",
+   "del_a"
+  ],
+  [
+   "multi",
+   "sadd_a",
+   "discard",
+   "del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "bad"], "history_b": ["multi", "get_a", "bad"]}
+{
+ "same_state": true,
+ "state_a": "s4",
+ "state_b": "s4"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "bad"], "history_b": ["multi", "bad", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s4",
+ "state_b": "s4"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "bad"], "history_b": ["set_a", "multi", "bad"]}
+{
+ "same_state": false,
+ "state_a": "s4",
+ "state_b": "s17",
+ "then": [
+  "discard",
+  "del_a"
+ ],
+ "outputs_a": [
+  "ok",
+  "int 0"
+ ],
+ "outputs_b": [
+  "ok",
+  "int 1"
+ ],
+ "replay": [
+  [
+   "multi",
+   "bad",
+   "discard",
+   "del_a"
+  ],
+  [
+   "set_a",
+   "multi",
+   "bad",
+   "discard",
+   "del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "bad"], "history_b": ["multi"]}
+{
+ "same_state": false,
+ "state_a": "s4",
+ "state_b": "s1",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "error EXECABORT Transaction discarded because of previous errors."
+ ],
+ "outputs_b": [
+  "array empty"
+ ],
+ "replay": [
+  [
+   "multi",
+   "bad",
+   "exec"
+  ],
+  [
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "sadd_a", "exec"], "history_b": ["set_a"]}
+{
+ "same_state": true,
+ "state_a": "s3",
+ "state_b": "s3"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "bad", "exec"], "history_b": ["set_a"]}
+{
+ "same_state": true,
+ "state_a": "s3",
+ "state_b": "s3"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "sadd_a", "del_a", "exec"], "history_b": []}
+{
+ "same_state": true,
+ "state_a": "s0",
+ "state_b": "s0"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["sadd_a", "multi", "set_a", "exec"], "history_b": ["set_a"]}
+{
+ "same_state": true,
+ "state_a": "s3",
+ "state_b": "s3"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "sadd_a", "exec"], "history_b": ["sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["sadd_a", "multi", "get_a", "exec"], "history_b": ["sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "del_a"], "history_b": ["multi"]}
+{
+ "same_state": false,
+ "state_a": "s5",
+ "state_b": "s1",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array ok"
+ ],
+ "outputs_b": [
+  "array empty"
+ ],
+ "replay": [
+  [
+   "multi",
+   "del_a",
+   "exec"
+  ],
+  [
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["multi", "get_a"], "history_b": ["multi", "del_a"]}
+{
+ "same_state": true,
+ "state_a": "s5",
+ "state_b": "s5"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "get_a"], "history_b": ["set_a", "multi", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s19",
+ "state_b": "s19"
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["set_a", "multi", "get_a"], "history_b": ["set_a", "multi", "del_a"]}
+{
+ "same_state": false,
+ "state_a": "s19",
+ "state_b": "s18",
+ "then": [
+  "exec",
+  "del_a"
+ ],
+ "outputs_a": [
+  "array ok",
+  "int 1"
+ ],
+ "outputs_b": [
+  "array ok",
+  "int 0"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "multi",
+   "get_a",
+   "exec",
+   "del_a"
+  ],
+  [
+   "set_a",
+   "multi",
+   "del_a",
+   "exec",
+   "del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_4a062930", "history_a": ["sadd_a", "multi", "sadd_a"], "history_b": ["sadd_a", "multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s15",
+ "state_b": "s14",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array ok"
+ ],
+ "outputs_b": [
+  "array with error"
+ ],
+ "replay": [
+  [
+   "sadd_a",
+   "multi",
+   "sadd_a",
+   "exec"
+  ],
+  [
+   "sadd_a",
+   "multi",
+   "get_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "suspicious", "job_id": "job_4a062930", "error": "^error", "limit": 20}
+{
+ "found": 2,
+ "entries": [
+  {
+   "rule": "error_changes_state",
+   "input": "bad",
+   "states": 21,
+   "of": 27,
+   "example": {
+    "word": [
+     "multi",
+     "bad"
+    ],
+    "outputs": [
+     "ok",
+     "error ERR wrong number of arguments for 'set' command"
+    ],
+    "compare_with": [
+     "multi"
+    ],
+    "then": [
+     "exec"
+    ],
+    "outputs_after_word": [
+     "error EXECABORT Transaction discarded because of previous errors."
+    ],
+    "outputs_after_compare_with": [
+     "array empty"
+    ]
+   },
+   "candidate": "c9",
+   "same_word_as": {
+    "c1": "dismissed"
+   }
+  },
+  {
+   "rule": "error_changes_state",
+   "input": "exec",
+   "states": 3,
+   "of": 6,
+   "example": {
+    "word": [
+     "multi",
+     "bad",
+     "exec"
+    ],
+    "outputs": [
+     "ok",
+     "error ERR wrong number of arguments for 'set' command",
+     "error EXECABORT Transaction discarded because of previous errors."
+    ],
+    "compare_with": [
+     "multi",
+     "bad"
+    ],
+    "then": [
+     "del_a"
+    ],
+    "outputs_after_word": [
+     "int 0"
+    ],
+    "outputs_after_compare_with": [
+     "queued"
+    ]
+   },
+   "candidate": "c10",
+   "same_word_as": {
+    "c2": "dismissed"
+   }
+  }
+ ],
+ "error_outputs": [
+  "error ERR DISCARD without MULTI",
+  "error ERR EXEC without MULTI",
+  "error ERR MULTI calls can not be nested",
+  "error ERR wrong number of arguments for 'set' command",
+  "error EXECABORT Transaction discarded because of previous errors.",
+  "error WRONGTYPE Operation against a key holding the wrong kind of value"
+ ],
+ "error_outputs_total": 6
+}
+=== get_hypothesis {"job_id": "job_4a062930", "format": "text"}
+27 states, inputs: bad, del_a, discard, exec, get_a, multi, sadd_a, set_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  sadd_a / int 1 -> s2
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil
+
+s1  (reached by: multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array empty -> s0
+  get_a / queued -> s5
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested
+
+s2  (reached by: sadd_a)
+  del_a / int 1 -> s0
+  multi / ok -> s8
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0
+
+s3  (reached by: set_a)
+  del_a / int 1 -> s0
+  multi / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok
+
+s4  (reached by: multi bad)
+  discard / ok -> s0
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s0
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s5  (reached by: multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array ok -> s0
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s6  (reached by: multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s2
+  get_a / queued -> s10
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s7  (reached by: multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s3
+  sadd_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s8  (reached by: sadd_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array empty -> s2
+  get_a / queued -> s14
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested
+
+s9  (reached by: set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array empty -> s3
+  get_a / queued -> s19
+  sadd_a / queued -> s20
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested
+
+s10  (reached by: multi sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s2
+  set_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s11  (reached by: multi set_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s12  (reached by: sadd_a multi bad)
+  discard / ok -> s2
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s2
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s13  (reached by: sadd_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array ok -> s0
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s14  (reached by: sadd_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s2
+  set_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s15  (reached by: sadd_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s2
+  get_a / queued -> s14
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s16  (reached by: sadd_a multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s3
+  sadd_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s17  (reached by: set_a multi bad)
+  discard / ok -> s3
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s18  (reached by: set_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array ok -> s0
+  sadd_a / queued -> s24
+  set_a / queued -> s19
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s19  (reached by: set_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s3
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s20  (reached by: set_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s21  (reached by: multi sadd_a get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array with error -> s0
+  sadd_a / queued -> s10
+  set_a / queued -> s11
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s22  (reached by: sadd_a multi get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array with error -> s0
+  sadd_a / queued -> s14
+  set_a / queued -> s23
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s23  (reached by: sadd_a multi get_a set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s24  (reached by: set_a multi del_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s2
+  get_a / queued -> s26
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s25  (reached by: set_a multi sadd_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array with error -> s0
+  sadd_a / queued -> s26
+  set_a / queued -> s20
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s26  (reached by: set_a multi del_a sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s2
+  set_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+=== get_hypothesis {"job_id": "job_4a062930", "format": "dot"}
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / int 0\ndiscard / error ERR DISCARD without MULTI\nexec / error ERR EXEC without MULTI\nget_a / nil"];
+  s0 -> s1 [label="multi / ok"];
+  s0 -> s2 [label="sadd_a / int 1"];
+  s0 -> s3 [label="set_a / ok"];
+  s1 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s1 -> s5 [label="del_a / queued\nget_a / queued"];
+  s1 -> s0 [label="discard / ok\nexec / array empty"];
+  s1 -> s1 [label="multi / error ERR MULTI calls can not be nested"];
+  s1 -> s6 [label="sadd_a / queued"];
+  s1 -> s7 [label="set_a / queued"];
+  s2 -> s2 [label="bad / error ERR wrong number of arguments for 'set' command\ndiscard / error ERR DISCARD without MULTI\nexec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0"];
+  s2 -> s0 [label="del_a / int 1"];
+  s2 -> s8 [label="multi / ok"];
+  s2 -> s3 [label="set_a / ok"];
+  s3 -> s3 [label="bad / error ERR wrong number of arguments for 'set' command\ndiscard / error ERR DISCARD without MULTI\nexec / error ERR EXEC without MULTI\nget_a / val 1\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nset_a / ok"];
+  s3 -> s0 [label="del_a / int 1"];
+  s3 -> s9 [label="multi / ok"];
+  s4 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s4 -> s0 [label="discard / ok\nexec / error EXECABORT Transaction discarded because of previous errors."];
+  s5 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s5 -> s5 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s5 -> s0 [label="discard / ok\nexec / array ok"];
+  s5 -> s6 [label="sadd_a / queued"];
+  s5 -> s7 [label="set_a / queued"];
+  s6 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s6 -> s5 [label="del_a / queued"];
+  s6 -> s0 [label="discard / ok"];
+  s6 -> s2 [label="exec / array ok"];
+  s6 -> s10 [label="get_a / queued"];
+  s6 -> s6 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s6 -> s7 [label="set_a / queued"];
+  s7 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s7 -> s5 [label="del_a / queued"];
+  s7 -> s0 [label="discard / ok"];
+  s7 -> s3 [label="exec / array ok"];
+  s7 -> s7 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued"];
+  s7 -> s11 [label="sadd_a / queued"];
+  s8 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s8 -> s13 [label="del_a / queued"];
+  s8 -> s2 [label="discard / ok\nexec / array empty"];
+  s8 -> s14 [label="get_a / queued"];
+  s8 -> s8 [label="multi / error ERR MULTI calls can not be nested"];
+  s8 -> s15 [label="sadd_a / queued"];
+  s8 -> s16 [label="set_a / queued"];
+  s9 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s9 -> s18 [label="del_a / queued"];
+  s9 -> s3 [label="discard / ok\nexec / array empty"];
+  s9 -> s19 [label="get_a / queued\nset_a / queued"];
+  s9 -> s9 [label="multi / error ERR MULTI calls can not be nested"];
+  s9 -> s20 [label="sadd_a / queued"];
+  s10 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s10 -> s21 [label="del_a / queued"];
+  s10 -> s0 [label="discard / ok"];
+  s10 -> s2 [label="exec / array with error"];
+  s10 -> s10 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s10 -> s11 [label="set_a / queued"];
+  s11 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s11 -> s21 [label="del_a / queued"];
+  s11 -> s0 [label="discard / ok"];
+  s11 -> s3 [label="exec / array with error"];
+  s11 -> s11 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s12 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s12 -> s2 [label="discard / ok\nexec / error EXECABORT Transaction discarded because of previous errors."];
+  s13 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s13 -> s13 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s13 -> s2 [label="discard / ok"];
+  s13 -> s0 [label="exec / array ok"];
+  s13 -> s15 [label="sadd_a / queued"];
+  s13 -> s16 [label="set_a / queued"];
+  s14 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s14 -> s22 [label="del_a / queued"];
+  s14 -> s2 [label="discard / ok\nexec / array with error"];
+  s14 -> s14 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s14 -> s23 [label="set_a / queued"];
+  s15 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s15 -> s13 [label="del_a / queued"];
+  s15 -> s2 [label="discard / ok\nexec / array ok"];
+  s15 -> s14 [label="get_a / queued"];
+  s15 -> s15 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s15 -> s16 [label="set_a / queued"];
+  s16 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s16 -> s13 [label="del_a / queued"];
+  s16 -> s2 [label="discard / ok"];
+  s16 -> s3 [label="exec / array ok"];
+  s16 -> s16 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued"];
+  s16 -> s23 [label="sadd_a / queued"];
+  s17 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s17 -> s3 [label="discard / ok\nexec / error EXECABORT Transaction discarded because of previous errors."];
+  s18 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s18 -> s18 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s18 -> s3 [label="discard / ok"];
+  s18 -> s0 [label="exec / array ok"];
+  s18 -> s24 [label="sadd_a / queued"];
+  s18 -> s19 [label="set_a / queued"];
+  s19 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s19 -> s18 [label="del_a / queued"];
+  s19 -> s3 [label="discard / ok\nexec / array ok"];
+  s19 -> s19 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued"];
+  s19 -> s20 [label="sadd_a / queued"];
+  s20 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s20 -> s25 [label="del_a / queued"];
+  s20 -> s3 [label="discard / ok\nexec / array with error"];
+  s20 -> s20 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s21 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s21 -> s21 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s21 -> s0 [label="discard / ok\nexec / array with error"];
+  s21 -> s10 [label="sadd_a / queued"];
+  s21 -> s11 [label="set_a / queued"];
+  s22 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s22 -> s22 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s22 -> s2 [label="discard / ok"];
+  s22 -> s0 [label="exec / array with error"];
+  s22 -> s14 [label="sadd_a / queued"];
+  s22 -> s23 [label="set_a / queued"];
+  s23 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s23 -> s22 [label="del_a / queued"];
+  s23 -> s2 [label="discard / ok"];
+  s23 -> s3 [label="exec / array with error"];
+  s23 -> s23 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s24 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s24 -> s18 [label="del_a / queued"];
+  s24 -> s3 [label="discard / ok"];
+  s24 -> s2 [label="exec / array ok"];
+  s24 -> s26 [label="get_a / queued"];
+  s24 -> s24 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s24 -> s19 [label="set_a / queued"];
+  s25 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s25 -> s25 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s25 -> s3 [label="discard / ok"];
+  s25 -> s0 [label="exec / array with error"];
+  s25 -> s26 [label="sadd_a / queued"];
+  s25 -> s20 [label="set_a / queued"];
+  s26 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s26 -> s25 [label="del_a / queued"];
+  s26 -> s3 [label="discard / ok"];
+  s26 -> s2 [label="exec / array with error"];
+  s26 -> s26 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s26 -> s20 [label="set_a / queued"];
+}
+=== get_hypothesis {"job_id": "job_e350905e", "format": "text"}
+27 states, inputs: bad, del_a, discard, exec, get_a, multi, sadd_a, set_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  sadd_a / int 1 -> s2
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil
+
+s1  (reached by: multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array empty -> s0
+  get_a / queued -> s5
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested
+
+s2  (reached by: sadd_a)
+  del_a / int 1 -> s0
+  multi / ok -> s8
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0
+
+s3  (reached by: set_a)
+  del_a / int 1 -> s0
+  multi / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok
+
+s4  (reached by: multi bad)
+  discard / ok -> s0
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s0
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s5  (reached by: multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array ok -> s0
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s6  (reached by: multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s2
+  get_a / queued -> s10
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s7  (reached by: multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s3
+  sadd_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s8  (reached by: sadd_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array empty -> s2
+  get_a / queued -> s14
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested
+
+s9  (reached by: set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array empty -> s3
+  get_a / queued -> s19
+  sadd_a / queued -> s20
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested
+
+s10  (reached by: multi sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s2
+  set_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s11  (reached by: multi set_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s12  (reached by: sadd_a multi bad)
+  discard / ok -> s2
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s2
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s13  (reached by: sadd_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array ok -> s0
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s14  (reached by: sadd_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s2
+  set_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s15  (reached by: sadd_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s2
+  get_a / queued -> s14
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s16  (reached by: sadd_a multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s3
+  sadd_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s17  (reached by: set_a multi bad)
+  discard / ok -> s3
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s18  (reached by: set_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array ok -> s0
+  sadd_a / queued -> s24
+  set_a / queued -> s19
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s19  (reached by: set_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s3
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s20  (reached by: set_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s21  (reached by: multi sadd_a get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array with error -> s0
+  sadd_a / queued -> s10
+  set_a / queued -> s11
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s22  (reached by: sadd_a multi get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array with error -> s0
+  sadd_a / queued -> s14
+  set_a / queued -> s23
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s23  (reached by: sadd_a multi get_a set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s24  (reached by: set_a multi del_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s2
+  get_a / queued -> s26
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s25  (reached by: set_a multi sadd_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array with error -> s0
+  sadd_a / queued -> s26
+  set_a / queued -> s20
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s26  (reached by: set_a multi del_a sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s2
+  set_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+=== get_hypothesis {"job_id": "job_e350905e", "format": "dot"}
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / int 0\ndiscard / error ERR DISCARD without MULTI\nexec / error ERR EXEC without MULTI\nget_a / nil"];
+  s0 -> s1 [label="multi / ok"];
+  s0 -> s2 [label="sadd_a / int 1"];
+  s0 -> s3 [label="set_a / ok"];
+  s1 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s1 -> s5 [label="del_a / queued\nget_a / queued"];
+  s1 -> s0 [label="discard / ok\nexec / array empty"];
+  s1 -> s1 [label="multi / error ERR MULTI calls can not be nested"];
+  s1 -> s6 [label="sadd_a / queued"];
+  s1 -> s7 [label="set_a / queued"];
+  s2 -> s2 [label="bad / error ERR wrong number of arguments for 'set' command\ndiscard / error ERR DISCARD without MULTI\nexec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0"];
+  s2 -> s0 [label="del_a / int 1"];
+  s2 -> s8 [label="multi / ok"];
+  s2 -> s3 [label="set_a / ok"];
+  s3 -> s3 [label="bad / error ERR wrong number of arguments for 'set' command\ndiscard / error ERR DISCARD without MULTI\nexec / error ERR EXEC without MULTI\nget_a / val 1\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nset_a / ok"];
+  s3 -> s0 [label="del_a / int 1"];
+  s3 -> s9 [label="multi / ok"];
+  s4 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s4 -> s0 [label="discard / ok\nexec / error EXECABORT Transaction discarded because of previous errors."];
+  s5 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s5 -> s5 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s5 -> s0 [label="discard / ok\nexec / array ok"];
+  s5 -> s6 [label="sadd_a / queued"];
+  s5 -> s7 [label="set_a / queued"];
+  s6 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s6 -> s5 [label="del_a / queued"];
+  s6 -> s0 [label="discard / ok"];
+  s6 -> s2 [label="exec / array ok"];
+  s6 -> s10 [label="get_a / queued"];
+  s6 -> s6 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s6 -> s7 [label="set_a / queued"];
+  s7 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s7 -> s5 [label="del_a / queued"];
+  s7 -> s0 [label="discard / ok"];
+  s7 -> s3 [label="exec / array ok"];
+  s7 -> s7 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued"];
+  s7 -> s11 [label="sadd_a / queued"];
+  s8 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s8 -> s13 [label="del_a / queued"];
+  s8 -> s2 [label="discard / ok\nexec / array empty"];
+  s8 -> s14 [label="get_a / queued"];
+  s8 -> s8 [label="multi / error ERR MULTI calls can not be nested"];
+  s8 -> s15 [label="sadd_a / queued"];
+  s8 -> s16 [label="set_a / queued"];
+  s9 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s9 -> s18 [label="del_a / queued"];
+  s9 -> s3 [label="discard / ok\nexec / array empty"];
+  s9 -> s19 [label="get_a / queued\nset_a / queued"];
+  s9 -> s9 [label="multi / error ERR MULTI calls can not be nested"];
+  s9 -> s20 [label="sadd_a / queued"];
+  s10 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s10 -> s21 [label="del_a / queued"];
+  s10 -> s0 [label="discard / ok"];
+  s10 -> s2 [label="exec / array with error"];
+  s10 -> s10 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s10 -> s11 [label="set_a / queued"];
+  s11 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s11 -> s21 [label="del_a / queued"];
+  s11 -> s0 [label="discard / ok"];
+  s11 -> s3 [label="exec / array with error"];
+  s11 -> s11 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s12 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s12 -> s2 [label="discard / ok\nexec / error EXECABORT Transaction discarded because of previous errors."];
+  s13 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s13 -> s13 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s13 -> s2 [label="discard / ok"];
+  s13 -> s0 [label="exec / array ok"];
+  s13 -> s15 [label="sadd_a / queued"];
+  s13 -> s16 [label="set_a / queued"];
+  s14 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s14 -> s22 [label="del_a / queued"];
+  s14 -> s2 [label="discard / ok\nexec / array with error"];
+  s14 -> s14 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s14 -> s23 [label="set_a / queued"];
+  s15 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s15 -> s13 [label="del_a / queued"];
+  s15 -> s2 [label="discard / ok\nexec / array ok"];
+  s15 -> s14 [label="get_a / queued"];
+  s15 -> s15 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s15 -> s16 [label="set_a / queued"];
+  s16 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s16 -> s13 [label="del_a / queued"];
+  s16 -> s2 [label="discard / ok"];
+  s16 -> s3 [label="exec / array ok"];
+  s16 -> s16 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued"];
+  s16 -> s23 [label="sadd_a / queued"];
+  s17 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command\ndel_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s17 -> s3 [label="discard / ok\nexec / error EXECABORT Transaction discarded because of previous errors."];
+  s18 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s18 -> s18 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s18 -> s3 [label="discard / ok"];
+  s18 -> s0 [label="exec / array ok"];
+  s18 -> s24 [label="sadd_a / queued"];
+  s18 -> s19 [label="set_a / queued"];
+  s19 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s19 -> s18 [label="del_a / queued"];
+  s19 -> s3 [label="discard / ok\nexec / array ok"];
+  s19 -> s19 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued"];
+  s19 -> s20 [label="sadd_a / queued"];
+  s20 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s20 -> s25 [label="del_a / queued"];
+  s20 -> s3 [label="discard / ok\nexec / array with error"];
+  s20 -> s20 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s21 -> s4 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s21 -> s21 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s21 -> s0 [label="discard / ok\nexec / array with error"];
+  s21 -> s10 [label="sadd_a / queued"];
+  s21 -> s11 [label="set_a / queued"];
+  s22 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s22 -> s22 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s22 -> s2 [label="discard / ok"];
+  s22 -> s0 [label="exec / array with error"];
+  s22 -> s14 [label="sadd_a / queued"];
+  s22 -> s23 [label="set_a / queued"];
+  s23 -> s12 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s23 -> s22 [label="del_a / queued"];
+  s23 -> s2 [label="discard / ok"];
+  s23 -> s3 [label="exec / array with error"];
+  s23 -> s23 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued"];
+  s24 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s24 -> s18 [label="del_a / queued"];
+  s24 -> s3 [label="discard / ok"];
+  s24 -> s2 [label="exec / array ok"];
+  s24 -> s26 [label="get_a / queued"];
+  s24 -> s24 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s24 -> s19 [label="set_a / queued"];
+  s25 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s25 -> s25 [label="del_a / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested"];
+  s25 -> s3 [label="discard / ok"];
+  s25 -> s0 [label="exec / array with error"];
+  s25 -> s26 [label="sadd_a / queued"];
+  s25 -> s20 [label="set_a / queued"];
+  s26 -> s17 [label="bad / error ERR wrong number of arguments for 'set' command"];
+  s26 -> s25 [label="del_a / queued"];
+  s26 -> s3 [label="discard / ok"];
+  s26 -> s2 [label="exec / array with error"];
+  s26 -> s26 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued"];
+  s26 -> s20 [label="set_a / queued"];
+}

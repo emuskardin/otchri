@@ -1,0 +1,207 @@
+27 states, inputs: bad, del_a, discard, exec, get_a, multi, sadd_a, set_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  sadd_a / int 1 -> s2
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil
+
+s1  (reached by: multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array empty -> s0
+  get_a / queued -> s5
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested
+
+s2  (reached by: sadd_a)
+  del_a / int 1 -> s0
+  multi / ok -> s8
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0
+
+s3  (reached by: set_a)
+  del_a / int 1 -> s0
+  multi / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok
+
+s4  (reached by: multi bad)
+  discard / ok -> s0
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s0
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s5  (reached by: multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array ok -> s0
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s6  (reached by: multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s2
+  get_a / queued -> s10
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s7  (reached by: multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s3
+  sadd_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s8  (reached by: sadd_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array empty -> s2
+  get_a / queued -> s14
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested
+
+s9  (reached by: set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array empty -> s3
+  get_a / queued -> s19
+  sadd_a / queued -> s20
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested
+
+s10  (reached by: multi sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s2
+  set_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s11  (reached by: multi set_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s12  (reached by: sadd_a multi bad)
+  discard / ok -> s2
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s2
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s13  (reached by: sadd_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array ok -> s0
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s14  (reached by: sadd_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s2
+  set_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s15  (reached by: sadd_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s2
+  get_a / queued -> s14
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s16  (reached by: sadd_a multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s3
+  sadd_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s17  (reached by: set_a multi bad)
+  discard / ok -> s3
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s18  (reached by: set_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array ok -> s0
+  sadd_a / queued -> s24
+  set_a / queued -> s19
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s19  (reached by: set_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s3
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s20  (reached by: set_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s21  (reached by: multi sadd_a get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array with error -> s0
+  sadd_a / queued -> s10
+  set_a / queued -> s11
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s22  (reached by: sadd_a multi get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array with error -> s0
+  sadd_a / queued -> s14
+  set_a / queued -> s23
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s23  (reached by: sadd_a multi get_a set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s24  (reached by: set_a multi del_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s2
+  get_a / queued -> s26
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s25  (reached by: set_a multi sadd_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array with error -> s0
+  sadd_a / queued -> s26
+  set_a / queued -> s20
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s26  (reached by: set_a multi del_a sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s2
+  set_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued

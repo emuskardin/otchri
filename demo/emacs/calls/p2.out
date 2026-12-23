@@ -1,0 +1,161 @@
+=== load_adapter {"path": "demo/emacs/emacs_adapter.py", "config": {}, "validate": false}
+{
+ "adapter_id": "ad_54af2e319d00",
+ "class": "Emacs",
+ "inputs": {
+  "c_c": "C-c, the prefix key for mode-specific commands (nothing is bound under it in fundamental mode)",
+  "c_g": "C-g, keyboard-quit",
+  "c_r": "C-r, backward incremental search",
+  "c_s": "C-s, forward incremental search",
+  "c_x": "C-x, the prefix key of the global ctl-x-map",
+  "key_a": "the key a",
+  "key_b": "the key b",
+  "key_h": "the key h (C-x h is mark-whole-buffer)",
+  "ret": "RET"
+ }
+}
+=== set_mapper {"path": "demo/emacs/emacs_prefix_mapper.py"}
+{
+ "mapper_id": "mp_077cd6d0939f",
+ "traces": 30,
+ "distinct_outputs": 14,
+ "outputs": {
+  "C-x- | empty bob": 42,
+  "- | text eob": 25,
+  "Quit | empty bob": 21,
+  "Mark set | empty bob region": 21,
+  "C-x C-x | empty bob region": 20,
+  "C-c- | text eob": 20,
+  "C-c- | empty bob": 1,
+  "I-search backward:  | empty bob": 1,
+  "I-search:  | empty bob": 1,
+  "C-x- | empty bob region": 1,
+  "C-x a- | empty bob region": 1,
+  "C-x a a is undefined | empty bob region": 1,
+  "C-x- | text eob": 1,
+  "C-x C-x | text bob region": 1
+ },
+ "symbols_per_input": {
+  "c_c": 2,
+  "c_g": 1,
+  "c_r": 1,
+  "c_s": 1,
+  "c_x": 5,
+  "key_a": 3,
+  "key_b": 1,
+  "key_h": 2,
+  "ret": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": [],
+ "terminal": {
+  "declared": [
+   "emacs exited (status 0)"
+  ],
+  "violations": 0,
+  "first_violations": []
+ }
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["c_x", "c_g", "c_c", "key_a", "key_h"], "limits": {"max_states": 40}, "oracle": {"walks_per_state": 30, "workers": 6}}
+{
+ "job_id": "job_0bd0a8b2",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 2400}
+{
+ "job_id": "job_0bd0a8b2",
+ "status": "needs_refinement",
+ "summary": "needs_refinement: 1 states after 1 round, 51 live queries (2.5/s), 9 answered by stored traces, 20s, 6 workers",
+ "hypothesis_states": 1,
+ "system_queries": 51,
+ "reused_from_store": 9,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": {
+   "completed": 0,
+   "passed": 0,
+   "planned": 30
+  }
+ },
+ "refinement_report": {
+  "kind": "output_variety",
+  "max_outputs": 40,
+  "distinct_outputs": 41,
+  "outputs_seen_once": 9,
+  "symbols_per_input": {
+   "c_x": 13,
+   "c_c": 10,
+   "key_a": 10,
+   "c_g": 7,
+   "key_h": 5
+  },
+  "examples": [
+   {
+    "input": "c_x",
+    "distinct_symbols": 13,
+    "symbols": [
+     "C-x- | empty bob",
+     "C-x- | empty bob region"
+    ],
+    "raw_diff": [
+     {
+      "path": "mark",
+      "a": false,
+      "b": true
+     }
+    ],
+    "changes_mapper_ignores": 0
+   },
+   {
+    "input": "c_c",
+    "distinct_symbols": 10,
+    "symbols": [
+     "C-c- | empty bob",
+     "C-x a C-c is undefined | empty bob"
+    ],
+    "raw_diff": [
+     {
+      "path": "msg",
+      "a": "C-c-",
+      "b": "C-x a C-c is undefined"
+     }
+    ],
+    "changes_mapper_ignores": 0
+   },
+   {
+    "input": "key_a",
+    "distinct_symbols": 10,
+    "symbols": [
+     "- | text eob",
+     "C-c C-x a is undefined | text eob"
+    ],
+    "raw_diff": [
+     {
+      "path": "msg",
+      "a": null,
+      "b": "C-c C-x a is undefined"
+     }
+    ],
+    "changes_mapper_ignores": 0
+   }
+  ],
+  "cause": "outputs_too_fine",
+  "explanation": "The abstraction is probably too fine: some per-request value (id, token, timestamp, counter, free-text message) reaches the output symbols, so the learner sees ever new outputs and keeps splitting states. Unbounded counters (cart size, history length) do the same: map them to classes (0 / 1 / many) or drop them.",
+  "next": "Use probe(kind='volatility') on a short word to see which fields change between identical runs, then fix the mapper (set_mapper) and start_learning again."
+ }
+}

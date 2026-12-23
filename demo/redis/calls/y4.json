@@ -1,0 +1,74 @@
+[
+ [
+  "load_adapter",
+  {
+   "path": "$DEMO/ref_watch_types_adapter.py",
+   "config": {}
+  }
+ ],
+ [
+  "set_mapper",
+  {
+   "path": "$DEMO/redis_mapper.py"
+  }
+ ],
+ [
+  "start_learning",
+  {
+   "algorithm": "kv",
+   "alphabet": [
+    "set_a",
+    "sadd_a",
+    "get_a",
+    "watch_a",
+    "multi",
+    "exec",
+    "other_set_a",
+    "other_del_a"
+   ],
+   "limits": {
+    "max_states": 200,
+    "max_outputs": 40
+   },
+   "oracle": {
+    "walks_per_state": 150,
+    "workers": 4
+   }
+  }
+ ],
+ [
+  "_wait",
+  {
+   "timeout": 1500
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "equivalent",
+   "job_id": "job_f36059aa",
+   "other_job": "$JOB",
+   "limit": 10
+  }
+ ],
+ [
+  "start_learning",
+  {
+   "verify": "$JOB",
+   "limits": {
+    "max_states": 200,
+    "max_outputs": 40
+   },
+   "oracle": {
+    "walks_per_state": 400,
+    "workers": 4
+   }
+  }
+ ],
+ [
+  "_wait",
+  {
+   "timeout": 1500
+  }
+ ]
+]

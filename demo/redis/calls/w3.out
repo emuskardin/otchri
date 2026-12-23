@@ -1,0 +1,246 @@
+=== load_adapter {"path": "demo/redis/ref_two_clients_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_79dec7b1a50b",
+ "class": "RedisRef",
+ "inputs": {
+  "bad": "SET without arguments",
+  "conn_reset": "RESET",
+  "del_a": "DEL a",
+  "discard": "DISCARD",
+  "exec": "EXEC",
+  "flushall": "FLUSHALL",
+  "get_a": "GET a",
+  "multi": "MULTI",
+  "other_del_a": "DEL a on the second connection",
+  "other_set_a": "SET a 1 on the second connection",
+  "set_a": "SET a 1",
+  "set_nx": "SET a 1 NX",
+  "set_xx": "SET a 1 XX",
+  "unwatch": "UNWATCH",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 66061
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "RESET"
+    },
+    "runs": {
+     "conn_reset": 66062
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 66063,
+     "other_del_a": 66069
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 66064
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 66065
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "flushall": 66066,
+     "multi": 66068,
+     "other_set_a": 66070,
+     "set_a": 66071,
+     "set_nx": 66072,
+     "unwatch": 66074,
+     "watch_a": 66075
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 66067,
+     "set_xx": 66073
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 15,
+ "distinct_outputs": 7,
+ "outputs": {
+  "ok": 7,
+  "int 0": 2,
+  "nil": 2,
+  "error ERR wrong number of arguments for 'set' command": 1,
+  "simple RESET": 1,
+  "error ERR DISCARD without MULTI": 1,
+  "error ERR EXEC without MULTI": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "conn_reset": 1,
+  "del_a": 1,
+  "discard": 1,
+  "exec": 1,
+  "flushall": 1,
+  "get_a": 1,
+  "multi": 1,
+  "other_del_a": 1,
+  "other_set_a": 1,
+  "set_a": 1,
+  "set_nx": 1,
+  "set_xx": 1,
+  "unwatch": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["set_a", "get_a", "watch_a", "multi", "exec", "unwatch", "conn_reset", "flushall"], "limits": {"max_states": 200, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}
+{
+ "job_id": "job_85106e28",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_85106e28",
+ "status": "done",
+ "summary": "done: 14 states after 11 rounds, 2436 live queries (338.8/s), 104 answered by stored traces, 7s, 4 workers",
+ "hypothesis_states": 14,
+ "system_queries": 2436,
+ "reused_from_store": 104,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 2009,
+   "passed": 2009,
+   "planned": 2009
+  }
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== check_model {"kind": "equivalent", "job_id": "job_771d14a7", "other_job": "job_85106e28", "limit": 10}
+{
+ "equivalent": true,
+ "shared_inputs": [
+  "conn_reset",
+  "exec",
+  "flushall",
+  "get_a",
+  "multi",
+  "set_a",
+  "unwatch",
+  "watch_a"
+ ],
+ "only_in_a": [],
+ "only_in_b": [],
+ "contexts_total": 0,
+ "differences_total": 0,
+ "contexts": [],
+ "a": {
+  "job_id": "job_771d14a7",
+  "adapter_id": "ad_443650d93069"
+ },
+ "b": {
+  "job_id": "job_85106e28",
+  "adapter_id": "ad_79dec7b1a50b"
+ }
+}
+=== start_learning {"verify": "job_85106e28", "limits": {"max_states": 200, "max_outputs": 40}, "oracle": {"walks_per_state": 400, "workers": 4}}
+{
+ "job_id": "job_3373947b",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_85106e28",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_3373947b",
+ "status": "verified",
+ "summary": "verified: 14 states after 1 round, 5178 live queries (335.3/s), 422 answered by stored traces, 15s, 4 workers",
+ "hypothesis_states": 14,
+ "system_queries": 5178,
+ "reused_from_store": 422,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 5600,
+   "passed": 5600,
+   "planned": 5600
+  }
+ },
+ "verification": {
+  "source_job": "job_85106e28",
+  "stored_evidence_only": false
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

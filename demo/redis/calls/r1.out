@@ -1,0 +1,302 @@
+[12/22/26 09:35:19] INFO     adapter ad_aab45edadf90 loaded: 8    project.py:411
+                             actions                                            
+                    INFO     tool load_adapter ok (0.4s)          context.py:157
+                    INFO     mapper mp_c06854cbb59d: 8 traces     project.py:586
+                             re-abstracted, 6 distinct outputs, 0               
+                             conflicts                                          
+                    INFO     tool set_mapper ok (0.1s)            context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+[12/22/26 09:35:20] INFO     tool probe ok (0.0s)                 context.py:157
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_aab45edadf90",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "set_a": "SET a 1",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 1
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 2
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 3
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 4
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 5
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 6,
+     "set_a": 7,
+     "watch_a": 8
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 8,
+ "distinct_outputs": 6,
+ "outputs": {
+  "ok": 3,
+  "error ERR wrong number of arguments for 'set' command": 1,
+  "int 0": 1,
+  "error ERR DISCARD without MULTI": 1,
+  "error ERR EXEC without MULTI": 1,
+  "nil": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "del_a": 1,
+  "discard": 1,
+  "exec": 1,
+  "get_a": 1,
+  "multi": 1,
+  "set_a": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["get_a", "set_a", "get_a", "del_a", "del_a", "get_a"]}
+{
+ "run_id": 9,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "get_a",
+   "output": "nil"
+  },
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  },
+  {
+   "input": "del_a",
+   "output": "int 1"
+  },
+  {
+   "input": "del_a",
+   "output": "int 0"
+  },
+  {
+   "input": "get_a",
+   "output": "nil"
+  }
+ ],
+ "wall_s": 0.006
+}
+=== run_word {"inputs": ["exec", "discard", "multi", "multi", "set_a", "get_a", "exec", "get_a"]}
+{
+ "run_id": 10,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "exec",
+   "output": "error ERR EXEC without MULTI"
+  },
+  {
+   "input": "discard",
+   "output": "error ERR DISCARD without MULTI"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "error ERR MULTI calls can not be nested"
+  },
+  {
+   "input": "set_a",
+   "output": "queued"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.006
+}
+=== run_word {"inputs": ["watch_a", "set_a", "multi", "get_a", "exec", "multi", "bad", "set_a", "exec", "multi", "watch_a", "exec"]}
+{
+ "run_id": 11,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "nil array"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "bad",
+   "output": "error ERR wrong number of arguments for 'set' command"
+  },
+  {
+   "input": "set_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "error EXECABORT Transaction discarded because of previous errors."
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "watch_a",
+   "output": "error ERR WATCH inside MULTI is not allowed"
+  },
+  {
+   "input": "exec",
+   "output": "array empty"
+  }
+ ],
+ "wall_s": 0.005
+}
+=== probe {"kind": "volatility", "inputs": ["watch_a", "set_a", "multi", "bad", "exec", "get_a", "del_a", "discard"], "repeats": 10}
+{
+ "run_ids": [
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21
+ ],
+ "steps": [
+  {
+   "step": 0,
+   "input": "watch_a",
+   "volatile": {}
+  },
+  {
+   "step": 1,
+   "input": "set_a",
+   "volatile": {}
+  },
+  {
+   "step": 2,
+   "input": "multi",
+   "volatile": {}
+  },
+  {
+   "step": 3,
+   "input": "bad",
+   "volatile": {}
+  },
+  {
+   "step": 4,
+   "input": "exec",
+   "volatile": {}
+  },
+  {
+   "step": 5,
+   "input": "get_a",
+   "volatile": {}
+  },
+  {
+   "step": 6,
+   "input": "del_a",
+   "volatile": {}
+  },
+  {
+   "step": 7,
+   "input": "discard",
+   "volatile": {}
+  }
+ ],
+ "note": "only the responses of these steps are compared; error responses can carry their own changing fields (a request counter), so include a rejected input",
+ "mapper_stable": true
+}

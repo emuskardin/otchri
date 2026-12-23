@@ -1,0 +1,8 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="blank / out=$\n\ncrblank / out=^M$\n\nline / out=abc$\n\npartial / out=abc\nspecial / out=a^Ib^M^AM-CM-)$\n"];
+  s0 -> s1 [label="eof / eof exit=0 out="];
+  s1 -> s1 [label="blank / stdin-closed exit=0\ncrblank / stdin-closed exit=0\neof / stdin-closed exit=0\nline / stdin-closed exit=0\npartial / stdin-closed exit=0\nspecial / stdin-closed exit=0"];
+}

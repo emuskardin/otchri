@@ -1,0 +1,460 @@
+[12/22/26 09:35:35] INFO     adapter ad_aab45edadf90 loaded: 8    project.py:411
+                             actions                                            
+                    INFO     tool load_adapter ok (0.4s)          context.py:157
+                    INFO     mapper mp_c06854cbb59d: 29 traces    project.py:586
+                             re-abstracted, 15 distinct outputs,                
+                             0 conflicts                                        
+                    INFO     tool set_mapper ok (0.1s)            context.py:157
+                    INFO     job_cd251d3c admitted                    job.py:205
+                    INFO     tool start_learning ok (0.0s)        context.py:157
+                    INFO     job_cd251d3c phase                       job.py:205
+[12/22/26 09:35:36] INFO     job_cd251d3c independence_check          job.py:205
+                    INFO     job_cd251d3c independence                job.py:205
+                    INFO     job_cd251d3c started                     job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 1: inspecting the     job.py:201
+                             current hypothesis, 20 live queries                
+                             (19.8/s), 8 answered by stored traces,             
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 1: counterexample     job.py:203
+                             from stored trace                                  
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 2: inspecting the     job.py:201
+                             current hypothesis, 33 live queries                
+                             (31.1/s), 12 answered by stored traces,            
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 2: counterexample     job.py:203
+                             from stored trace                                  
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 3: inspecting the     job.py:201
+                             current hypothesis, 57 live queries                
+                             (49.0/s), 13 answered by stored traces,            
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 3: counterexample     job.py:203
+                             from stored trace                                  
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 4: inspecting the     job.py:201
+                             current hypothesis, 160 live queries               
+                             (105.3/s), 14 answered by stored traces,           
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 4: counterexample     job.py:203
+                             from stored trace                                  
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 5: inspecting the     job.py:201
+                             current hypothesis, 189 live queries               
+                             (115.7/s), 14 answered by stored traces,           
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 5: counterexample     job.py:203
+                             from stored trace                                  
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 6: inspecting the     job.py:201
+                             current hypothesis, 219 live queries               
+                             (127.0/s), 15 answered by stored traces,           
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 6: counterexample     job.py:203
+                             from stored trace                                  
+                    INFO     job_cd251d3c phase                       job.py:205
+[12/22/26 09:35:37] INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 7: inspecting the     job.py:201
+                             current hypothesis, 255 live queries               
+                             (138.9/s), 17 answered by stored traces,           
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 7: counterexample     job.py:203
+                             from random_w                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 8: inspecting the     job.py:201
+                             current hypothesis, 301 live queries               
+                             (152.7/s), 18 answered by stored traces,           
+                             1s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 8: counterexample     job.py:203
+                             from random_w                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     tool job_status ok (2.0s)            context.py:157
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 9: inspecting the     job.py:201
+                             current hypothesis, 385 live queries               
+                             (176.9/s), 19 answered by stored traces,           
+                             2s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 9: counterexample     job.py:203
+                             from random_w                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 10: inspecting the    job.py:201
+                             current hypothesis, 486 live queries               
+                             (195.6/s), 20 answered by stored traces,           
+                             2s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c round 10: counterexample    job.py:203
+                             from random_w                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c round 11: inspecting the    job.py:201
+                             current hypothesis, 539 live queries               
+                             (203.9/s), 21 answered by stored traces,           
+                             2s, 4 workers                                      
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+[12/22/26 09:35:39] INFO     tool job_status ok (2.0s)            context.py:157
+                    INFO     job_cd251d3c checks                      job.py:205
+                    INFO     job_cd251d3c phase                       job.py:205
+                    INFO     job_cd251d3c final 16                    job.py:205
+[12/22/26 09:35:40] INFO     tool job_status ok (1.0s)            context.py:157
+                    INFO     tool get_hypothesis ok (0.0s)        context.py:157
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_aab45edadf90",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "set_a": "SET a 1",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 22
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 23
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 24
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 25
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 26
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 27,
+     "set_a": 28,
+     "watch_a": 29
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 29,
+ "distinct_outputs": 15,
+ "outputs": {
+  "ok": 43,
+  "error ERR wrong number of arguments for 'set' command": 13,
+  "error ERR DISCARD without MULTI": 13,
+  "val 1": 12,
+  "int 1": 11,
+  "error EXECABORT Transaction discarded because of previous errors.": 11,
+  "nil": 4,
+  "queued": 4,
+  "int 0": 3,
+  "error ERR EXEC without MULTI": 3,
+  "error ERR MULTI calls can not be nested": 1,
+  "array ok": 1,
+  "nil array": 1,
+  "error ERR WATCH inside MULTI is not allowed": 1,
+  "array empty": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "del_a": 2,
+  "discard": 1,
+  "exec": 5,
+  "get_a": 3,
+  "multi": 2,
+  "set_a": 2,
+  "watch_a": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["set_a", "get_a", "del_a", "watch_a", "multi", "exec", "discard", "bad"], "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 40, "workers": 4}}
+{
+ "job_id": "job_cd251d3c",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_cd251d3c",
+ "status": "done",
+ "summary": "done: 16 states after 11 rounds, 1115 live queries (253.4/s), 40 answered by stored traces, 4s, 4 workers",
+ "hypothesis_states": 16,
+ "system_queries": 1115,
+ "reused_from_store": 40,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 595,
+   "passed": 595,
+   "planned": 595
+  }
+ },
+ "suspicious": {
+  "error_changes_state": 2
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== get_hypothesis {}
+16 states, inputs: bad, del_a, discard, exec, get_a, multi, set_a, watch_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  set_a / ok -> s2
+  watch_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil
+
+s1  (reached by: multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array empty -> s0
+  get_a / queued -> s5
+  set_a / queued -> s6
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s2  (reached by: set_a)
+  del_a / int 1 -> s0
+  multi / ok -> s7
+  watch_a / ok -> s8
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, set_a/ok
+
+s3  (reached by: watch_a)
+  multi / ok -> s1
+  set_a / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil, watch_a/ok
+
+s4  (reached by: multi bad)
+  discard / ok -> s0
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s0
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s5  (reached by: multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array ok -> s0
+  set_a / queued -> s6
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s6  (reached by: multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s2
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s7  (reached by: set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  del_a / queued -> s11
+  discard / ok -> s2
+  exec / array empty -> s2
+  get_a / queued -> s12
+  set_a / queued -> s12
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s8  (reached by: set_a watch_a)
+  del_a / int 1 -> s13
+  multi / ok -> s7
+  set_a / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, watch_a/ok
+
+s9  (reached by: watch_a set_a)
+  del_a / int 1 -> s13
+  multi / ok -> s14
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, set_a/ok, watch_a/ok
+
+s10  (reached by: set_a multi bad)
+  discard / ok -> s2
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s2
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s11  (reached by: set_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  discard / ok -> s2
+  exec / array ok -> s0
+  set_a / queued -> s12
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s12  (reached by: set_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  del_a / queued -> s11
+  discard / ok -> s2
+  exec / array ok -> s2
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s13  (reached by: set_a watch_a del_a)
+  multi / ok -> s15
+  set_a / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil, watch_a/ok
+
+s14  (reached by: watch_a set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  discard / ok -> s2
+  exec / nil array -> s2
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s15  (reached by: set_a watch_a del_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / nil array -> s0
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed                    INFO     job_70449e52 admitted                    job.py:205
+                    INFO     tool start_learning ok (0.1s)        context.py:157
+                    INFO     job_70449e52 phase                       job.py:205
+[12/22/26 09:35:41] INFO     job_70449e52 independence                job.py:205
+                    INFO     job_70449e52 started                     job.py:205
+                    INFO     job_70449e52 phase                       job.py:205
+                    INFO     job_70449e52 loading the model of        job.py:201
+                             job_cd251d3c, 0 live queries (0.0/s),              
+                             0s, 4 workers                                      
+                    INFO     job_70449e52 phase                       job.py:205
+                    INFO     job_70449e52 phase                       job.py:205
+[12/22/26 09:35:42] INFO     tool job_status ok (2.0s)            context.py:157
+[12/22/26 09:35:44] INFO     tool job_status ok (2.0s)            context.py:157
+[12/22/26 09:35:46] INFO     tool job_status ok (2.0s)            context.py:157
+[12/22/26 09:35:47] INFO     job_70449e52 checks                      job.py:205
+                    INFO     job_70449e52 phase                       job.py:205
+                    INFO     job_70449e52 verified 16                 job.py:205
+[12/22/26 09:35:48] INFO     tool job_status ok (2.0s)            context.py:157
+                    INFO     tool job_status ok (0.5s)            context.py:157
+
+=== start_learning {"verify": "job_cd251d3c", "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}
+{
+ "job_id": "job_70449e52",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_cd251d3c",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_70449e52",
+ "status": "verified",
+ "summary": "verified: 16 states after 1 round, 2285 live queries (298.6/s), 115 answered by stored traces, 7s, 4 workers",
+ "hypothesis_states": 16,
+ "system_queries": 2285,
+ "reused_from_store": 115,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 2400,
+   "passed": 2400,
+   "planned": 2400
+  }
+ },
+ "verification": {
+  "source_job": "job_cd251d3c",
+  "stored_evidence_only": false
+ },
+ "suspicious": {
+  "error_changes_state": 2
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

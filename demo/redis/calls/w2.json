@@ -1,0 +1,69 @@
+[
+ [
+  "load_adapter",
+  {
+   "path": "$DEMO/redis_adapter.py",
+   "config": {}
+  }
+ ],
+ [
+  "set_mapper",
+  {
+   "path": "$DEMO/redis_mapper.py"
+  }
+ ],
+ [
+  "start_learning",
+  {
+   "algorithm": "kv",
+   "alphabet": [
+    "set_a",
+    "get_a",
+    "watch_a",
+    "multi",
+    "exec",
+    "unwatch",
+    "conn_reset",
+    "flushall"
+   ],
+   "limits": {
+    "max_states": 200,
+    "max_outputs": 40
+   },
+   "oracle": {
+    "walks_per_state": 150,
+    "workers": 4
+   }
+  }
+ ],
+ [
+  "_wait",
+  {
+   "timeout": 1500
+  }
+ ],
+ [
+  "get_hypothesis",
+  {}
+ ],
+ [
+  "start_learning",
+  {
+   "verify": "$JOB",
+   "limits": {
+    "max_states": 200,
+    "max_outputs": 40
+   },
+   "oracle": {
+    "walks_per_state": 400,
+    "workers": 4
+   }
+  }
+ ],
+ [
+  "_wait",
+  {
+   "timeout": 1500
+  }
+ ]
+]

@@ -1,0 +1,8 @@
+[["check_model", {"kind": "requires", "job_id": "job_cd251d3c", "target": "^exec / (array|nil array)", "requires": "^multi / ok", "reset": "^(exec|discard) / "}],
+ ["check_model", {"kind": "absent_after", "job_id": "job_cd251d3c", "trigger": "^bad / error ERR wrong", "target": "^exec / (array|nil array)", "release": "^(multi|discard) / ok"}],
+ ["check_model", {"kind": "never", "job_id": "job_cd251d3c", "target": "^(set_a|get_a|del_a|bad|watch_a) / (array|nil array)"}],
+ ["check_model", {"kind": "same_state", "job_id": "job_cd251d3c", "history_a": ["watch_a", "multi"], "history_b": ["multi"]}],
+ ["check_model", {"kind": "same_state", "job_id": "job_cd251d3c", "history_a": ["watch_a", "del_a"], "history_b": ["watch_a"]}],
+ ["check_model", {"kind": "same_state", "job_id": "job_cd251d3c", "history_a": ["watch_a", "set_a"], "history_b": ["set_a", "watch_a"]}],
+ ["check_model", {"kind": "same_state", "job_id": "job_cd251d3c", "history_a": ["multi", "bad", "exec"], "history_b": []}],
+ ["check_model", {"kind": "suspicious", "job_id": "job_cd251d3c", "error": "^error", "limit": 20}]]

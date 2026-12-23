@@ -1,0 +1,339 @@
+=== load_adapter {"path": "demo/gimp/gimp_adapter.py", "config": {"size": 8}}
+{
+ "adapter_id": "ad_0899bd44109c",
+ "class": "Gimp",
+ "inputs": {
+  "all": "select the whole image",
+  "grow": "grow the selection by 1 pixel on all sides",
+  "invert": "invert the selection (255 - value for every pixel)",
+  "none": "clear the selection",
+  "rect": "replace the selection by the rectangle at (2, 2), 4 pixels wide and high",
+  "shrink": "shrink the selection by 1 pixel on all sides"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "mask": "########/########/########/########/########/########/########/########",
+     "error": null
+    },
+    "runs": {
+     "all": 1,
+     "invert": 3
+    }
+   },
+   {
+    "raw": {
+     "mask": "......../......../......../......../......../......../......../........",
+     "error": null
+    },
+    "runs": {
+     "grow": 2,
+     "none": 4,
+     "shrink": 6
+    }
+   },
+   {
+    "raw": {
+     "mask": "......../......../..####../..####../..####../..####../......../........",
+     "error": null
+    },
+    "runs": {
+     "rect": 5
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/gimp/gimp_selection_mapper.py"}
+{
+ "mapper_id": "mp_afefba9e6aa6",
+ "traces": 6,
+ "distinct_outputs": 3,
+ "outputs": {
+  "empty": 3,
+  "full": 2,
+  "rect 2,2 4x4": 1
+ },
+ "symbols_per_input": {
+  "all": 1,
+  "grow": 1,
+  "invert": 1,
+  "none": 1,
+  "rect": 1,
+  "shrink": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== probe {"kind": "volatility", "inputs": ["rect", "grow", "invert", "shrink", "all", "shrink", "none"], "repeats": 10}
+{
+ "run_ids": [
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16
+ ],
+ "steps": [
+  {
+   "step": 0,
+   "input": "rect",
+   "volatile": {}
+  },
+  {
+   "step": 1,
+   "input": "grow",
+   "volatile": {}
+  },
+  {
+   "step": 2,
+   "input": "invert",
+   "volatile": {}
+  },
+  {
+   "step": 3,
+   "input": "shrink",
+   "volatile": {}
+  },
+  {
+   "step": 4,
+   "input": "all",
+   "volatile": {}
+  },
+  {
+   "step": 5,
+   "input": "shrink",
+   "volatile": {}
+  },
+  {
+   "step": 6,
+   "input": "none",
+   "volatile": {}
+  }
+ ],
+ "note": "only the responses of these steps are compared; error responses can carry their own changing fields (a request counter), so include a rejected input",
+ "mapper_stable": true
+}
+=== run_word {"inputs": ["rect", "grow", "grow", "shrink", "invert", "shrink", "none", "grow"]}
+{
+ "run_id": 17,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "rect",
+   "output": "rect 2,2 4x4"
+  },
+  {
+   "input": "grow",
+   "output": "rect 1,1 6x6"
+  },
+  {
+   "input": "grow",
+   "output": "full"
+  },
+  {
+   "input": "shrink",
+   "output": "rect 1,1 6x6"
+  },
+  {
+   "input": "invert",
+   "output": "mask ########/#......#/#......#/#......#/#......#/#......#/#......#/########"
+  },
+  {
+   "input": "shrink",
+   "output": "empty"
+  },
+  {
+   "input": "none",
+   "output": "empty"
+  },
+  {
+   "input": "grow",
+   "output": "empty"
+  }
+ ],
+ "wall_s": 0.065
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["all", "none", "invert", "rect", "grow", "shrink"], "limits": {"max_states": 60, "max_outputs": 80}, "oracle": {"walks_per_state": 40, "workers": 6}}
+{
+ "job_id": "job_eec46c2f",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1800}
+{
+ "job_id": "job_eec46c2f",
+ "status": "done",
+ "summary": "done: 10 states after 4 rounds, 485 live queries (18.6/s), 36 answered by stored traces, 26s, 6 workers",
+ "hypothesis_states": 10,
+ "system_queries": 485,
+ "reused_from_store": 36,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 382,
+   "passed": 382,
+   "planned": 382
+  }
+ },
+ "suspicious": {
+  "repeat_differs": 3
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== get_hypothesis {}
+10 states, inputs: all, grow, invert, none, rect, shrink; initial s0
+
+s0  (reached by: ε)
+  all / full -> s1
+  invert / full -> s1
+  rect / rect 2,2 4x4 -> s2
+  stays: grow/empty, none/empty, shrink/empty
+
+s1  (reached by: all)
+  invert / empty -> s0
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 1,1 6x6 -> s3
+  stays: all/full, grow/full
+
+s2  (reached by: rect)
+  all / full -> s1
+  grow / rect 1,1 6x6 -> s3
+  invert / mask ########/########/##....##/##....##/##....##/##....##/########/######## -> s4
+  none / empty -> s0
+  shrink / rect 3,3 2x2 -> s5
+  stays: rect/rect 2,2 4x4
+
+s3  (reached by: all shrink)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ########/#......#/#......#/#......#/#......#/#......#/#......#/######## -> s6
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 2,2 4x4 -> s2
+
+s4  (reached by: rect invert)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/########/######## -> s7
+  invert / rect 2,2 4x4 -> s2
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / empty -> s0
+
+s5  (reached by: rect shrink)
+  all / full -> s1
+  grow / rect 2,2 4x4 -> s2
+  invert / mask ########/########/########/###..###/###..###/########/########/######## -> s7
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / empty -> s0
+
+s6  (reached by: all shrink invert)
+  all / full -> s1
+  grow / mask ########/########/##....##/##....##/##....##/##....##/########/######## -> s4
+  invert / rect 1,1 6x6 -> s3
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / empty -> s0
+
+s7  (reached by: rect invert grow)
+  all / full -> s1
+  grow / full -> s1
+  invert / rect 3,3 2x2 -> s5
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........ -> s8
+
+s8  (reached by: rect invert grow shrink)
+  all / full -> s1
+  grow / mask ########/########/########/###..###/###..###/########/########/######## -> s7
+  invert / mask ########/#......#/#.####.#/#.####.#/#.####.#/#.####.#/#......#/######## -> s9
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / empty -> s0
+
+s9  (reached by: rect invert grow shrink invert)
+  all / full -> s1
+  grow / full -> s1
+  invert / mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........ -> s8
+  none / empty -> s0
+  rect / rect 2,2 4x4 -> s2
+  shrink / rect 3,3 2x2 -> s5
+=== start_learning {"verify": "job_eec46c2f", "oracle": {"walks_per_state": 200, "workers": 6}}
+{
+ "job_id": "job_06a2a366",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_eec46c2f",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1800}
+{
+ "job_id": "job_06a2a366",
+ "status": "verified",
+ "summary": "verified: 10 states after 1 round, 1791 live queries (14.7/s), 209 answered by stored traces, 2m01s, 6 workers",
+ "hypothesis_states": 10,
+ "system_queries": 1791,
+ "reused_from_store": 209,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 2000,
+   "passed": 2000,
+   "planned": 2000
+  }
+ },
+ "verification": {
+  "source_job": "job_eec46c2f",
+  "stored_evidence_only": false
+ },
+ "suspicious": {
+  "repeat_differs": 3
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

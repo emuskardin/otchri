@@ -1,0 +1,15 @@
+set_a -> {'t': 'simple', 'v': 'OK'} | get_a -> {'t': 'bulk', 'v': '1'}
+inspect: network=none readonly=true capdrop=[ALL] secopt=[no-new-privileges] pids=64 mem=134217728 user=1000:1000 privileged=false ports=map[] mounts=<tmpdir>/otchri-redis-mxgaimx9->/sock(true)
+network from inside: (1, "wget: can't connect to remote host (1.1.1.1): Network unreachable")
+write to /etc inside: (1, "sh: can't create /etc/x: Read-only file system")
+interfaces inside: (0, 'lo')
+
+-- kill the container, then reset
+kill: (0, 'otchri-redis-292037-fd9552')
+running before reset: false | after: true
+get_a after restart (data is gone, as after any reset) -> {'t': 'nil'}
+
+-- redis answers nothing: pause the container
+reset after pause raised: redis is running but does not answer on its socket
+
+after teardown: container exists = False | dir exists = False

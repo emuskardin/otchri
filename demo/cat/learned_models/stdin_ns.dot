@@ -1,0 +1,17 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="blank / out=#\t\n"];
+  s0 -> s0 [label="crblank / out=#\t\r\n\nline / out=#\tabc\n\nspecial / out=#\ta\tb\r\x01\xc3\xa9\n"];
+  s0 -> s2 [label="eof / eof exit=0 out="];
+  s0 -> s3 [label="partial / out=#\tabc"];
+  s1 -> s1 [label="blank / silent"];
+  s1 -> s0 [label="crblank / out=#\t\r\n\nline / out=#\tabc\n\nspecial / out=#\ta\tb\r\x01\xc3\xa9\n"];
+  s1 -> s2 [label="eof / eof exit=0 out="];
+  s1 -> s3 [label="partial / out=#\tabc"];
+  s2 -> s2 [label="blank / stdin-closed exit=0\ncrblank / stdin-closed exit=0\neof / stdin-closed exit=0\nline / stdin-closed exit=0\npartial / stdin-closed exit=0\nspecial / stdin-closed exit=0"];
+  s3 -> s0 [label="blank / out=\n\ncrblank / out=\r\n\nline / out=abc\n\nspecial / out=a\tb\r\x01\xc3\xa9\n"];
+  s3 -> s2 [label="eof / eof exit=0 out="];
+  s3 -> s3 [label="partial / out=abc"];
+}

@@ -1,0 +1,422 @@
+=== check_model {"kind": "suspicious", "job_id": "job_e37784ca"}
+{
+ "found": 7,
+ "entries": [
+  {
+   "rule": "error_changes_state",
+   "input": "c_r",
+   "states": 16,
+   "of": 22,
+   "example": {
+    "word": [
+     "c_r",
+     "key_b",
+     "c_r"
+    ],
+    "outputs": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd failing str pt=1",
+     "isearch bwd failing wrapped str pt=1"
+    ],
+    "compare_with": [
+     "c_r",
+     "key_b"
+    ],
+    "then": [
+     "c_s"
+    ],
+    "outputs_after_word": [
+     "isearch fwd failing wrapped str pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "isearch fwd failing str pt=1"
+    ]
+   },
+   "candidate": "c6"
+  },
+  {
+   "rule": "error_changes_state",
+   "input": "c_s",
+   "states": 16,
+   "of": 22,
+   "example": {
+    "word": [
+     "c_r",
+     "key_b",
+     "c_s"
+    ],
+    "outputs": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd failing str pt=1",
+     "isearch fwd failing str pt=1"
+    ],
+    "compare_with": [
+     "c_r",
+     "key_b"
+    ],
+    "then": [
+     "c_r"
+    ],
+    "outputs_after_word": [
+     "isearch bwd failing str pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "isearch bwd failing wrapped str pt=1"
+    ]
+   },
+   "candidate": "c7"
+  },
+  {
+   "rule": "error_changes_state",
+   "input": "key_b",
+   "states": 16,
+   "of": 36,
+   "example": {
+    "word": [
+     "c_r",
+     "key_b"
+    ],
+    "outputs": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd failing str pt=1"
+    ],
+    "compare_with": [
+     "c_r"
+    ],
+    "then": [
+     "c_g"
+    ],
+    "outputs_after_word": [
+     "isearch bwd ok empty pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "Quit pt=1"
+    ]
+   },
+   "candidate": "c8"
+  },
+  {
+   "rule": "error_changes_state",
+   "input": "key_a",
+   "states": 13,
+   "of": 33,
+   "example": {
+    "word": [
+     "c_r",
+     "key_a"
+    ],
+    "outputs": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd failing str pt=1"
+    ],
+    "compare_with": [
+     "c_r"
+    ],
+    "then": [
+     "c_g"
+    ],
+    "outputs_after_word": [
+     "isearch bwd ok empty pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "Quit pt=1"
+    ]
+   },
+   "candidate": "c9"
+  },
+  {
+   "rule": "repeat_differs",
+   "input": "c_g",
+   "states": 30,
+   "of": 37,
+   "example": {
+    "word": [
+     "c_r",
+     "c_r",
+     "c_g",
+     "c_g"
+    ],
+    "outputs": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd ok empty pt=1",
+     "isearch bwd ok empty pt=1",
+     "Quit pt=1"
+    ],
+    "compare_with": [
+     "c_r",
+     "c_r",
+     "c_g"
+    ],
+    "then": [
+     "key_a"
+    ],
+    "outputs_after_word": [
+     "Buffer is read-only: #<buffer *scratch*> pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "isearch bwd failing str pt=1"
+    ]
+   },
+   "candidate": "c10"
+  },
+  {
+   "rule": "repeat_differs",
+   "input": "c_r",
+   "states": 2,
+   "of": 7,
+   "example": {
+    "word": [
+     "c_r",
+     "c_r"
+    ],
+    "outputs": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd ok empty pt=1"
+    ],
+    "compare_with": [
+     "c_r"
+    ],
+    "then": [
+     "c_g"
+    ],
+    "outputs_after_word": [
+     "isearch bwd ok empty pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "Quit pt=1"
+    ]
+   },
+   "candidate": "c11"
+  },
+  {
+   "rule": "repeat_differs",
+   "input": "c_s",
+   "states": 2,
+   "of": 7,
+   "example": {
+    "word": [
+     "c_s",
+     "c_s"
+    ],
+    "outputs": [
+     "isearch fwd ok empty pt=1",
+     "isearch fwd ok empty pt=1"
+    ],
+    "compare_with": [
+     "c_s"
+    ],
+    "then": [
+     "c_g"
+    ],
+    "outputs_after_word": [
+     "isearch fwd ok empty pt=1"
+    ],
+    "outputs_after_compare_with": [
+     "Quit pt=1"
+    ]
+   },
+   "candidate": "c12"
+  }
+ ],
+ "error_outputs": [
+  "isearch bwd failing str pt=1",
+  "isearch bwd failing str pt=2",
+  "isearch bwd failing wrapped str pt=1",
+  "isearch bwd failing wrapped str pt=2",
+  "isearch fwd failing overwrapped str pt=2",
+  "isearch fwd failing str pt=1",
+  "isearch fwd failing str pt=2",
+  "isearch fwd failing wrapped str pt=1"
+ ],
+ "error_outputs_total": 8
+}
+=== check_model {"kind": "never", "job_id": "job_e37784ca", "target": "c_g / Quit pt=2"}
+{
+ "holds": true,
+ "kind": "never",
+ "checked_states": 37
+}
+=== check_model {"kind": "requires", "job_id": "job_e37784ca", "target": "wrapped", "requires": "failing"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 37
+}
+=== check_model {"kind": "same_state", "job_id": "job_e37784ca", "history_a": ["c_s", "c_s"], "history_b": ["c_s"]}
+{
+ "same_state": false,
+ "state_a": "s6",
+ "state_b": "s2",
+ "then": [
+  "c_g"
+ ],
+ "outputs_a": [
+  "isearch fwd ok empty pt=1"
+ ],
+ "outputs_b": [
+  "Quit pt=1"
+ ],
+ "replay": [
+  [
+   "c_s",
+   "c_s",
+   "c_g"
+  ],
+  [
+   "c_s",
+   "c_g"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_e37784ca", "history_a": ["c_s", "key_a", "c_g"], "history_b": []}
+{
+ "same_state": true,
+ "state_a": "s0",
+ "state_b": "s0"
+}
+=== query_model {"kind": "distinguish", "job_id": "job_e37784ca", "state_a": "s2", "state_b": "s6"}
+{
+ "equivalent": false,
+ "differences": [
+  {
+   "word": [
+    "c_g"
+   ],
+   "input": "c_g",
+   "output_a": "Quit pt=1",
+   "output_b": "isearch fwd ok empty pt=1",
+   "outputs_a": [
+    "Quit pt=1"
+   ],
+   "outputs_b": [
+    "isearch fwd ok empty pt=1"
+   ]
+  },
+  {
+   "word": [
+    "c_r",
+    "c_g"
+   ],
+   "input": "c_g",
+   "output_a": "Quit pt=1",
+   "output_b": "isearch fwd ok empty pt=1",
+   "outputs_a": [
+    "isearch bwd ok empty pt=1",
+    "Quit pt=1"
+   ],
+   "outputs_b": [
+    "isearch bwd ok empty pt=1",
+    "isearch fwd ok empty pt=1"
+   ]
+  },
+  {
+   "word": [
+    "c_r",
+    "c_r",
+    "c_g"
+   ],
+   "input": "c_g",
+   "output_a": "isearch bwd ok empty pt=1",
+   "output_b": "isearch fwd ok empty pt=1",
+   "outputs_a": [
+    "isearch bwd ok empty pt=1",
+    "isearch bwd ok empty pt=1",
+    "isearch bwd ok empty pt=1"
+   ],
+   "outputs_b": [
+    "isearch bwd ok empty pt=1",
+    "isearch bwd ok empty pt=1",
+    "isearch fwd ok empty pt=1"
+   ]
+  }
+ ]
+}
+=== query_model {"kind": "distinguish", "job_id": "job_e37784ca", "state_a": "s1", "state_b": "s3"}
+{
+ "equivalent": false,
+ "differences": [
+  {
+   "word": [
+    "c_g"
+   ],
+   "input": "c_g",
+   "output_a": "Quit pt=1",
+   "output_b": "isearch bwd ok empty pt=1",
+   "outputs_a": [
+    "Quit pt=1"
+   ],
+   "outputs_b": [
+    "isearch bwd ok empty pt=1"
+   ]
+  },
+  {
+   "word": [
+    "c_s",
+    "c_g"
+   ],
+   "input": "c_g",
+   "output_a": "Quit pt=1",
+   "output_b": "isearch bwd ok empty pt=1",
+   "outputs_a": [
+    "isearch fwd ok empty pt=1",
+    "Quit pt=1"
+   ],
+   "outputs_b": [
+    "isearch fwd ok empty pt=1",
+    "isearch bwd ok empty pt=1"
+   ]
+  },
+  {
+   "word": [
+    "c_s",
+    "c_s",
+    "c_g"
+   ],
+   "input": "c_g",
+   "output_a": "isearch fwd ok empty pt=1",
+   "output_b": "isearch bwd ok empty pt=1",
+   "outputs_a": [
+    "isearch fwd ok empty pt=1",
+    "isearch fwd ok empty pt=1",
+    "isearch fwd ok empty pt=1"
+   ],
+   "outputs_b": [
+    "isearch fwd ok empty pt=1",
+    "isearch fwd ok empty pt=1",
+    "isearch bwd ok empty pt=1"
+   ]
+  }
+ ]
+}
+=== query_model {"kind": "path", "job_id": "job_e37784ca", "output": "overwrapped"}
+{
+ "word": [
+  "c_r",
+  "key_a",
+  "c_r",
+  "c_s"
+ ],
+ "start": "s0",
+ "steps": [
+  {
+   "input": "c_r",
+   "output": "isearch bwd ok empty pt=1",
+   "state": "s1"
+  },
+  {
+   "input": "key_a",
+   "output": "isearch bwd failing str pt=1",
+   "state": "s4"
+  },
+  {
+   "input": "c_r",
+   "output": "isearch bwd wrapped str pt=1",
+   "state": "s10"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd overwrapped str pt=2",
+   "state": "s20"
+  }
+ ]
+}

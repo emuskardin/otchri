@@ -1,0 +1,38 @@
+[
+ [
+  "record_finding",
+  {
+   "kind": "retracted",
+   "candidate_id": [
+    "c6"
+   ],
+   "detail": "My property was wrong, not Redis. I claimed: after a queued SADD or GET, no EXECABORT until bad, multi or discard. Witness multi bad get_a exec: the bad inside MULTI is a release, then the queued GET arms the trigger again while the transaction is already doomed, and EXEC answers EXECABORT. Replayed on Redis: reproduced. The right claim, which holds on the model, is: after multi, no EXECABORT until a bad (absent_after), and EXECABORT requires a bad since the last multi (requires)."
+  }
+ ],
+ [
+  "record_finding",
+  {
+   "kind": "retracted",
+   "candidate_id": [
+    "c7",
+    "c8"
+   ],
+   "detail": "Controls, not findings: claims that are wrong on purpose, to see that the checks can fail. c7: 'never an EXEC array with an error' (witness multi sadd_a get_a exec: the SADD makes a set, then the GET in the same EXEC fails). c8: 'an array with an error needs a queued SADD' (witness sadd_a multi get_a exec: a queued GET on a set fails too). Both replayed on Redis: reproduced. Redis is right."
+  }
+ ],
+ [
+  "record_finding",
+  {
+   "kind": "retracted",
+   "candidate_id": [
+    "c9",
+    "c10"
+   ],
+   "detail": "Same words as the dismissed c1 and c2 and the same reason, replayed again on Redis: reproduced. They are documented behaviour of transactions: a command that Redis refuses while it queues it (here SET without arguments) dooms the transaction, so EXEC answers EXECABORT and runs nothing; EXEC then ends the transaction. Not a bug. suspicious found no entry for the run-time WRONGTYPE errors, which leave the state as it was."
+  }
+ ],
+ [
+  "project_summary",
+  {}
+ ]
+]

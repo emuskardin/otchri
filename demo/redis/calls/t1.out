@@ -1,0 +1,362 @@
+[12/22/26 10:06:37] INFO     adapter ad_09cf987c8eae loaded: 10   project.py:411
+                             actions                                            
+                    INFO     tool load_adapter ok (0.2s)          context.py:157
+                    INFO     mapper mp_c06854cbb59d: 10 traces    project.py:586
+                             re-abstracted, 6 distinct outputs, 0               
+                             conflicts                                          
+                    INFO     tool set_mapper ok (0.0s)            context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+                    INFO     tool run_word ok (0.0s)              context.py:157
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_09cf987c8eae",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "other_del_a": "DEL a on the second connection (another client)",
+  "other_set_a": "SET a 1 on the second connection (another client); changes a key the first connection watches",
+  "set_a": "SET a 1",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 3442
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 3443,
+     "other_del_a": 3448
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 3444
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 3445
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 3446
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 3447,
+     "other_set_a": 3449,
+     "set_a": 3450,
+     "watch_a": 3451
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 10,
+ "distinct_outputs": 6,
+ "outputs": {
+  "ok": 4,
+  "int 0": 2,
+  "error ERR wrong number of arguments for 'set' command": 1,
+  "error ERR DISCARD without MULTI": 1,
+  "error ERR EXEC without MULTI": 1,
+  "nil": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "del_a": 1,
+  "discard": 1,
+  "exec": 1,
+  "get_a": 1,
+  "multi": 1,
+  "other_del_a": 1,
+  "other_set_a": 1,
+  "set_a": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["watch_a", "other_set_a", "multi", "exec"]}
+{
+ "run_id": 3452,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "nil array"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["watch_a", "other_del_a", "multi", "exec"]}
+{
+ "run_id": 3453,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_del_a",
+   "output": "int 0"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "array empty"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["other_set_a", "watch_a", "other_set_a", "multi", "get_a", "exec", "multi", "exec"]}
+{
+ "run_id": 3454,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "nil array"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "array empty"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["watch_a", "discard", "other_set_a", "multi", "exec"]}
+{
+ "run_id": 3455,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "discard",
+   "output": "error ERR DISCARD without MULTI"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "nil array"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["watch_a", "multi", "discard", "other_set_a", "multi", "exec"]}
+{
+ "run_id": 3456,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "discard",
+   "output": "ok"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "array empty"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["watch_a", "multi", "other_set_a", "exec", "get_a"]}
+{
+ "run_id": 3457,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "nil array"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["other_set_a", "other_set_a", "other_del_a", "other_del_a", "get_a"]}
+{
+ "run_id": 3458,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_del_a",
+   "output": "int 1"
+  },
+  {
+   "input": "other_del_a",
+   "output": "int 0"
+  },
+  {
+   "input": "get_a",
+   "output": "nil"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["watch_a", "other_set_a", "other_del_a", "multi", "exec"]}
+{
+ "run_id": 3459,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "watch_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_set_a",
+   "output": "ok"
+  },
+  {
+   "input": "other_del_a",
+   "output": "int 1"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "exec",
+   "output": "nil array"
+  }
+ ],
+ "wall_s": 0.001
+}

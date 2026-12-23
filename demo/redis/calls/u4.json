@@ -1,0 +1,170 @@
+[
+ [
+  "check_model",
+  {
+   "kind": "requires",
+   "job_id": "job_7216dac8",
+   "target": "^exec / nil array",
+   "requires": "^((set_a|set_nx|set_xx) / ok|del_a / int 1)",
+   "reset": "^exec / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "requires",
+   "job_id": "job_7216dac8",
+   "target": "^exec / nil array",
+   "requires": "^watch_a / ok",
+   "reset": "^exec / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "never",
+   "job_id": "job_7216dac8",
+   "target": "^(set_a|set_nx|set_xx|del_a|get_a|watch_a|multi) / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "set_nx"
+   ],
+   "history_b": [
+    "set_a",
+    "watch_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "watch_a",
+    "set_xx"
+   ],
+   "history_b": [
+    "watch_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "set_xx"
+   ],
+   "history_b": [
+    "set_a",
+    "watch_a",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "watch_a",
+    "set_nx"
+   ],
+   "history_b": [
+    "watch_a",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "set_nx"
+   ],
+   "history_b": [
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "set_xx"
+   ],
+   "history_b": []
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_7216dac8",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "set_xx"
+   ],
+   "history_b": [
+    "set_a",
+    "watch_a",
+    "set_nx"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "suspicious",
+   "job_id": "job_7216dac8",
+   "error": "^error",
+   "limit": 20
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_7216dac8",
+   "format": "text"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_7216dac8",
+   "format": "dot"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_e936b30f",
+   "format": "text"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_e936b30f",
+   "format": "dot"
+  }
+ ]
+]

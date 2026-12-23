@@ -1,0 +1,665 @@
+[
+ [
+  "check_model",
+  {
+   "kind": "requires",
+   "job_id": "job_f36059aa",
+   "target": "^exec / nil array",
+   "requires": "^watch_a / ok",
+   "reset": "^exec / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "requires",
+   "job_id": "job_f36059aa",
+   "target": "^exec / nil array",
+   "requires": "^(sadd_a / int 1|set_a / ok|other_set_a / ok|other_del_a / int 1)",
+   "reset": "^exec / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "never",
+   "job_id": "job_f36059aa",
+   "target": "^(set_a|sadd_a|get_a|watch_a|multi|other_set_a|other_del_a) / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "requires",
+   "job_id": "job_f36059aa",
+   "target": "^exec / array with error",
+   "requires": "^(sadd_a|get_a) / queued",
+   "reset": "^exec / "
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "absent_after",
+   "job_id": "job_f36059aa",
+   "trigger": "^exec / nil array",
+   "target": "^exec / nil array",
+   "release": "^watch_a / ok"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "requires",
+   "job_id": "job_f36059aa",
+   "target": "^exec / nil array",
+   "requires": "^(set_a|other_set_a) / ok",
+   "reset": "^exec / (array|nil array)"
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "sadd_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "sadd_a"
+   ],
+   "history_b": [
+    "set_a",
+    "watch_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "get_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "set_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a",
+    "other_set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "sadd_a"
+   ],
+   "history_b": [
+    "watch_a",
+    "other_set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "sadd_a"
+   ],
+   "history_b": [
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "sadd_a",
+    "watch_a"
+   ],
+   "history_b": [
+    "watch_a",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "other_del_a"
+   ],
+   "history_b": [
+    "watch_a",
+    "sadd_a",
+    "other_del_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "other_del_a"
+   ],
+   "history_b": [
+    "watch_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "sadd_a",
+    "other_set_a"
+   ],
+   "history_b": [
+    "multi",
+    "sadd_a",
+    "other_del_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "set_a",
+    "other_set_a"
+   ],
+   "history_b": [
+    "multi",
+    "set_a",
+    "other_del_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "set_a"
+   ],
+   "history_b": [
+    "multi",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "sadd_a",
+    "get_a"
+   ],
+   "history_b": [
+    "multi",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "sadd_a",
+    "get_a"
+   ],
+   "history_b": [
+    "multi",
+    "get_a",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "set_a",
+    "sadd_a"
+   ],
+   "history_b": [
+    "multi",
+    "sadd_a",
+    "set_a",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "set_a"
+   ],
+   "history_b": [
+    "multi",
+    "get_a",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "multi",
+    "set_a"
+   ],
+   "history_b": [
+    "multi",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "multi",
+    "get_a"
+   ],
+   "history_b": [
+    "multi",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "multi",
+    "sadd_a"
+   ],
+   "history_b": [
+    "multi",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "multi"
+   ],
+   "history_b": [
+    "multi"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "multi",
+    "sadd_a"
+   ],
+   "history_b": [
+    "watch_a",
+    "multi",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "sadd_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "multi",
+    "sadd_a"
+   ],
+   "history_b": [
+    "watch_a",
+    "multi",
+    "sadd_a",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "get_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "sadd_a",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "sadd_a",
+    "multi"
+   ],
+   "history_b": [
+    "watch_a",
+    "other_set_a",
+    "multi"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "sadd_a",
+    "multi"
+   ],
+   "history_b": [
+    "watch_a",
+    "sadd_a",
+    "multi",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "multi",
+    "get_a"
+   ],
+   "history_b": [
+    "set_a",
+    "watch_a",
+    "multi",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "sadd_a",
+    "multi",
+    "exec"
+   ],
+   "history_b": [
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "sadd_a",
+    "exec"
+   ],
+   "history_b": [
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "exec"
+   ],
+   "history_b": [
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "multi",
+    "sadd_a",
+    "other_set_a",
+    "exec"
+   ],
+   "history_b": [
+    "other_set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "multi",
+    "sadd_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "set_a",
+    "watch_a",
+    "multi",
+    "set_a"
+   ],
+   "history_b": [
+    "sadd_a",
+    "watch_a",
+    "multi",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "same_state",
+   "job_id": "job_f36059aa",
+   "history_a": [
+    "watch_a",
+    "multi",
+    "set_a"
+   ],
+   "history_b": [
+    "set_a",
+    "watch_a",
+    "multi",
+    "set_a"
+   ]
+  }
+ ],
+ [
+  "check_model",
+  {
+   "kind": "suspicious",
+   "job_id": "job_f36059aa",
+   "error": "^error",
+   "limit": 20
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_f36059aa",
+   "format": "text"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_f36059aa",
+   "format": "dot"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_2d725582",
+   "format": "text"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_2d725582",
+   "format": "dot"
+  }
+ ]
+]

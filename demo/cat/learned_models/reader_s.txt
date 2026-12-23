@@ -1,0 +1,45 @@
+8 states, inputs: blank, drop_reader, eof, line, partial; initial s0
+
+s0  (reached by: ε)
+  blank / out=\n -> s1
+  drop_reader / (reader gone) silent -> s2
+  eof / eof exit=0 out= -> s3
+  partial / out=abc -> s4
+  stays: line/out=abc\n
+
+s1  (reached by: blank)
+  drop_reader / (reader gone) silent -> s5
+  eof / eof exit=0 out= -> s3
+  line / out=abc\n -> s0
+  partial / out=abc -> s4
+  stays: blank/silent
+
+s2  (reached by: drop_reader)
+  blank / (reader gone) dead exit=141 out= -> s6
+  eof / (reader gone) eof exit=0 out= -> s7
+  line / (reader gone) dead exit=141 out= -> s6
+  partial / (reader gone) dead exit=141 out= -> s6
+  stays: drop_reader/(reader gone) silent
+
+s3  (reached by: eof)
+  drop_reader / (reader gone) stdin-closed exit=0 -> s7
+  stays: blank/stdin-closed exit=0, eof/stdin-closed exit=0, line/stdin-closed exit=0, partial/stdin-closed exit=0
+
+s4  (reached by: partial)
+  blank / out=\n -> s0
+  drop_reader / (reader gone) silent -> s2
+  eof / eof exit=0 out= -> s3
+  line / out=abc\n -> s0
+  stays: partial/out=abc
+
+s5  (reached by: blank drop_reader)
+  eof / (reader gone) eof exit=0 out= -> s7
+  line / (reader gone) dead exit=141 out= -> s6
+  partial / (reader gone) dead exit=141 out= -> s6
+  stays: blank/(reader gone) silent, drop_reader/(reader gone) silent
+
+s6  (reached by: drop_reader blank)
+  stays: blank/(reader gone) stdin-closed exit=141, drop_reader/(reader gone) exited exit=141, eof/(reader gone) stdin-closed exit=141, line/(reader gone) stdin-closed exit=141, partial/(reader gone) stdin-closed exit=141
+
+s7  (reached by: drop_reader eof)
+  stays: blank/(reader gone) stdin-closed exit=0, drop_reader/(reader gone) stdin-closed exit=0, eof/(reader gone) stdin-closed exit=0, line/(reader gone) stdin-closed exit=0, partial/(reader gone) stdin-closed exit=0

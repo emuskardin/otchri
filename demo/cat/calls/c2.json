@@ -1,0 +1,2 @@
+[["load_adapter", {"path": "$DEMO/cat_adapter.py", "config": {"flags": ["-s"]}}],
+ ["set_mapper", {"path": "$DEMO/cat_mapper.py"}]]

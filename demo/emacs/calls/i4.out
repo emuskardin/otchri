@@ -1,0 +1,591 @@
+=== load_adapter {"path": "demo/emacs/emacs_adapter.py", "config": {"text": "a", "read_only": true}}
+{
+ "adapter_id": "ad_7d705f62bc41",
+ "class": "Emacs",
+ "inputs": {
+  "c_c": "C-c, the prefix key for mode-specific commands (nothing is bound under it in fundamental mode)",
+  "c_g": "C-g, keyboard-quit",
+  "c_r": "C-r, backward incremental search",
+  "c_s": "C-s, forward incremental search",
+  "c_x": "C-x, the prefix key of the global ctl-x-map",
+  "key_a": "the key a",
+  "key_b": "the key b",
+  "key_h": "the key h (C-x h is mark-whole-buffer)",
+  "ret": "RET"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "msg": null,
+     "minibuffer": 0,
+     "pending": "C-c",
+     "text": "a",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_c": 6214
+    }
+   },
+   {
+    "raw": {
+     "msg": "Quit",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "a",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_g": 6215
+    }
+   },
+   {
+    "raw": {
+     "msg": "I-search backward: ",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "a",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": true,
+     "isearch_string": "",
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_r": 6216
+    }
+   },
+   {
+    "raw": {
+     "msg": "I-search: ",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "a",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": true,
+     "isearch_string": "",
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": true,
+     "alive": true
+    },
+    "runs": {
+     "c_s": 6217
+    }
+   },
+   {
+    "raw": {
+     "msg": null,
+     "minibuffer": 0,
+     "pending": "C-x",
+     "text": "a",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_x": 6218
+    }
+   },
+   {
+    "raw": {
+     "msg": "Buffer is read-only: #<buffer *scratch*>",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "a",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "key_a": 6219,
+     "key_b": 6220,
+     "key_h": 6221,
+     "ret": 6222
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/emacs/emacs_isearch_mapper.py"}
+{
+ "mapper_id": "mp_1d960247af31",
+ "traces": 455,
+ "distinct_outputs": 17,
+ "outputs": {
+  "isearch fwd ok empty pt=1": 402,
+  "isearch bwd failing str pt=1": 374,
+  "isearch bwd ok empty pt=1": 314,
+  "isearch bwd failing wrapped str pt=1": 313,
+  "isearch fwd ok str pt=2": 248,
+  "isearch fwd failing wrapped str pt=1": 206,
+  "isearch fwd failing str pt=2": 160,
+  "isearch fwd failing str pt=1": 135,
+  "isearch bwd ok str pt=1": 131,
+  "isearch fwd failing overwrapped str pt=2": 117,
+  "isearch fwd overwrapped str pt=2": 95,
+  "isearch bwd wrapped str pt=1": 80,
+  "isearch bwd failing wrapped str pt=2": 65,
+  "Quit pt=1": 52,
+  "Buffer is read-only: #<buffer *scratch*> pt=1": 31,
+  "isearch bwd failing str pt=2": 24,
+  "- pt=1": 4
+ },
+ "symbols_per_input": {
+  "c_c": 1,
+  "c_g": 7,
+  "c_r": 7,
+  "c_s": 7,
+  "c_x": 1,
+  "key_a": 10,
+  "key_b": 9,
+  "key_h": 1,
+  "ret": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["c_s", "key_a", "c_s", "c_s", "c_s", "key_b", "c_g", "c_g"]}
+{
+ "run_id": 6223,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "c_s",
+   "output": "isearch fwd ok empty pt=1"
+  },
+  {
+   "input": "key_a",
+   "output": "isearch fwd ok str pt=2"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd failing str pt=2"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd overwrapped str pt=2"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd failing overwrapped str pt=2"
+  },
+  {
+   "input": "key_b",
+   "output": "isearch fwd failing overwrapped str pt=2"
+  },
+  {
+   "input": "c_g",
+   "output": "isearch fwd overwrapped str pt=2"
+  },
+  {
+   "input": "c_g",
+   "output": "Quit pt=1"
+  }
+ ],
+ "wall_s": 0.789
+}
+=== run_word {"inputs": ["c_r", "key_a", "c_r", "c_r", "c_s", "key_a", "c_g"]}
+{
+ "run_id": 6224,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "c_r",
+   "output": "isearch bwd ok empty pt=1"
+  },
+  {
+   "input": "key_a",
+   "output": "isearch bwd failing str pt=1"
+  },
+  {
+   "input": "c_r",
+   "output": "isearch bwd wrapped str pt=1"
+  },
+  {
+   "input": "c_r",
+   "output": "isearch bwd failing wrapped str pt=1"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd overwrapped str pt=2"
+  },
+  {
+   "input": "key_a",
+   "output": "isearch fwd failing overwrapped str pt=2"
+  },
+  {
+   "input": "c_g",
+   "output": "isearch fwd overwrapped str pt=2"
+  }
+ ],
+ "wall_s": 0.705
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["c_s", "c_r", "key_a", "key_b", "c_g"], "limits": {"max_states": 120, "max_outputs": 120}, "oracle": {"walks_per_state": 40, "workers": 6}}
+{
+ "job_id": "job_e37784ca",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 3600}
+{
+ "job_id": "job_e37784ca",
+ "status": "done",
+ "summary": "done: 37 states after 16 rounds, 1498 live queries (2.8/s), 413 answered by stored traces, 8m49s, 6 workers",
+ "hypothesis_states": 37,
+ "system_queries": 1498,
+ "reused_from_store": 413,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 1480,
+   "passed": 1480,
+   "planned": 1480
+  }
+ },
+ "suspicious": {
+  "error_changes_state": 4,
+  "repeat_differs": 3
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== get_hypothesis {}
+37 states, inputs: c_g, c_r, c_s, key_a, key_b; initial s0
+
+s0  (reached by: ε)
+  c_r / isearch bwd ok empty pt=1 -> s1
+  c_s / isearch fwd ok empty pt=1 -> s2
+  stays: c_g/Quit pt=1, key_a/Buffer is read-only: #<buffer *scratch*> pt=1, key_b/Buffer is read-only: #<buffer *scratch*> pt=1
+
+s1  (reached by: c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok empty pt=1 -> s3
+  c_s / isearch fwd ok empty pt=1 -> s2
+  key_a / isearch bwd failing str pt=1 -> s4
+  key_b / isearch bwd failing str pt=1 -> s5
+
+s2  (reached by: c_s)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok empty pt=1 -> s1
+  c_s / isearch fwd ok empty pt=1 -> s6
+  key_a / isearch fwd ok str pt=2 -> s7
+  key_b / isearch fwd failing str pt=1 -> s8
+
+s3  (reached by: c_r c_r)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_s / isearch fwd ok empty pt=1 -> s9
+  key_a / isearch bwd failing str pt=1 -> s4
+  key_b / isearch bwd failing str pt=1 -> s5
+  stays: c_r/isearch bwd ok empty pt=1
+
+s4  (reached by: c_r key_a)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd ok str pt=2 -> s7
+  key_a / isearch bwd failing str pt=1 -> s5
+  key_b / isearch bwd failing str pt=1 -> s5
+
+s5  (reached by: c_r key_b)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd failing wrapped str pt=1 -> s11
+  c_s / isearch fwd failing str pt=1 -> s12
+  stays: key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s6  (reached by: c_s c_s)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_r / isearch bwd ok empty pt=1 -> s13
+  key_a / isearch fwd ok str pt=2 -> s7
+  key_b / isearch fwd failing str pt=1 -> s8
+  stays: c_s/isearch fwd ok empty pt=1
+
+s7  (reached by: c_s key_a)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=1 -> s14
+  c_s / isearch fwd failing str pt=2 -> s15
+  key_a / isearch fwd failing str pt=2 -> s16
+  key_b / isearch fwd failing str pt=2 -> s16
+
+s8  (reached by: c_s key_b)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_r / isearch bwd failing str pt=1 -> s17
+  c_s / isearch fwd failing wrapped str pt=1 -> s18
+  stays: key_a/isearch fwd failing str pt=1, key_b/isearch fwd failing str pt=1
+
+s9  (reached by: c_r c_r c_s)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd ok empty pt=1 -> s3
+  key_a / isearch fwd ok str pt=2 -> s7
+  key_b / isearch fwd failing str pt=1 -> s12
+  stays: c_s/isearch fwd ok empty pt=1
+
+s10  (reached by: c_r key_a c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd failing wrapped str pt=1 -> s19
+  c_s / isearch fwd overwrapped str pt=2 -> s20
+  key_a / isearch bwd failing wrapped str pt=1 -> s21
+  key_b / isearch bwd failing wrapped str pt=1 -> s21
+
+s11  (reached by: c_r key_b c_r)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_s / isearch fwd failing wrapped str pt=1 -> s22
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s12  (reached by: c_r key_b c_s)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd failing str pt=1 -> s5
+  c_s / isearch fwd failing wrapped str pt=1 -> s22
+  stays: key_a/isearch fwd failing str pt=1, key_b/isearch fwd failing str pt=1
+
+s13  (reached by: c_s c_s c_r)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_s / isearch fwd ok empty pt=1 -> s6
+  key_a / isearch bwd failing str pt=1 -> s23
+  key_b / isearch bwd failing str pt=1 -> s17
+  stays: c_r/isearch bwd ok empty pt=1
+
+s14  (reached by: c_s key_a c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd failing str pt=1 -> s24
+  c_s / isearch fwd ok str pt=2 -> s7
+  key_a / isearch bwd failing str pt=1 -> s25
+  key_b / isearch bwd failing str pt=1 -> s25
+
+s15  (reached by: c_s key_a c_s)
+  c_g / isearch fwd ok str pt=2 -> s7
+  c_r / isearch bwd ok str pt=1 -> s14
+  c_s / isearch fwd overwrapped str pt=2 -> s20
+  key_a / isearch fwd failing str pt=2 -> s16
+  key_b / isearch fwd failing str pt=2 -> s16
+
+s16  (reached by: c_s key_a key_a)
+  c_g / isearch fwd ok str pt=2 -> s7
+  c_r / isearch bwd failing str pt=2 -> s26
+  c_s / isearch fwd failing overwrapped str pt=2 -> s27
+  stays: key_a/isearch fwd failing str pt=2, key_b/isearch fwd failing str pt=2
+
+s17  (reached by: c_s key_b c_r)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_r / isearch bwd failing wrapped str pt=1 -> s28
+  c_s / isearch fwd failing str pt=1 -> s8
+  stays: key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s18  (reached by: c_s key_b c_s)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_r / isearch bwd failing wrapped str pt=1 -> s28
+  stays: c_s/isearch fwd failing wrapped str pt=1, key_a/isearch fwd failing wrapped str pt=1, key_b/isearch fwd failing wrapped str pt=1
+
+s19  (reached by: c_r key_a c_r c_r)
+  c_g / isearch bwd wrapped str pt=1 -> s10
+  c_r / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd overwrapped str pt=2 -> s20
+  key_a / isearch bwd failing wrapped str pt=1 -> s21
+  key_b / isearch bwd failing wrapped str pt=1 -> s21
+
+s20  (reached by: c_r key_a c_r c_s)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd failing overwrapped str pt=2 -> s29
+  key_a / isearch fwd failing overwrapped str pt=2 -> s30
+  key_b / isearch fwd failing overwrapped str pt=2 -> s30
+
+s21  (reached by: c_r key_a c_r key_a)
+  c_g / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd failing wrapped str pt=1 -> s31
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s22  (reached by: c_r key_b c_r c_s)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd failing wrapped str pt=1 -> s11
+  stays: c_s/isearch fwd failing wrapped str pt=1, key_a/isearch fwd failing wrapped str pt=1, key_b/isearch fwd failing wrapped str pt=1
+
+s23  (reached by: c_s c_s c_r key_a)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_r / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd ok str pt=2 -> s7
+  key_a / isearch bwd failing str pt=1 -> s17
+  key_b / isearch bwd failing str pt=1 -> s17
+
+s24  (reached by: c_s key_a c_r c_r)
+  c_g / isearch bwd ok str pt=1 -> s14
+  c_r / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd ok str pt=2 -> s7
+  key_a / isearch bwd failing str pt=1 -> s25
+  key_b / isearch bwd failing str pt=1 -> s25
+
+s25  (reached by: c_s key_a c_r key_a)
+  c_g / isearch bwd ok str pt=1 -> s14
+  c_r / isearch bwd failing wrapped str pt=1 -> s32
+  c_s / isearch fwd failing str pt=1 -> s33
+  stays: key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s26  (reached by: c_s key_a key_a c_r)
+  c_g / isearch fwd ok str pt=2 -> s7
+  c_r / isearch bwd failing wrapped str pt=2 -> s34
+  c_s / isearch fwd failing str pt=2 -> s16
+  stays: key_a/isearch bwd failing str pt=2, key_b/isearch bwd failing str pt=2
+
+s27  (reached by: c_s key_a key_a c_s)
+  c_g / isearch fwd ok str pt=2 -> s7
+  c_r / isearch bwd failing wrapped str pt=2 -> s34
+  stays: c_s/isearch fwd failing overwrapped str pt=2, key_a/isearch fwd failing overwrapped str pt=2, key_b/isearch fwd failing overwrapped str pt=2
+
+s28  (reached by: c_s key_b c_r c_r)
+  c_g / isearch fwd ok empty pt=1 -> s2
+  c_s / isearch fwd failing wrapped str pt=1 -> s18
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s29  (reached by: c_r key_a c_r c_s c_s)
+  c_g / isearch fwd overwrapped str pt=2 -> s20
+  c_r / isearch bwd wrapped str pt=1 -> s10
+  c_s / isearch fwd overwrapped str pt=2 -> s20
+  key_a / isearch fwd failing overwrapped str pt=2 -> s30
+  key_b / isearch fwd failing overwrapped str pt=2 -> s30
+
+s30  (reached by: c_r key_a c_r c_s key_a)
+  c_g / isearch fwd overwrapped str pt=2 -> s20
+  c_r / isearch bwd failing wrapped str pt=2 -> s35
+  stays: c_s/isearch fwd failing overwrapped str pt=2, key_a/isearch fwd failing overwrapped str pt=2, key_b/isearch fwd failing overwrapped str pt=2
+
+s31  (reached by: c_r key_a c_r key_a c_s)
+  c_g / isearch bwd wrapped str pt=1 -> s10
+  c_r / isearch bwd failing wrapped str pt=1 -> s21
+  stays: c_s/isearch fwd failing wrapped str pt=1, key_a/isearch fwd failing wrapped str pt=1, key_b/isearch fwd failing wrapped str pt=1
+
+s32  (reached by: c_s key_a c_r key_a c_r)
+  c_g / isearch bwd ok str pt=1 -> s14
+  c_s / isearch fwd failing wrapped str pt=1 -> s36
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s33  (reached by: c_s key_a c_r key_a c_s)
+  c_g / isearch bwd ok str pt=1 -> s14
+  c_r / isearch bwd failing str pt=1 -> s25
+  c_s / isearch fwd failing wrapped str pt=1 -> s36
+  stays: key_a/isearch fwd failing str pt=1, key_b/isearch fwd failing str pt=1
+
+s34  (reached by: c_s key_a key_a c_r c_r)
+  c_g / isearch fwd ok str pt=2 -> s7
+  c_s / isearch fwd failing overwrapped str pt=2 -> s27
+  stays: c_r/isearch bwd failing wrapped str pt=2, key_a/isearch bwd failing wrapped str pt=2, key_b/isearch bwd failing wrapped str pt=2
+
+s35  (reached by: c_r key_a c_r c_s key_a c_r)
+  c_g / isearch fwd overwrapped str pt=2 -> s20
+  c_s / isearch fwd failing overwrapped str pt=2 -> s30
+  stays: c_r/isearch bwd failing wrapped str pt=2, key_a/isearch bwd failing wrapped str pt=2, key_b/isearch bwd failing wrapped str pt=2
+
+s36  (reached by: c_s key_a c_r key_a c_r c_s)
+  c_g / isearch bwd ok str pt=1 -> s14
+  c_r / isearch bwd failing wrapped str pt=1 -> s32
+  stays: c_s/isearch fwd failing wrapped str pt=1, key_a/isearch fwd failing wrapped str pt=1, key_b/isearch fwd failing wrapped str pt=1
+=== start_learning {"verify": "job_e37784ca", "oracle": {"walks_per_state": 100, "workers": 6}}
+{
+ "job_id": "job_e18a170e",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_e37784ca",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 3600}
+{
+ "job_id": "job_e18a170e",
+ "status": "verified",
+ "summary": "verified: 37 states after 1 round, 3242 live queries (2.9/s), 458 answered by stored traces, 18m24s, 6 workers",
+ "hypothesis_states": 37,
+ "system_queries": 3242,
+ "reused_from_store": 458,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 3700,
+   "passed": 3700,
+   "planned": 3700
+  }
+ },
+ "verification": {
+  "source_job": "job_e37784ca",
+  "stored_evidence_only": false
+ },
+ "suspicious": {
+  "error_changes_state": 4,
+  "repeat_differs": 3
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

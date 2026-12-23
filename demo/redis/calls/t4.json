@@ -1,0 +1,4 @@
+[["load_adapter", {"path": "$DEMO/redis_adapter.py", "config": {}}],
+ ["set_mapper", {"path": "$DEMO/redis_mapper.py"}],
+ ["query_model", {"kind": "predict", "job_id": "job_017ba041", "inputs": ["watch_a", "multi", "get_a", "exec", "other_del_a"]}],
+ ["run_word", {"inputs": ["watch_a", "multi", "get_a", "exec", "other_del_a"]}]]

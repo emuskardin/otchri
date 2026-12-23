@@ -1,0 +1,16 @@
+[
+ [
+  "record_finding",
+  {
+   "kind": "retracted",
+   "candidate_id": [
+    "c11"
+   ],
+   "detail": "A control, not a finding: I claimed 'a nil array needs a SET that answered ok (own or the other client's)' to see that the check can fail. Witness watch_a sadd_a multi exec: a SADD that creates the set is a write and dirties the watch. Replayed on Redis: reproduced. Redis is right, the claim was too narrow on purpose."
+  }
+ ],
+ [
+  "project_summary",
+  {}
+ ]
+]

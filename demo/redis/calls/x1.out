@@ -1,0 +1,754 @@
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_28abf1ed72c3",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "conn_reset": "RESET: put the connection back to its start (drops MULTI and the watches, keeps the data); answers +RESET",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "flushall": "FLUSHALL: empty the database; inside MULTI it is queued and runs at EXEC",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "other_del_a": "DEL a on the second connection (another client)",
+  "other_set_a": "SET a 1 on the second connection (another client); changes a key the first connection watches",
+  "sadd_a": "SADD a 1: adds to a set (an absent key becomes one); on a string it fails with WRONGTYPE, in MULTI only at EXEC",
+  "set_a": "SET a 1",
+  "set_nx": "SET a 1 NX: writes only if the key is absent; answers OK, or nil when it did nothing",
+  "set_xx": "SET a 1 XX: writes only if the key is present; answers OK, or nil when it did nothing",
+  "unwatch": "UNWATCH: forget the watched key and the dirty flag; inside MULTI it is only queued",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 73707
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "RESET"
+    },
+    "runs": {
+     "conn_reset": 73708
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 73709,
+     "other_del_a": 73715
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 73710
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 73711
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "flushall": 73712,
+     "multi": 73714,
+     "other_set_a": 73716,
+     "set_a": 73718,
+     "set_nx": 73719,
+     "unwatch": 73721,
+     "watch_a": 73722
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 73713,
+     "set_xx": 73720
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 1
+    },
+    "runs": {
+     "sadd_a": 73717
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 16,
+ "distinct_outputs": 8,
+ "outputs": {
+  "ok": 7,
+  "int 0": 2,
+  "nil": 2,
+  "error ERR wrong number of arguments for 'set' command": 1,
+  "simple RESET": 1,
+  "error ERR DISCARD without MULTI": 1,
+  "error ERR EXEC without MULTI": 1,
+  "int 1": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "conn_reset": 1,
+  "del_a": 1,
+  "discard": 1,
+  "exec": 1,
+  "flushall": 1,
+  "get_a": 1,
+  "multi": 1,
+  "other_del_a": 1,
+  "other_set_a": 1,
+  "sadd_a": 1,
+  "set_a": 1,
+  "set_nx": 1,
+  "set_xx": 1,
+  "unwatch": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["sadd_a", "sadd_a"]}
+{
+ "run_id": 73723,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "sadd_a",
+   "output": "int 0"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["set_a", "sadd_a"]}
+{
+ "run_id": 73724,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "error WRONGTYPE Operation against a key holding the wrong kind of value"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "get_a"]}
+{
+ "run_id": 73725,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "get_a",
+   "output": "error WRONGTYPE Operation against a key holding the wrong kind of value"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "set_a", "get_a"]}
+{
+ "run_id": 73726,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "del_a", "get_a"]}
+{
+ "run_id": 73727,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "del_a",
+   "output": "int 1"
+  },
+  {
+   "input": "get_a",
+   "output": "nil"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["multi", "sadd_a", "exec"]}
+{
+ "run_id": 73728,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["set_a", "multi", "sadd_a", "exec"]}
+{
+ "run_id": 73729,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["set_a", "multi", "sadd_a", "exec", "get_a"]}
+{
+ "run_id": 73730,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["set_a", "multi", "sadd_a", "del_a", "exec", "get_a"]}
+{
+ "run_id": 73731,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "del_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  },
+  {
+   "input": "get_a",
+   "output": "nil"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["set_a", "multi", "del_a", "sadd_a", "exec", "get_a"]}
+{
+ "run_id": 73732,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "del_a",
+   "output": "queued"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  },
+  {
+   "input": "get_a",
+   "output": "error WRONGTYPE Operation against a key holding the wrong kind of value"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["multi", "sadd_a", "get_a", "exec", "get_a"]}
+{
+ "run_id": 73733,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  },
+  {
+   "input": "get_a",
+   "output": "error WRONGTYPE Operation against a key holding the wrong kind of value"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "multi", "get_a", "exec", "get_a"]}
+{
+ "run_id": 73734,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  },
+  {
+   "input": "get_a",
+   "output": "error WRONGTYPE Operation against a key holding the wrong kind of value"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "multi", "set_a", "get_a", "exec", "get_a"]}
+{
+ "run_id": 73735,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "set_a",
+   "output": "queued"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "multi", "get_a", "set_a", "exec", "get_a"]}
+{
+ "run_id": 73736,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "set_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["multi", "bad", "sadd_a", "exec"]}
+{
+ "run_id": 73737,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "bad",
+   "output": "error ERR wrong number of arguments for 'set' command"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "error EXECABORT Transaction discarded because of previous errors."
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["set_a", "multi", "bad", "del_a", "exec", "get_a"]}
+{
+ "run_id": 73738,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "bad",
+   "output": "error ERR wrong number of arguments for 'set' command"
+  },
+  {
+   "input": "del_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "error EXECABORT Transaction discarded because of previous errors."
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.002
+}
+=== run_word {"inputs": ["set_a", "multi", "sadd_a", "discard", "get_a"]}
+{
+ "run_id": 73739,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "discard",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "val 1"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["set_a", "multi", "sadd_a", "exec", "exec"]}
+{
+ "run_id": 73740,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  },
+  {
+   "input": "exec",
+   "output": "error ERR EXEC without MULTI"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["multi", "sadd_a", "sadd_a", "exec", "get_a"]}
+{
+ "run_id": 73741,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  },
+  {
+   "input": "get_a",
+   "output": "error WRONGTYPE Operation against a key holding the wrong kind of value"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["set_a", "multi", "sadd_a", "sadd_a", "exec"]}
+{
+ "run_id": 73742,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "set_a",
+   "output": "ok"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array with error"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["multi", "get_a", "sadd_a", "exec"]}
+{
+ "run_id": 73743,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "get_a",
+   "output": "queued"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "multi", "sadd_a", "exec"]}
+{
+ "run_id": 73744,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  }
+ ],
+ "wall_s": 0.001
+}
+=== run_word {"inputs": ["sadd_a", "multi", "del_a", "exec", "sadd_a"]}
+{
+ "run_id": 73745,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  },
+  {
+   "input": "multi",
+   "output": "ok"
+  },
+  {
+   "input": "del_a",
+   "output": "queued"
+  },
+  {
+   "input": "exec",
+   "output": "array ok"
+  },
+  {
+   "input": "sadd_a",
+   "output": "int 1"
+  }
+ ],
+ "wall_s": 0.001
+}

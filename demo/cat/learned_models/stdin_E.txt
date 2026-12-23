@@ -1,0 +1,8 @@
+2 states, inputs: blank, crblank, eof, line, partial, special; initial s0
+
+s0  (reached by: ε)
+  eof / eof exit=0 out= -> s1
+  stays: blank/out=$\n, crblank/out=^M$\n, line/out=abc$\n, partial/out=abc, special/out=a\tb\r\x01\xc3\xa9$\n
+
+s1  (reached by: eof)
+  stays: blank/stdin-closed exit=0, crblank/stdin-closed exit=0, eof/stdin-closed exit=0, line/stdin-closed exit=0, partial/stdin-closed exit=0, special/stdin-closed exit=0

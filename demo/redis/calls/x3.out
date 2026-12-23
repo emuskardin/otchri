@@ -1,0 +1,453 @@
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_28abf1ed72c3",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "conn_reset": "RESET: put the connection back to its start (drops MULTI and the watches, keeps the data); answers +RESET",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "flushall": "FLUSHALL: empty the database; inside MULTI it is queued and runs at EXEC",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "other_del_a": "DEL a on the second connection (another client)",
+  "other_set_a": "SET a 1 on the second connection (another client); changes a key the first connection watches",
+  "sadd_a": "SADD a 1: adds to a set (an absent key becomes one); on a string it fails with WRONGTYPE, in MULTI only at EXEC",
+  "set_a": "SET a 1",
+  "set_nx": "SET a 1 NX: writes only if the key is absent; answers OK, or nil when it did nothing",
+  "set_xx": "SET a 1 XX: writes only if the key is present; answers OK, or nil when it did nothing",
+  "unwatch": "UNWATCH: forget the watched key and the dirty flag; inside MULTI it is only queued",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 73746
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "RESET"
+    },
+    "runs": {
+     "conn_reset": 73747
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 73748,
+     "other_del_a": 73754
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 73749
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 73750
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "flushall": 73751,
+     "multi": 73753,
+     "other_set_a": 73755,
+     "set_a": 73757,
+     "set_nx": 73758,
+     "unwatch": 73760,
+     "watch_a": 73761
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 73752,
+     "set_xx": 73759
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 1
+    },
+    "runs": {
+     "sadd_a": 73756
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 55,
+ "distinct_outputs": 14,
+ "outputs": {
+  "ok": 43,
+  "queued": 26,
+  "int 1": 13,
+  "array with error": 8,
+  "array ok": 7,
+  "nil": 6,
+  "error WRONGTYPE Operation against a key holding the wrong kind of value": 6,
+  "val 1": 6,
+  "int 0": 5,
+  "error ERR wrong number of arguments for 'set' command": 4,
+  "error ERR EXEC without MULTI": 3,
+  "simple RESET": 2,
+  "error ERR DISCARD without MULTI": 2,
+  "error EXECABORT Transaction discarded because of previous errors.": 2
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "conn_reset": 1,
+  "del_a": 3,
+  "discard": 2,
+  "exec": 4,
+  "flushall": 1,
+  "get_a": 4,
+  "multi": 1,
+  "other_del_a": 1,
+  "other_set_a": 1,
+  "sadd_a": 4,
+  "set_a": 2,
+  "set_nx": 1,
+  "set_xx": 1,
+  "unwatch": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["set_a", "sadd_a", "get_a", "del_a", "multi", "exec", "discard", "bad"], "limits": {"max_states": 200, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}
+{
+ "job_id": "job_4a062930",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_4a062930",
+ "status": "done",
+ "summary": "done: 27 states after 15 rounds, 4477 live queries (294.0/s), 235 answered by stored traces, 15s, 4 workers",
+ "hypothesis_states": 27,
+ "system_queries": 4477,
+ "reused_from_store": 235,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 3915,
+   "passed": 3915,
+   "planned": 3915
+  }
+ },
+ "suspicious": {
+  "error_changes_state": 2
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== get_hypothesis {}
+27 states, inputs: bad, del_a, discard, exec, get_a, multi, sadd_a, set_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  sadd_a / int 1 -> s2
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil
+
+s1  (reached by: multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array empty -> s0
+  get_a / queued -> s5
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested
+
+s2  (reached by: sadd_a)
+  del_a / int 1 -> s0
+  multi / ok -> s8
+  set_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0
+
+s3  (reached by: set_a)
+  del_a / int 1 -> s0
+  multi / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok
+
+s4  (reached by: multi bad)
+  discard / ok -> s0
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s0
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s5  (reached by: multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array ok -> s0
+  sadd_a / queued -> s6
+  set_a / queued -> s7
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s6  (reached by: multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s2
+  get_a / queued -> s10
+  set_a / queued -> s7
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s7  (reached by: multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s3
+  sadd_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s8  (reached by: sadd_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array empty -> s2
+  get_a / queued -> s14
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested
+
+s9  (reached by: set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array empty -> s3
+  get_a / queued -> s19
+  sadd_a / queued -> s20
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested
+
+s10  (reached by: multi sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s2
+  set_a / queued -> s11
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s11  (reached by: multi set_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s21
+  discard / ok -> s0
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s12  (reached by: sadd_a multi bad)
+  discard / ok -> s2
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s2
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s13  (reached by: sadd_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array ok -> s0
+  sadd_a / queued -> s15
+  set_a / queued -> s16
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s14  (reached by: sadd_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s2
+  set_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s15  (reached by: sadd_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s2
+  get_a / queued -> s14
+  set_a / queued -> s16
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s16  (reached by: sadd_a multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s13
+  discard / ok -> s2
+  exec / array ok -> s3
+  sadd_a / queued -> s23
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s17  (reached by: set_a multi bad)
+  discard / ok -> s3
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s18  (reached by: set_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array ok -> s0
+  sadd_a / queued -> s24
+  set_a / queued -> s19
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s19  (reached by: set_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s3
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued
+
+s20  (reached by: set_a multi sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s21  (reached by: multi sadd_a get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array with error -> s0
+  sadd_a / queued -> s10
+  set_a / queued -> s11
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s22  (reached by: sadd_a multi get_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  discard / ok -> s2
+  exec / array with error -> s0
+  sadd_a / queued -> s14
+  set_a / queued -> s23
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s23  (reached by: sadd_a multi get_a set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s12
+  del_a / queued -> s22
+  discard / ok -> s2
+  exec / array with error -> s3
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued
+
+s24  (reached by: set_a multi del_a sadd_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s18
+  discard / ok -> s3
+  exec / array ok -> s2
+  get_a / queued -> s26
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued
+
+s25  (reached by: set_a multi sadd_a del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  discard / ok -> s3
+  exec / array with error -> s0
+  sadd_a / queued -> s26
+  set_a / queued -> s20
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested
+
+s26  (reached by: set_a multi del_a sadd_a get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s17
+  del_a / queued -> s25
+  discard / ok -> s3
+  exec / array with error -> s2
+  set_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued
+=== start_learning {"verify": "job_4a062930", "limits": {"max_states": 200, "max_outputs": 40}, "oracle": {"walks_per_state": 400, "workers": 4}}
+{
+ "job_id": "job_351fe449",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_4a062930",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_351fe449",
+ "status": "verified",
+ "summary": "verified: 27 states after 1 round, 9988 live queries (298.3/s), 812 answered by stored traces, 33s, 4 workers",
+ "hypothesis_states": 27,
+ "system_queries": 9988,
+ "reused_from_store": 812,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 10800,
+   "passed": 10800,
+   "planned": 10800
+  }
+ },
+ "verification": {
+  "source_job": "job_4a062930",
+  "stored_evidence_only": false
+ },
+ "suspicious": {
+  "error_changes_state": 2
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

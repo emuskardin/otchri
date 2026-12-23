@@ -1,0 +1,1129 @@
+=== load_adapter {"path": "demo/emacs/emacs_adapter.py", "config": {"text": "ab\nab\n", "read_only": true}}
+{
+ "adapter_id": "ad_71e6a3f02c5f",
+ "class": "Emacs",
+ "inputs": {
+  "c_c": "C-c, the prefix key for mode-specific commands (nothing is bound under it in fundamental mode)",
+  "c_g": "C-g, keyboard-quit",
+  "c_r": "C-r, backward incremental search",
+  "c_s": "C-s, forward incremental search",
+  "c_x": "C-x, the prefix key of the global ctl-x-map",
+  "key_a": "the key a",
+  "key_b": "the key b",
+  "key_h": "the key h (C-x h is mark-whole-buffer)",
+  "ret": "RET"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "msg": null,
+     "minibuffer": 0,
+     "pending": "C-c",
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_c": 2680
+    }
+   },
+   {
+    "raw": {
+     "msg": "Quit",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_g": 2681
+    }
+   },
+   {
+    "raw": {
+     "msg": "I-search backward: ",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": true,
+     "isearch_string": "",
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_r": 2682
+    }
+   },
+   {
+    "raw": {
+     "msg": "I-search: ",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": true,
+     "isearch_string": "",
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": true,
+     "alive": true
+    },
+    "runs": {
+     "c_s": 2683
+    }
+   },
+   {
+    "raw": {
+     "msg": null,
+     "minibuffer": 0,
+     "pending": "C-x",
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_x": 2684
+    }
+   },
+   {
+    "raw": {
+     "msg": "Buffer is read-only: #<buffer *scratch*>",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "key_a": 2685,
+     "key_b": 2686,
+     "key_h": 2687,
+     "ret": 2688
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/emacs/emacs_isearch_mapper.py"}
+{
+ "mapper_id": "mp_1d960247af31",
+ "traces": 9,
+ "distinct_outputs": 5,
+ "outputs": {
+  "Buffer is read-only: #<buffer *scratch*> pt=1": 4,
+  "- pt=1": 2,
+  "Quit pt=1": 1,
+  "isearch bwd ok empty pt=1": 1,
+  "isearch fwd ok empty pt=1": 1
+ },
+ "symbols_per_input": {
+  "c_c": 1,
+  "c_g": 1,
+  "c_r": 1,
+  "c_s": 1,
+  "c_x": 1,
+  "key_a": 1,
+  "key_b": 1,
+  "key_h": 1,
+  "ret": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["c_s", "ret", "key_a", "c_s", "ret", "c_r", "ret"]}
+{
+ "run_id": 2689,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "c_s",
+   "output": "isearch fwd ok empty pt=1"
+  },
+  {
+   "input": "ret",
+   "output": "- pt=1"
+  },
+  {
+   "input": "key_a",
+   "output": "Buffer is read-only: #<buffer *scratch*> pt=1"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd ok empty pt=1"
+  },
+  {
+   "input": "ret",
+   "output": "- pt=1"
+  },
+  {
+   "input": "c_r",
+   "output": "isearch bwd ok empty pt=1"
+  },
+  {
+   "input": "ret",
+   "output": "- pt=1"
+  }
+ ],
+ "wall_s": 0.709
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["c_s", "c_r", "key_a", "key_b", "c_g", "ret"], "limits": {"max_states": 80, "max_outputs": 120}, "oracle": {"walks_per_state": 40, "workers": 6}}
+{
+ "job_id": "job_b8a3b8d5",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 3000}
+{
+ "job_id": "job_b8a3b8d5",
+ "status": "needs_refinement",
+ "summary": "needs_refinement: 93 states after 22 rounds, 1284 live queries (1.2/s), 31 answered by stored traces, 17m42s, 6 workers",
+ "hypothesis_states": 93,
+ "system_queries": 1284,
+ "reused_from_store": 31,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": {
+   "completed": 0,
+   "passed": 0,
+   "planned": 3691
+  }
+ },
+ "refinement_report": {
+  "kind": "state_budget",
+  "max_states": 80,
+  "states": 93,
+  "distinct_outputs": 84,
+  "outputs_seen_once": 0,
+  "symbols_per_input": {
+   "key_b": 38,
+   "key_a": 33,
+   "c_r": 29,
+   "c_s": 29,
+   "c_g": 20,
+   "ret": 18
+  },
+  "examples": [
+   {
+    "input": "key_b",
+    "distinct_symbols": 38,
+    "symbols": [
+     "Buffer is read-only: #<buffer *scratch*> pt=1",
+     "Buffer is read-only: #<buffer *scratch*> pt=2"
+    ],
+    "raw_diff": [
+     {
+      "path": "point",
+      "a": 1,
+      "b": 2
+     }
+    ],
+    "changes_mapper_ignores": 0
+   },
+   {
+    "input": "key_a",
+    "distinct_symbols": 33,
+    "symbols": [
+     "Buffer is read-only: #<buffer *scratch*> pt=2",
+     "Buffer is read-only: #<buffer *scratch*> pt=3"
+    ],
+    "raw_diff": [
+     {
+      "path": "point",
+      "a": 2,
+      "b": 3
+     }
+    ],
+    "changes_mapper_ignores": 0
+   },
+   {
+    "input": "c_r",
+    "distinct_symbols": 29,
+    "symbols": [
+     "isearch bwd ok empty pt=1",
+     "isearch bwd ok empty pt=2"
+    ],
+    "raw_diff": [
+     {
+      "path": "point",
+      "a": 1,
+      "b": 2
+     }
+    ],
+    "changes_mapper_ignores": 0
+   }
+  ],
+  "deepest_states": {
+   "access_words": [
+    [
+     "c_s",
+     "key_b",
+     "c_s",
+     "ret",
+     "c_r",
+     "key_a",
+     "c_r",
+     "c_r",
+     "c_r",
+     "c_s",
+     "c_r"
+    ],
+    [
+     "c_s",
+     "key_b",
+     "c_s",
+     "ret",
+     "c_r",
+     "key_a",
+     "c_r",
+     "c_r",
+     "c_r",
+     "c_s",
+     "key_a"
+    ],
+    [
+     "c_s",
+     "key_b",
+     "c_s",
+     "ret",
+     "c_r",
+     "key_a",
+     "c_r",
+     "c_r",
+     "c_r",
+     "c_s"
+    ]
+   ],
+   "input_counts": {
+    "c_r": 13,
+    "c_s": 9,
+    "key_a": 4,
+    "key_b": 3,
+    "ret": 3
+   },
+   "repeated": {
+    "c_r": 3
+   }
+  },
+  "pumps": [
+   {
+    "segment": [
+     "c_r"
+    ],
+    "start": "s85",
+    "access": [
+     "c_s",
+     "key_b",
+     "c_s",
+     "ret",
+     "c_s",
+     "c_s",
+     "key_a"
+    ],
+    "length": 8,
+    "tail": 7,
+    "cycle": 1,
+    "chain": [
+     "s85",
+     "s66",
+     "s65",
+     "s43",
+     "s17",
+     "s41",
+     "s62",
+     "s63"
+    ],
+    "segment_outputs": "changing",
+    "outputs_along": [
+     "isearch bwd failing str pt=6",
+     "isearch bwd ok empty pt=6",
+     "isearch bwd ok str pt=5",
+     "isearch bwd ok str pt=2",
+     "isearch bwd failing str pt=2",
+     "isearch bwd wrapped str pt=5"
+    ],
+    "undone_by": null
+   },
+   {
+    "segment": [
+     "c_r",
+     "key_a",
+     "key_b",
+     "c_s",
+     "ret"
+    ],
+    "start": "s0",
+    "access": [],
+    "length": 5,
+    "tail": 4,
+    "cycle": 1,
+    "chain": [
+     "s0",
+     "s19",
+     "s44",
+     "s35",
+     "s16"
+    ],
+    "segment_outputs": "changing",
+    "outputs_along": [
+     "isearch bwd ok empty pt=1 isearch bwd failing str pt=1 isearch bwd failing str pt=1 isearch fwd ok str pt=3 Mark saved where search started pt=3",
+     "isearch bwd ok empty pt=3 isearch fwd ok str pt=5 isearch fwd ok str pt=6 isearch fwd failing str pt=6 Mark saved where search started pt=6",
+     "isearch bwd ok empty pt=6 isearch bwd ok str pt=4 isearch bwd ok str pt=4 isearch fwd ok str pt=5 Mark saved where search started pt=5",
+     "isearch bwd ok empty pt=5 isearch bwd ok str pt=4 isearch bwd ok str pt=1 isearch fwd ok str pt=2 Mark saved where search started pt=2",
+     "isearch bwd ok empty pt=2 isearch bwd ok str pt=1 isearch bwd failing str pt=1 isearch fwd ok str pt=2 - pt=2"
+    ],
+    "undone_by": null
+   },
+   {
+    "segment": [
+     "c_r",
+     "key_a",
+     "ret"
+    ],
+    "start": "s4",
+    "access": [
+     "c_r",
+     "key_b"
+    ],
+    "length": 5,
+    "tail": 4,
+    "cycle": 1,
+    "chain": [
+     "s4",
+     "s52",
+     "s23",
+     "s10",
+     "s26"
+    ],
+    "segment_outputs": "changing",
+    "outputs_along": [
+     "isearch bwd wrapped str pt=5 isearch bwd failing wrapped str pt=5 Mark saved where search started pt=5",
+     "isearch bwd ok empty pt=5 isearch bwd ok str pt=4 Mark saved where search started pt=4",
+     "isearch bwd ok empty pt=4 isearch bwd ok str pt=1 Mark saved where search started pt=1",
+     "isearch bwd ok empty pt=1 isearch bwd failing str pt=1 - pt=1",
+     "isearch bwd ok empty pt=1 isearch bwd failing str pt=1 - pt=1"
+    ],
+    "undone_by": null
+   }
+  ],
+  "cause": "unbounded_state",
+  "explanation": "The outputs look stable (84 symbols, 0 seen only once), yet repeating ['c_r'] from ['c_s', 'key_b', 'c_s', 'ret', 'c_s', 'c_s', 'key_a'] reaches 8 distinct states in a row (segment outputs changing): the system, as the adapter drives it, probably counts something without bound. Learning assumes a finite-state (regular) system; a counter or a stack is not one, so a larger state budget or a coarser mapper will not converge.",
+  "next": "Run diagnose_growth(job_id) to confirm the counter on the system and see which raw field counts. A counter or stack has two fixes: drop the inputs that drive it, or bound it. Use start_learning(checks={'bounds': [...]}) when individual inputs determine the count. Otherwise track the count in the adapter and skip the input past a small bound, then load_adapter and start_learning."
+ }
+}
+=== get_hypothesis {}
+93 states, inputs: c_g, c_r, c_s, key_a, key_b, ret; initial s0
+
+s0  (reached by: ε)
+  c_r / isearch bwd ok empty pt=1 -> s1
+  c_s / isearch fwd ok empty pt=1 -> s2
+  stays: c_g/Quit pt=1, key_a/Buffer is read-only: #<buffer *scratch*> pt=1, key_b/Buffer is read-only: #<buffer *scratch*> pt=1, ret/Buffer is read-only: #<buffer *scratch*> pt=1
+
+s1  (reached by: c_r)
+  c_g / Quit pt=1 -> s0
+  c_s / isearch fwd ok empty pt=1 -> s2
+  key_a / isearch bwd failing str pt=1 -> s3
+  key_b / isearch bwd failing str pt=1 -> s4
+  ret / - pt=1 -> s0
+  stays: c_r/isearch bwd ok empty pt=1
+
+s2  (reached by: c_s)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok empty pt=1 -> s1
+  key_a / isearch fwd ok str pt=2 -> s5
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=1 -> s0
+  stays: c_s/isearch fwd ok empty pt=1
+
+s3  (reached by: c_r key_a)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd wrapped str pt=4 -> s7
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s8
+  key_b / isearch bwd failing str pt=1 -> s9
+  ret / - pt=1 -> s10
+
+s4  (reached by: c_r key_b)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd wrapped str pt=5 -> s11
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=1 -> s8
+  key_b / isearch bwd failing str pt=1 -> s8
+  ret / - pt=1 -> s12
+
+s5  (reached by: c_s key_a)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=1 -> s13
+  c_s / isearch fwd ok str pt=5 -> s14
+  key_a / isearch fwd failing str pt=2 -> s15
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / Mark saved where search started pt=2 -> s16
+
+s6  (reached by: c_s key_b)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=2 -> s17
+  c_s / isearch fwd ok str pt=6 -> s18
+  ret / Mark saved where search started pt=3 -> s19
+  stays: key_a/isearch fwd failing str pt=3, key_b/isearch fwd failing str pt=3
+
+s7  (reached by: c_r key_a c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd wrapped str pt=1 -> s20
+  c_s / isearch fwd overwrapped str pt=5 -> s21
+  key_a / isearch bwd failing wrapped str pt=4 -> s22
+  key_b / isearch bwd failing wrapped str pt=4 -> s22
+  ret / Mark saved where search started pt=4 -> s23
+
+s8  (reached by: c_r key_a key_a)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd failing wrapped str pt=1 -> s24
+  c_s / isearch fwd failing str pt=1 -> s25
+  ret / - pt=1 -> s26
+  stays: key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s9  (reached by: c_r key_a key_b)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd wrapped str pt=4 -> s22
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=1 -> s8
+  key_b / isearch bwd failing str pt=1 -> s8
+  ret / - pt=1 -> s12
+
+s10  (reached by: c_r key_a ret)
+  c_r / isearch bwd ok empty pt=1 -> s13
+  c_s / isearch fwd ok empty pt=1 -> s27
+  stays: c_g/Quit pt=1, key_a/Buffer is read-only: #<buffer *scratch*> pt=1, key_b/Buffer is read-only: #<buffer *scratch*> pt=1, ret/Buffer is read-only: #<buffer *scratch*> pt=1
+
+s11  (reached by: c_r key_b c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd wrapped str pt=2 -> s28
+  c_s / isearch fwd overwrapped str pt=6 -> s18
+  key_a / isearch bwd failing wrapped str pt=5 -> s29
+  key_b / isearch bwd failing wrapped str pt=5 -> s29
+  ret / Mark saved where search started pt=5 -> s30
+
+s12  (reached by: c_r key_b ret)
+  c_r / isearch bwd ok empty pt=1 -> s13
+  c_s / isearch fwd ok empty pt=1 -> s31
+  stays: c_g/Quit pt=1, key_a/Buffer is read-only: #<buffer *scratch*> pt=1, key_b/Buffer is read-only: #<buffer *scratch*> pt=1, ret/Buffer is read-only: #<buffer *scratch*> pt=1
+
+s13  (reached by: c_s key_a c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd failing str pt=1 -> s3
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s32
+  key_b / isearch bwd failing str pt=1 -> s9
+  ret / - pt=1 -> s10
+
+s14  (reached by: c_s key_a c_s)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=4 -> s33
+  key_a / isearch fwd failing str pt=5 -> s34
+  key_b / isearch fwd ok str pt=6 -> s18
+  ret / Mark saved where search started pt=5 -> s35
+  stays: c_s/isearch fwd failing str pt=5
+
+s15  (reached by: c_s key_a key_a)
+  c_g / isearch fwd ok str pt=2 -> s5
+  c_r / isearch bwd failing str pt=2 -> s36
+  c_s / isearch fwd failing overwrapped str pt=2 -> s37
+  ret / Mark saved where search started pt=2 -> s38
+  stays: key_a/isearch fwd failing str pt=2, key_b/isearch fwd failing str pt=2
+
+s16  (reached by: c_s key_a ret)
+  c_r / isearch bwd ok empty pt=2 -> s39
+  c_s / isearch fwd ok empty pt=2 -> s40
+  stays: c_g/Quit pt=2, key_a/Buffer is read-only: #<buffer *scratch*> pt=2, key_b/Buffer is read-only: #<buffer *scratch*> pt=2, ret/Buffer is read-only: #<buffer *scratch*> pt=2
+
+s17  (reached by: c_s key_b c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd failing str pt=2 -> s41
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=2 -> s42
+  key_b / isearch bwd failing str pt=2 -> s42
+  ret / Mark saved where search started pt=2 -> s38
+
+s18  (reached by: c_s key_b c_s)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=5 -> s43
+  ret / Mark saved where search started pt=6 -> s44
+  stays: c_s/isearch fwd failing str pt=6, key_a/isearch fwd failing str pt=6, key_b/isearch fwd failing str pt=6
+
+s19  (reached by: c_s key_b ret)
+  c_r / isearch bwd ok empty pt=3 -> s45
+  c_s / isearch fwd ok empty pt=3 -> s45
+  stays: c_g/Quit pt=3, key_a/Buffer is read-only: #<buffer *scratch*> pt=3, key_b/Buffer is read-only: #<buffer *scratch*> pt=3, ret/Buffer is read-only: #<buffer *scratch*> pt=3
+
+s20  (reached by: c_r key_a c_r c_r)
+  c_g / Quit pt=1 -> s0
+  c_s / isearch fwd overwrapped str pt=2 -> s37
+  ret / - pt=1 -> s10
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s21  (reached by: c_r key_a c_r c_s)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd wrapped str pt=4 -> s46
+  key_a / isearch fwd failing overwrapped str pt=5 -> s29
+  key_b / isearch fwd overwrapped str pt=6 -> s18
+  ret / Mark saved where search started pt=5 -> s35
+  stays: c_s/isearch fwd failing overwrapped str pt=5
+
+s22  (reached by: c_r key_a c_r key_a)
+  c_g / isearch bwd wrapped str pt=4 -> s47
+  ret / Mark saved where search started pt=4 -> s23
+  stays: c_r/isearch bwd failing wrapped str pt=4, c_s/isearch fwd failing overwrapped str pt=4, key_a/isearch bwd failing wrapped str pt=4, key_b/isearch bwd failing wrapped str pt=4
+
+s23  (reached by: c_r key_a c_r ret)
+  c_r / isearch bwd ok empty pt=4 -> s48
+  c_s / isearch fwd ok empty pt=4 -> s49
+  stays: c_g/Quit pt=4, key_a/Buffer is read-only: #<buffer *scratch*> pt=4, key_b/Buffer is read-only: #<buffer *scratch*> pt=4, ret/Buffer is read-only: #<buffer *scratch*> pt=4
+
+s24  (reached by: c_r key_a key_a c_r)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_s / isearch fwd failing wrapped str pt=1 -> s50
+  ret / - pt=1 -> s26
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s25  (reached by: c_r key_a key_a c_s)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd failing str pt=1 -> s8
+  c_s / isearch fwd failing wrapped str pt=1 -> s50
+  ret / - pt=1 -> s26
+  stays: key_a/isearch fwd failing str pt=1, key_b/isearch fwd failing str pt=1
+
+s26  (reached by: c_r key_a key_a ret)
+  c_r / isearch bwd ok empty pt=1 -> s13
+  c_s / isearch fwd ok empty pt=1 -> s51
+  stays: c_g/Quit pt=1, key_a/Buffer is read-only: #<buffer *scratch*> pt=1, key_b/Buffer is read-only: #<buffer *scratch*> pt=1, ret/Buffer is read-only: #<buffer *scratch*> pt=1
+
+s27  (reached by: c_r key_a ret c_s)
+  c_g / Quit pt=1 -> s10
+  c_r / isearch bwd ok empty pt=1 -> s13
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch fwd ok str pt=2 -> s5
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=1 -> s10
+
+s28  (reached by: c_r key_b c_r c_r)
+  c_g / isearch fwd ok str pt=2 -> s5
+  c_s / isearch fwd failing overwrapped str pt=2 -> s37
+  ret / Mark saved where search started pt=2 -> s38
+  stays: c_r/isearch bwd failing wrapped str pt=2, key_a/isearch bwd failing wrapped str pt=2, key_b/isearch bwd failing wrapped str pt=2
+
+s29  (reached by: c_r key_b c_r key_a)
+  c_g / isearch bwd ok str pt=5 -> s43
+  c_s / isearch fwd failing str pt=5 -> s34
+  ret / Mark saved where search started pt=5 -> s52
+  stays: c_r/isearch bwd failing wrapped str pt=5, key_a/isearch bwd failing str pt=5, key_b/isearch bwd failing str pt=5
+
+s30  (reached by: c_r key_b c_r ret)
+  c_r / isearch bwd ok empty pt=5 -> s53
+  c_s / isearch fwd ok empty pt=5 -> s54
+  stays: c_g/Quit pt=5, key_a/Buffer is read-only: #<buffer *scratch*> pt=5, key_b/Buffer is read-only: #<buffer *scratch*> pt=5, ret/Buffer is read-only: #<buffer *scratch*> pt=5
+
+s31  (reached by: c_r key_b ret c_s)
+  c_g / Quit pt=1 -> s12
+  c_r / isearch bwd ok empty pt=1 -> s13
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch fwd ok str pt=2 -> s5
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=1 -> s12
+
+s32  (reached by: c_s key_a c_r key_a)
+  c_g / isearch bwd ok str pt=1 -> s13
+  c_r / isearch bwd failing wrapped str pt=1 -> s55
+  c_s / isearch fwd failing str pt=1 -> s25
+  ret / - pt=1 -> s26
+  stays: key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s33  (reached by: c_s key_a c_s c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=1 -> s13
+  c_s / isearch fwd ok str pt=5 -> s14
+  ret / Mark saved where search started pt=4 -> s23
+  stays: key_a/isearch bwd failing str pt=4, key_b/isearch bwd failing str pt=4
+
+s34  (reached by: c_s key_a c_s key_a)
+  c_g / isearch fwd ok str pt=5 -> s14
+  c_r / isearch bwd failing str pt=5 -> s29
+  c_s / isearch fwd failing overwrapped str pt=5 -> s29
+  ret / Mark saved where search started pt=5 -> s52
+  stays: key_a/isearch fwd failing str pt=5, key_b/isearch fwd failing str pt=5
+
+s35  (reached by: c_s key_a c_s ret)
+  c_r / isearch bwd ok empty pt=5 -> s56
+  c_s / isearch fwd ok empty pt=5 -> s54
+  stays: c_g/Quit pt=5, key_a/Buffer is read-only: #<buffer *scratch*> pt=5, key_b/Buffer is read-only: #<buffer *scratch*> pt=5, ret/Buffer is read-only: #<buffer *scratch*> pt=5
+
+s36  (reached by: c_s key_a key_a c_r)
+  c_g / isearch fwd ok str pt=2 -> s5
+  c_r / isearch bwd failing wrapped str pt=2 -> s28
+  c_s / isearch fwd failing str pt=2 -> s15
+  ret / Mark saved where search started pt=2 -> s38
+  stays: key_a/isearch bwd failing str pt=2, key_b/isearch bwd failing str pt=2
+
+s37  (reached by: c_s key_a key_a c_s)
+  c_g / isearch fwd ok str pt=2 -> s5
+  c_r / isearch bwd failing wrapped str pt=2 -> s28
+  ret / Mark saved where search started pt=2 -> s38
+  stays: c_s/isearch fwd failing overwrapped str pt=2, key_a/isearch fwd failing overwrapped str pt=2, key_b/isearch fwd failing overwrapped str pt=2
+
+s38  (reached by: c_s key_a key_a ret)
+  c_r / isearch bwd ok empty pt=2 -> s57
+  c_s / isearch fwd ok empty pt=2 -> s58
+  stays: c_g/Quit pt=2, key_a/Buffer is read-only: #<buffer *scratch*> pt=2, key_b/Buffer is read-only: #<buffer *scratch*> pt=2, ret/Buffer is read-only: #<buffer *scratch*> pt=2
+
+s39  (reached by: c_s key_a ret c_r)
+  c_g / Quit pt=2 -> s16
+  c_r / isearch bwd ok str pt=1 -> s59
+  c_s / isearch fwd ok empty pt=2 -> s40
+  key_a / isearch bwd ok str pt=1 -> s59
+  key_b / isearch bwd failing str pt=2 -> s60
+  ret / - pt=2 -> s16
+
+s40  (reached by: c_s key_a ret c_s)
+  c_g / Quit pt=2 -> s16
+  c_r / isearch bwd ok empty pt=2 -> s39
+  c_s / isearch fwd ok str pt=5 -> s14
+  key_a / isearch fwd ok str pt=5 -> s14
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=2 -> s16
+
+s41  (reached by: c_s key_b c_r c_r)
+  c_g / isearch bwd ok str pt=2 -> s61
+  c_r / isearch bwd wrapped str pt=5 -> s62
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=2 -> s42
+  key_b / isearch bwd failing str pt=2 -> s42
+  ret / Mark saved where search started pt=2 -> s38
+
+s42  (reached by: c_s key_b c_r key_a)
+  c_g / isearch bwd ok str pt=2 -> s61
+  c_r / isearch bwd failing overwrapped str pt=2 -> s63
+  c_s / isearch fwd failing str pt=2 -> s64
+  ret / Mark saved where search started pt=2 -> s38
+  stays: key_a/isearch bwd failing str pt=2, key_b/isearch bwd failing str pt=2
+
+s43  (reached by: c_s key_b c_s c_r)
+  c_g / Quit pt=1 -> s0
+  c_r / isearch bwd ok str pt=2 -> s17
+  c_s / isearch fwd ok str pt=6 -> s18
+  key_a / isearch bwd failing str pt=5 -> s29
+  key_b / isearch bwd failing str pt=5 -> s29
+  ret / Mark saved where search started pt=5 -> s30
+
+s44  (reached by: c_s key_b c_s ret)
+  c_r / isearch bwd ok empty pt=6 -> s65
+  c_s / isearch fwd ok empty pt=6 -> s66
+  stays: c_g/Quit pt=6, key_a/Buffer is read-only: #<buffer *scratch*> pt=6, key_b/Buffer is read-only: #<buffer *scratch*> pt=6, ret/Buffer is read-only: #<buffer *scratch*> pt=6
+
+s45  (reached by: c_s key_b ret c_r)
+  c_g / Quit pt=3 -> s19
+  c_s / isearch fwd ok str pt=6 -> s18
+  key_a / isearch fwd ok str pt=5 -> s14
+  key_b / isearch fwd ok str pt=6 -> s18
+  ret / - pt=3 -> s19
+  stays: c_r/isearch bwd ok empty pt=3
+
+s46  (reached by: c_r key_a c_r c_s c_r)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd overwrapped str pt=1 -> s67
+  c_s / isearch fwd overwrapped str pt=5 -> s21
+  key_a / isearch bwd failing wrapped str pt=4 -> s68
+  key_b / isearch bwd overwrapped str pt=1 -> s67
+  ret / - pt=4 -> s23
+
+s47  (reached by: c_r key_a c_r key_a c_g)
+  c_g / Quit pt=2 -> s16
+  c_r / isearch bwd overwrapped str pt=1 -> s59
+  c_s / isearch fwd overwrapped str pt=5 -> s21
+  key_a / isearch bwd failing wrapped str pt=4 -> s22
+  key_b / isearch bwd failing wrapped str pt=4 -> s22
+  ret / Mark saved where search started pt=4 -> s23
+
+s48  (reached by: c_r key_a c_r ret c_r)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd ok str pt=1 -> s67
+  c_s / isearch fwd ok empty pt=4 -> s49
+  key_a / isearch bwd ok str pt=1 -> s67
+  key_b / isearch bwd ok str pt=2 -> s61
+  ret / - pt=4 -> s23
+
+s49  (reached by: c_r key_a c_r ret c_s)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd ok empty pt=4 -> s48
+  c_s / isearch fwd ok str pt=5 -> s14
+  key_a / isearch fwd ok str pt=5 -> s14
+  key_b / isearch fwd ok str pt=6 -> s18
+  ret / - pt=4 -> s23
+
+s50  (reached by: c_r key_a key_a c_r c_s)
+  c_g / isearch bwd ok empty pt=1 -> s1
+  c_r / isearch bwd failing wrapped str pt=1 -> s24
+  ret / - pt=1 -> s26
+  stays: c_s/isearch fwd failing wrapped str pt=1, key_a/isearch fwd failing wrapped str pt=1, key_b/isearch fwd failing wrapped str pt=1
+
+s51  (reached by: c_r key_a key_a ret c_s)
+  c_g / Quit pt=1 -> s26
+  c_r / isearch bwd ok empty pt=1 -> s13
+  c_s / isearch fwd failing str pt=1 -> s25
+  key_a / isearch fwd ok str pt=2 -> s5
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=1 -> s26
+
+s52  (reached by: c_r key_b c_r key_a ret)
+  c_r / isearch bwd ok empty pt=5 -> s69
+  c_s / isearch fwd ok empty pt=5 -> s54
+  stays: c_g/Quit pt=5, key_a/Buffer is read-only: #<buffer *scratch*> pt=5, key_b/Buffer is read-only: #<buffer *scratch*> pt=5, ret/Buffer is read-only: #<buffer *scratch*> pt=5
+
+s53  (reached by: c_r key_b c_r ret c_r)
+  c_g / Quit pt=5 -> s30
+  c_r / isearch bwd ok str pt=2 -> s70
+  c_s / isearch fwd ok empty pt=5 -> s54
+  key_a / isearch bwd ok str pt=4 -> s71
+  key_b / isearch bwd ok str pt=2 -> s70
+  ret / - pt=5 -> s30
+
+s54  (reached by: c_r key_b c_r ret c_s)
+  c_g / Quit pt=5 -> s35
+  c_r / isearch bwd ok empty pt=5 -> s56
+  c_s / isearch fwd failing str pt=5 -> s56
+  key_a / isearch fwd failing str pt=5 -> s56
+  key_b / isearch fwd ok str pt=6 -> s18
+  ret / - pt=5 -> s35
+
+s55  (reached by: c_s key_a c_r key_a c_r)
+  c_g / isearch bwd ok str pt=1 -> s13
+  c_s / isearch fwd failing wrapped str pt=1 -> s50
+  ret / - pt=1 -> s26
+  stays: c_r/isearch bwd failing wrapped str pt=1, key_a/isearch bwd failing wrapped str pt=1, key_b/isearch bwd failing wrapped str pt=1
+
+s56  (reached by: c_s key_a c_s ret c_r)
+  c_g / Quit pt=5 -> s35
+  c_r / isearch bwd ok str pt=4 -> s71
+  c_s / isearch fwd ok empty pt=5 -> s54
+  key_a / isearch bwd ok str pt=4 -> s71
+  key_b / isearch bwd ok str pt=2 -> s70
+  ret / - pt=5 -> s35
+
+s57  (reached by: c_s key_a key_a ret c_r)
+  c_g / Quit pt=2 -> s38
+  c_r / isearch bwd failing str pt=2 -> s60
+  c_s / isearch fwd ok empty pt=2 -> s58
+  key_a / isearch bwd ok str pt=1 -> s59
+  key_b / isearch bwd failing str pt=2 -> s60
+  ret / - pt=2 -> s38
+
+s58  (reached by: c_s key_a key_a ret c_s)
+  c_g / Quit pt=2 -> s38
+  c_r / isearch bwd ok empty pt=2 -> s57
+  c_s / isearch fwd failing str pt=2 -> s72
+  key_a / isearch fwd ok str pt=5 -> s14
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=2 -> s38
+
+s59  (reached by: c_s key_a ret c_r c_r)
+  c_g / Quit pt=2 -> s16
+  c_r / isearch bwd failing str pt=1 -> s73
+  c_s / isearch fwd ok str pt=2 -> s72
+  key_a / isearch bwd failing str pt=1 -> s74
+  key_b / isearch bwd failing str pt=1 -> s73
+  ret / Mark saved where search started pt=1 -> s10
+
+s60  (reached by: c_s key_a ret c_r key_b)
+  c_g / isearch bwd ok empty pt=2 -> s39
+  c_r / isearch bwd wrapped str pt=5 -> s11
+  c_s / isearch fwd ok str pt=3 -> s6
+  ret / - pt=2 -> s38
+  stays: key_a/isearch bwd failing str pt=2, key_b/isearch bwd failing str pt=2
+
+s61  (reached by: c_s key_b c_r c_r c_g)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd failing str pt=2 -> s41
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=2 -> s42
+  key_b / isearch bwd failing str pt=2 -> s42
+  ret / Mark saved where search started pt=2 -> s38
+
+s62  (reached by: c_s key_b c_r c_r c_r)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd overwrapped str pt=2 -> s63
+  c_s / isearch fwd overwrapped str pt=6 -> s18
+  key_a / isearch bwd failing wrapped str pt=5 -> s29
+  key_b / isearch bwd failing wrapped str pt=5 -> s29
+  ret / Mark saved where search started pt=5 -> s30
+
+s63  (reached by: c_s key_b c_r key_a c_r)
+  c_g / isearch bwd ok str pt=2 -> s61
+  c_s / isearch fwd failing wrapped str pt=2 -> s75
+  ret / Mark saved where search started pt=2 -> s38
+  stays: c_r/isearch bwd failing overwrapped str pt=2, key_a/isearch bwd failing overwrapped str pt=2, key_b/isearch bwd failing overwrapped str pt=2
+
+s64  (reached by: c_s key_b c_r key_a c_s)
+  c_g / isearch bwd ok str pt=2 -> s61
+  c_r / isearch bwd failing str pt=2 -> s42
+  c_s / isearch fwd failing wrapped str pt=2 -> s75
+  ret / Mark saved where search started pt=2 -> s38
+  stays: key_a/isearch fwd failing str pt=2, key_b/isearch fwd failing str pt=2
+
+s65  (reached by: c_s key_b c_s ret c_r)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd ok str pt=5 -> s43
+  c_s / isearch fwd ok empty pt=6 -> s66
+  key_a / isearch bwd ok str pt=4 -> s76
+  key_b / isearch bwd ok str pt=5 -> s43
+  ret / - pt=6 -> s44
+
+s66  (reached by: c_s key_b c_s ret c_s)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd ok empty pt=6 -> s65
+  c_s / isearch fwd failing str pt=6 -> s77
+  key_a / isearch fwd failing str pt=6 -> s78
+  key_b / isearch fwd failing str pt=6 -> s77
+  ret / - pt=6 -> s44
+
+s67  (reached by: c_r key_a c_r c_s c_r c_r)
+  c_g / Quit pt=4 -> s23
+  c_r / isearch bwd failing str pt=1 -> s79
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s80
+  ret / Mark saved where search started pt=1 -> s10
+  stays: key_b/isearch bwd ok str pt=1
+
+s68  (reached by: c_r key_a c_r c_s c_r key_a)
+  c_g / isearch bwd wrapped str pt=4 -> s46
+  c_s / isearch fwd failing wrapped str pt=4 -> s81
+  ret / - pt=4 -> s23
+  stays: c_r/isearch bwd failing wrapped str pt=4, key_a/isearch bwd failing wrapped str pt=4, key_b/isearch bwd failing wrapped str pt=4
+
+s69  (reached by: c_r key_b c_r key_a ret c_r)
+  c_g / Quit pt=5 -> s52
+  c_r / isearch bwd failing str pt=5 -> s82
+  c_s / isearch fwd ok empty pt=5 -> s54
+  key_a / isearch bwd ok str pt=4 -> s71
+  key_b / isearch bwd ok str pt=2 -> s70
+  ret / - pt=5 -> s52
+
+s70  (reached by: c_r key_b c_r ret c_r c_r)
+  c_g / Quit pt=5 -> s52
+  c_r / isearch bwd failing str pt=2 -> s41
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=2 -> s42
+  key_b / isearch bwd failing str pt=2 -> s42
+  ret / Mark saved where search started pt=2 -> s38
+
+s71  (reached by: c_r key_b c_r ret c_r key_a)
+  c_g / Quit pt=5 -> s52
+  c_r / isearch bwd ok str pt=1 -> s83
+  c_s / isearch fwd ok str pt=5 -> s56
+  key_b / isearch bwd ok str pt=1 -> s83
+  ret / Mark saved where search started pt=4 -> s23
+  stays: key_a/isearch bwd failing str pt=4
+
+s72  (reached by: c_s key_a key_a ret c_s c_s)
+  c_g / Quit pt=2 -> s16
+  c_r / isearch bwd ok str pt=1 -> s59
+  c_s / isearch fwd ok str pt=5 -> s14
+  key_b / isearch fwd ok str pt=3 -> s6
+  ret / - pt=2 -> s16
+  stays: key_a/isearch fwd failing str pt=2
+
+s73  (reached by: c_s key_a ret c_r c_r c_r)
+  c_g / isearch bwd ok str pt=1 -> s59
+  c_r / isearch bwd wrapped str pt=4 -> s47
+  c_s / isearch fwd ok str pt=2 -> s72
+  key_a / isearch bwd failing str pt=1 -> s74
+  ret / Mark saved where search started pt=1 -> s10
+  stays: key_b/isearch bwd failing str pt=1
+
+s74  (reached by: c_s key_a ret c_r c_r key_a)
+  c_g / isearch bwd ok str pt=1 -> s59
+  ret / Mark saved where search started pt=1 -> s26
+  stays: c_r/isearch bwd failing overwrapped str pt=1, c_s/isearch fwd failing str pt=1, key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s75  (reached by: c_s key_b c_r key_a c_r c_s)
+  c_g / isearch bwd ok str pt=2 -> s61
+  c_r / isearch bwd failing overwrapped str pt=2 -> s63
+  ret / Mark saved where search started pt=2 -> s38
+  stays: c_s/isearch fwd failing wrapped str pt=2, key_a/isearch fwd failing wrapped str pt=2, key_b/isearch fwd failing wrapped str pt=2
+
+s76  (reached by: c_s key_b c_s ret c_r key_a)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd ok str pt=1 -> s84
+  c_s / isearch fwd ok str pt=5 -> s14
+  key_b / isearch bwd ok str pt=4 -> s33
+  ret / Mark saved where search started pt=4 -> s23
+  stays: key_a/isearch bwd failing str pt=4
+
+s77  (reached by: c_s key_b c_s ret c_s c_s)
+  c_g / isearch fwd ok empty pt=6 -> s66
+  c_r / isearch bwd ok str pt=5 -> s43
+  c_s / isearch fwd wrapped str pt=3 -> s6
+  key_a / isearch fwd failing str pt=6 -> s85
+  key_b / isearch fwd failing str pt=6 -> s85
+  ret / - pt=6 -> s44
+
+s78  (reached by: c_s key_b c_s ret c_s key_a)
+  c_g / isearch fwd ok empty pt=6 -> s66
+  c_r / isearch bwd ok str pt=4 -> s76
+  c_s / isearch fwd wrapped str pt=2 -> s75
+  key_a / isearch fwd failing str pt=6 -> s85
+  key_b / isearch fwd failing str pt=6 -> s77
+  ret / - pt=6 -> s44
+
+s79  (reached by: c_r key_a c_r c_s c_r c_r c_r)
+  c_g / isearch bwd ok str pt=1 -> s67
+  c_r / isearch bwd wrapped str pt=4 -> s46
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s80
+  key_b / isearch bwd failing str pt=1 -> s73
+  ret / Mark saved where search started pt=1 -> s10
+
+s80  (reached by: c_r key_a c_r c_s c_r c_r key_a)
+  c_g / isearch bwd ok str pt=1 -> s67
+  ret / Mark saved where search started pt=1 -> s26
+  stays: c_r/isearch bwd failing overwrapped str pt=1, c_s/isearch fwd failing str pt=1, key_a/isearch bwd failing str pt=1, key_b/isearch bwd failing str pt=1
+
+s81  (reached by: c_r key_a c_r c_s c_r key_a c_s)
+  c_g / isearch bwd wrapped str pt=4 -> s46
+  c_r / isearch bwd failing wrapped str pt=4 -> s68
+  ret / - pt=4 -> s23
+  stays: c_s/isearch fwd failing wrapped str pt=4, key_a/isearch fwd failing wrapped str pt=4, key_b/isearch fwd failing wrapped str pt=4
+
+s82  (reached by: c_r key_b c_r key_a ret c_r c_r)
+  c_g / isearch bwd ok empty pt=5 -> s69
+  c_s / isearch fwd failing str pt=5 -> s69
+  ret / - pt=5 -> s52
+  stays: c_r/isearch bwd failing wrapped str pt=5, key_a/isearch bwd failing str pt=5, key_b/isearch bwd failing str pt=5
+
+s83  (reached by: c_r key_b c_r ret c_r key_a c_r)
+  c_g / Quit pt=5 -> s52
+  c_r / isearch bwd failing str pt=1 -> s79
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s80
+  ret / Mark saved where search started pt=1 -> s10
+  stays: key_b/isearch bwd ok str pt=1
+
+s84  (reached by: c_s key_b c_s ret c_r key_a c_r)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd failing str pt=1 -> s86
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s80
+  ret / Mark saved where search started pt=1 -> s10
+  stays: key_b/isearch bwd ok str pt=1
+
+s85  (reached by: c_s key_b c_s ret c_s c_s key_a)
+  c_g / isearch fwd ok empty pt=6 -> s66
+  c_r / isearch bwd failing str pt=6 -> s66
+  ret / - pt=6 -> s44
+  stays: c_s/isearch fwd failing wrapped str pt=6, key_a/isearch fwd failing str pt=6, key_b/isearch fwd failing str pt=6
+
+s86  (reached by: c_s key_b c_s ret c_r key_a c_r c_r)
+  c_g / isearch bwd ok str pt=1 -> s84
+  c_r / isearch bwd overwrapped str pt=4 -> s87
+  c_s / isearch fwd ok str pt=2 -> s5
+  key_a / isearch bwd failing str pt=1 -> s80
+  key_b / isearch bwd failing str pt=1 -> s88
+  ret / Mark saved where search started pt=1 -> s10
+
+s87  (reached by: c_s key_b c_s ret c_r key_a c_r c_r c_r)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd overwrapped str pt=1 -> s84
+  c_s / isearch fwd wrapped str pt=5 -> s89
+  key_b / isearch bwd overwrapped str pt=4 -> s90
+  ret / Mark saved where search started pt=4 -> s23
+  stays: key_a/isearch bwd failing overwrapped str pt=4
+
+s88  (reached by: c_s key_b c_s ret c_r key_a c_r c_r key_b)
+  c_g / isearch bwd ok str pt=1 -> s84
+  c_r / isearch bwd overwrapped str pt=4 -> s90
+  c_s / isearch fwd ok str pt=3 -> s6
+  key_a / isearch bwd failing str pt=1 -> s80
+  key_b / isearch bwd failing str pt=1 -> s80
+  ret / Mark saved where search started pt=1 -> s12
+
+s89  (reached by: c_s key_b c_s ret c_r key_a c_r c_r c_r c_s)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd overwrapped str pt=4 -> s91
+  key_a / isearch fwd failing wrapped str pt=5 -> s92
+  key_b / isearch fwd wrapped str pt=6 -> s85
+  ret / Mark saved where search started pt=5 -> s35
+  stays: c_s/isearch fwd failing wrapped str pt=5
+
+s90  (reached by: c_s key_b c_s ret c_r key_a c_r c_r c_r key_b)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd overwrapped str pt=1 -> s84
+  c_s / isearch fwd wrapped str pt=6 -> s85
+  ret / Mark saved where search started pt=4 -> s23
+  stays: key_a/isearch bwd failing overwrapped str pt=4, key_b/isearch bwd failing overwrapped str pt=4
+
+s91  (reached by: c_s key_b c_s ret c_r key_a c_r c_r c_r c_s c_r)
+  c_g / Quit pt=6 -> s44
+  c_r / isearch bwd overwrapped str pt=1 -> s84
+  c_s / isearch fwd wrapped str pt=5 -> s89
+  key_b / isearch bwd overwrapped str pt=1 -> s84
+  ret / Mark saved where search started pt=4 -> s23
+  stays: key_a/isearch bwd failing overwrapped str pt=4
+
+s92  (reached by: c_s key_b c_s ret c_r key_a c_r c_r c_r c_s key_a)
+  c_g / isearch fwd wrapped str pt=5 -> s89
+  ret / Mark saved where search started pt=5 -> s52
+  stays: c_r/isearch bwd failing overwrapped str pt=5, c_s/isearch fwd failing wrapped str pt=5, key_a/isearch fwd failing wrapped str pt=5, key_b/isearch fwd failing wrapped str pt=5

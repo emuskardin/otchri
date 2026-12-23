@@ -1,0 +1,407 @@
+=== load_adapter {"path": "demo/cat/cat_adapter.py", "config": {"flags": ["-E"]}, "validate": false}
+{
+ "adapter_id": "ad_f3c81c9c70b5",
+ "class": "Cat",
+ "inputs": {
+  "blank": "send an empty line (just a newline)",
+  "crblank": "send a CRLF line, an 'empty' line that holds a carriage return",
+  "eof": "close stdin (end of input) and wait for cat to exit",
+  "line": "send the line 'abc' with its newline",
+  "partial": "send 'abc' without a newline",
+  "special": "send a line with a tab, a CR, a control character and a UTF-8 letter: 'a<TAB>b<CR><^A>\u00e9' + newline"
+ }
+}
+=== set_mapper {"path": "demo/cat/cat_mapper.py"}
+{
+ "mapper_id": "mp_0f169e8c5598",
+ "traces": 76,
+ "distinct_outputs": 7,
+ "outputs": {
+  "stdin-closed exit=0": 406,
+  "eof exit=0 out=": 61,
+  "out=abc$\\n": 44,
+  "out=$\\n": 42,
+  "out=^M$\\n": 31,
+  "out=abc": 26,
+  "out=a\\tb\\r\\x01\\xc3\\xa9$\\n": 24
+ },
+ "symbols_per_input": {
+  "blank": 2,
+  "crblank": 2,
+  "eof": 2,
+  "line": 2,
+  "partial": 2,
+  "special": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["special", "crblank", "line", "partial", "blank", "eof"], "raw": true, "raw_limit": null}
+{
+ "run_id": 1241,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "special",
+   "raw": {
+    "stdin": "open",
+    "out": "a\tb\r\u0001\u00c3\u00a9$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "crblank",
+   "raw": {
+    "stdin": "open",
+    "out": "^M$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "line",
+   "raw": {
+    "stdin": "open",
+    "out": "abc$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "partial",
+   "raw": {
+    "stdin": "open",
+    "out": "abc",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "blank",
+   "raw": {
+    "stdin": "open",
+    "out": "$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "eof",
+   "raw": {
+    "stdin": "eof",
+    "out": "",
+    "err": "",
+    "exit": 0
+   }
+  }
+ ],
+ "wall_s": 0.161
+}
+=== load_adapter {"path": "demo/cat/cat_adapter.py", "config": {"flags": ["-T"]}, "validate": false}
+{
+ "adapter_id": "ad_ce231e6f1012",
+ "class": "Cat",
+ "inputs": [
+  "blank",
+  "crblank",
+  "eof",
+  "line",
+  "partial",
+  "special"
+ ],
+ "inputs_unchanged": true
+}
+=== set_mapper {"path": "demo/cat/cat_mapper.py"}
+{
+ "mapper_id": "mp_0f169e8c5598",
+ "traces": 76,
+ "distinct_outputs": 7,
+ "outputs": {
+  "stdin-closed exit=0": 406,
+  "eof exit=0 out=": 61,
+  "out=abc\\n": 44,
+  "out=\\n": 42,
+  "out=\\r\\n": 31,
+  "out=abc": 26,
+  "out=a^Ib\\r\\x01\\xc3\\xa9\\n": 24
+ },
+ "symbols_per_input": {
+  "blank": 2,
+  "crblank": 2,
+  "eof": 2,
+  "line": 2,
+  "partial": 2,
+  "special": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["special", "crblank", "line", "partial", "blank", "eof"], "raw": true, "raw_limit": null}
+{
+ "run_id": 1242,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "special",
+   "raw": {
+    "stdin": "open",
+    "out": "a^Ib\r\u0001\u00c3\u00a9\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "crblank",
+   "raw": {
+    "stdin": "open",
+    "out": "\r\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "line",
+   "raw": {
+    "stdin": "open",
+    "out": "abc\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "partial",
+   "raw": {
+    "stdin": "open",
+    "out": "abc",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "blank",
+   "raw": {
+    "stdin": "open",
+    "out": "\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "eof",
+   "raw": {
+    "stdin": "eof",
+    "out": "",
+    "err": "",
+    "exit": 0
+   }
+  }
+ ],
+ "wall_s": 0.168
+}
+=== load_adapter {"path": "demo/cat/cat_adapter.py", "config": {"flags": ["-v"]}, "validate": false}
+{
+ "adapter_id": "ad_6fa1226c5f0a",
+ "class": "Cat",
+ "inputs": [
+  "blank",
+  "crblank",
+  "eof",
+  "line",
+  "partial",
+  "special"
+ ],
+ "inputs_unchanged": true
+}
+=== set_mapper {"path": "demo/cat/cat_mapper.py"}
+{
+ "mapper_id": "mp_0f169e8c5598",
+ "traces": 76,
+ "distinct_outputs": 7,
+ "outputs": {
+  "stdin-closed exit=0": 406,
+  "eof exit=0 out=": 61,
+  "out=abc\\n": 44,
+  "out=\\n": 42,
+  "out=^M\\n": 31,
+  "out=abc": 26,
+  "out=a\\tb^M^AM-CM-)\\n": 24
+ },
+ "symbols_per_input": {
+  "blank": 2,
+  "crblank": 2,
+  "eof": 2,
+  "line": 2,
+  "partial": 2,
+  "special": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["special", "crblank", "line", "partial", "blank", "eof"], "raw": true, "raw_limit": null}
+{
+ "run_id": 1243,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "special",
+   "raw": {
+    "stdin": "open",
+    "out": "a\tb^M^AM-CM-)\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "crblank",
+   "raw": {
+    "stdin": "open",
+    "out": "^M\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "line",
+   "raw": {
+    "stdin": "open",
+    "out": "abc\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "partial",
+   "raw": {
+    "stdin": "open",
+    "out": "abc",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "blank",
+   "raw": {
+    "stdin": "open",
+    "out": "\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "eof",
+   "raw": {
+    "stdin": "eof",
+    "out": "",
+    "err": "",
+    "exit": 0
+   }
+  }
+ ],
+ "wall_s": 0.165
+}
+=== load_adapter {"path": "demo/cat/cat_adapter.py", "config": {"flags": ["-A"]}, "validate": false}
+{
+ "adapter_id": "ad_b0e8397c92d0",
+ "class": "Cat",
+ "inputs": [
+  "blank",
+  "crblank",
+  "eof",
+  "line",
+  "partial",
+  "special"
+ ],
+ "inputs_unchanged": true
+}
+=== set_mapper {"path": "demo/cat/cat_mapper.py"}
+{
+ "mapper_id": "mp_0f169e8c5598",
+ "traces": 76,
+ "distinct_outputs": 7,
+ "outputs": {
+  "stdin-closed exit=0": 406,
+  "eof exit=0 out=": 61,
+  "out=abc$\\n": 44,
+  "out=$\\n": 42,
+  "out=^M$\\n": 31,
+  "out=abc": 26,
+  "out=a^Ib^M^AM-CM-)$\\n": 24
+ },
+ "symbols_per_input": {
+  "blank": 2,
+  "crblank": 2,
+  "eof": 2,
+  "line": 2,
+  "partial": 2,
+  "special": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"inputs": ["special", "crblank", "line", "partial", "blank", "eof"], "raw": true, "raw_limit": null}
+{
+ "run_id": 1244,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "special",
+   "raw": {
+    "stdin": "open",
+    "out": "a^Ib^M^AM-CM-)$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "crblank",
+   "raw": {
+    "stdin": "open",
+    "out": "^M$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "line",
+   "raw": {
+    "stdin": "open",
+    "out": "abc$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "partial",
+   "raw": {
+    "stdin": "open",
+    "out": "abc",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "blank",
+   "raw": {
+    "stdin": "open",
+    "out": "$\n",
+    "err": "",
+    "exit": null
+   }
+  },
+  {
+   "input": "eof",
+   "raw": {
+    "stdin": "eof",
+    "out": "",
+    "err": "",
+    "exit": 0
+   }
+  }
+ ],
+ "wall_s": 0.161
+}

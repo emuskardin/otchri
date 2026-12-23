@@ -1,0 +1,3 @@
+[["run_word", {"inputs": ["line","blank","blank","line","partial","blank","blank","eof","line"]}],
+ ["run_word", {"inputs": ["partial","blank","blank","line","eof"]}],
+ ["probe", {"kind": "volatility", "inputs": ["line","blank","partial","eof"], "repeats": 20}]]

@@ -1,0 +1,1720 @@
+=== check_model {"kind": "requires", "job_id": "job_f36059aa", "target": "^exec / nil array", "requires": "^watch_a / ok", "reset": "^exec / (array|nil array)"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 45
+}
+=== check_model {"kind": "requires", "job_id": "job_f36059aa", "target": "^exec / nil array", "requires": "^(sadd_a / int 1|set_a / ok|other_set_a / ok|other_del_a / int 1)", "reset": "^exec / (array|nil array)"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 45
+}
+=== check_model {"kind": "never", "job_id": "job_f36059aa", "target": "^(set_a|sadd_a|get_a|watch_a|multi|other_set_a|other_del_a) / (array|nil array)"}
+{
+ "holds": true,
+ "kind": "never",
+ "checked_states": 45
+}
+=== check_model {"kind": "requires", "job_id": "job_f36059aa", "target": "^exec / array with error", "requires": "^(sadd_a|get_a) / queued", "reset": "^exec / "}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 45
+}
+=== check_model {"kind": "absent_after", "job_id": "job_f36059aa", "trigger": "^exec / nil array", "target": "^exec / nil array", "release": "^watch_a / ok"}
+{
+ "holds": true,
+ "kind": "absent_after",
+ "checked_states": 45
+}
+=== check_model {"kind": "requires", "job_id": "job_f36059aa", "target": "^exec / nil array", "requires": "^(set_a|other_set_a) / ok", "reset": "^exec / (array|nil array)"}
+{
+ "holds": false,
+ "kind": "requires",
+ "witness": {
+  "word": [
+   "watch_a",
+   "sadd_a",
+   "multi",
+   "exec"
+  ],
+  "start": "s0",
+  "steps": [
+   {
+    "input": "watch_a",
+    "output": "ok",
+    "state": "s4"
+   },
+   {
+    "input": "sadd_a",
+    "output": "int 1",
+    "state": "s14"
+   },
+   {
+    "input": "multi",
+    "output": "ok",
+    "state": "s30"
+   },
+   {
+    "input": "exec",
+    "output": "nil array",
+    "state": "s3"
+   }
+  ],
+  "candidate": "c11"
+ }
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "sadd_a"], "history_b": ["sadd_a", "watch_a"]}
+{
+ "same_state": true,
+ "state_a": "s11",
+ "state_b": "s11"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["set_a", "watch_a", "sadd_a"], "history_b": ["set_a", "watch_a"]}
+{
+ "same_state": true,
+ "state_a": "s9",
+ "state_b": "s9"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "get_a"], "history_b": ["sadd_a", "watch_a"]}
+{
+ "same_state": true,
+ "state_a": "s11",
+ "state_b": "s11"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "set_a"], "history_b": ["sadd_a", "watch_a", "other_set_a"]}
+{
+ "same_state": true,
+ "state_a": "s13",
+ "state_b": "s13"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "sadd_a"], "history_b": ["watch_a", "other_set_a"]}
+{
+ "same_state": false,
+ "state_a": "s14",
+ "state_b": "s13",
+ "then": [
+  "get_a"
+ ],
+ "outputs_a": [
+  "error WRONGTYPE Operation against a key holding the wrong kind of value"
+ ],
+ "outputs_b": [
+  "val 1"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "sadd_a",
+   "get_a"
+  ],
+  [
+   "watch_a",
+   "other_set_a",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "sadd_a"], "history_b": ["sadd_a"]}
+{
+ "same_state": false,
+ "state_a": "s14",
+ "state_b": "s3",
+ "then": [
+  "multi",
+  "exec"
+ ],
+ "outputs_a": [
+  "ok",
+  "nil array"
+ ],
+ "outputs_b": [
+  "ok",
+  "array empty"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "sadd_a",
+   "multi",
+   "exec"
+  ],
+  [
+   "sadd_a",
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "sadd_a", "watch_a"], "history_b": ["watch_a", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s14",
+ "state_b": "s14"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "other_del_a"], "history_b": ["watch_a", "sadd_a", "other_del_a"]}
+{
+ "same_state": true,
+ "state_a": "s22",
+ "state_b": "s22"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "other_del_a"], "history_b": ["watch_a"]}
+{
+ "same_state": true,
+ "state_a": "s4",
+ "state_b": "s4"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "sadd_a", "other_set_a"], "history_b": ["multi", "sadd_a", "other_del_a"]}
+{
+ "same_state": false,
+ "state_a": "s16",
+ "state_b": "s7",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array with error"
+ ],
+ "outputs_b": [
+  "array ok"
+ ],
+ "replay": [
+  [
+   "multi",
+   "sadd_a",
+   "other_set_a",
+   "exec"
+  ],
+  [
+   "multi",
+   "sadd_a",
+   "other_del_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "set_a", "other_set_a"], "history_b": ["multi", "set_a", "other_del_a"]}
+{
+ "same_state": false,
+ "state_a": "s17",
+ "state_b": "s8",
+ "then": [
+  "other_del_a"
+ ],
+ "outputs_a": [
+  "int 1"
+ ],
+ "outputs_b": [
+  "int 0"
+ ],
+ "replay": [
+  [
+   "multi",
+   "set_a",
+   "other_set_a",
+   "other_del_a"
+  ],
+  [
+   "multi",
+   "set_a",
+   "other_del_a",
+   "other_del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "set_a"], "history_b": ["multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s8",
+ "state_b": "s5",
+ "then": [
+  "exec",
+  "get_a"
+ ],
+ "outputs_a": [
+  "array ok",
+  "val 1"
+ ],
+ "outputs_b": [
+  "array ok",
+  "nil"
+ ],
+ "replay": [
+  [
+   "multi",
+   "set_a",
+   "exec",
+   "get_a"
+  ],
+  [
+   "multi",
+   "get_a",
+   "exec",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "sadd_a", "get_a"], "history_b": ["multi", "sadd_a"]}
+{
+ "same_state": false,
+ "state_a": "s18",
+ "state_b": "s7",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array with error"
+ ],
+ "outputs_b": [
+  "array ok"
+ ],
+ "replay": [
+  [
+   "multi",
+   "sadd_a",
+   "get_a",
+   "exec"
+  ],
+  [
+   "multi",
+   "sadd_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "sadd_a", "get_a"], "history_b": ["multi", "get_a", "sadd_a"]}
+{
+ "same_state": false,
+ "state_a": "s18",
+ "state_b": "s7",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array with error"
+ ],
+ "outputs_b": [
+  "array ok"
+ ],
+ "replay": [
+  [
+   "multi",
+   "sadd_a",
+   "get_a",
+   "exec"
+  ],
+  [
+   "multi",
+   "get_a",
+   "sadd_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "set_a", "sadd_a"], "history_b": ["multi", "sadd_a", "set_a", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s20",
+ "state_b": "s20"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "set_a"], "history_b": ["multi", "get_a", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s8",
+ "state_b": "s8"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "multi", "set_a"], "history_b": ["multi", "set_a"]}
+{
+ "same_state": false,
+ "state_a": "s17",
+ "state_b": "s8",
+ "then": [
+  "other_del_a"
+ ],
+ "outputs_a": [
+  "int 1"
+ ],
+ "outputs_b": [
+  "int 0"
+ ],
+ "replay": [
+  [
+   "sadd_a",
+   "multi",
+   "set_a",
+   "other_del_a"
+  ],
+  [
+   "multi",
+   "set_a",
+   "other_del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "multi", "get_a"], "history_b": ["multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s23",
+ "state_b": "s5",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array with error"
+ ],
+ "outputs_b": [
+  "array ok"
+ ],
+ "replay": [
+  [
+   "sadd_a",
+   "multi",
+   "get_a",
+   "exec"
+  ],
+  [
+   "multi",
+   "get_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "multi", "sadd_a"], "history_b": ["multi", "sadd_a"]}
+{
+ "same_state": false,
+ "state_a": "s24",
+ "state_b": "s7",
+ "then": [
+  "other_del_a"
+ ],
+ "outputs_a": [
+  "int 1"
+ ],
+ "outputs_b": [
+  "int 0"
+ ],
+ "replay": [
+  [
+   "sadd_a",
+   "multi",
+   "sadd_a",
+   "other_del_a"
+  ],
+  [
+   "multi",
+   "sadd_a",
+   "other_del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "multi"], "history_b": ["multi"]}
+{
+ "same_state": false,
+ "state_a": "s12",
+ "state_b": "s1",
+ "then": [
+  "other_set_a",
+  "exec"
+ ],
+ "outputs_a": [
+  "ok",
+  "nil array"
+ ],
+ "outputs_b": [
+  "ok",
+  "array empty"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "multi",
+   "other_set_a",
+   "exec"
+  ],
+  [
+   "multi",
+   "other_set_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "multi", "sadd_a"], "history_b": ["watch_a", "multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s28",
+ "state_b": "s26",
+ "then": [
+  "exec",
+  "get_a"
+ ],
+ "outputs_a": [
+  "array ok",
+  "error WRONGTYPE Operation against a key holding the wrong kind of value"
+ ],
+ "outputs_b": [
+  "array ok",
+  "nil"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "multi",
+   "sadd_a",
+   "exec",
+   "get_a"
+  ],
+  [
+   "watch_a",
+   "multi",
+   "get_a",
+   "exec",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "multi", "sadd_a"], "history_b": ["sadd_a", "watch_a", "multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s42",
+ "state_b": "s41",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array ok"
+ ],
+ "outputs_b": [
+  "array with error"
+ ],
+ "replay": [
+  [
+   "sadd_a",
+   "watch_a",
+   "multi",
+   "sadd_a",
+   "exec"
+  ],
+  [
+   "sadd_a",
+   "watch_a",
+   "multi",
+   "get_a",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "multi", "sadd_a"], "history_b": ["watch_a", "multi", "sadd_a", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s28",
+ "state_b": "s28"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "multi", "get_a"], "history_b": ["sadd_a", "watch_a", "multi", "sadd_a", "get_a"]}
+{
+ "same_state": true,
+ "state_a": "s41",
+ "state_b": "s41"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "sadd_a", "multi"], "history_b": ["watch_a", "other_set_a", "multi"]}
+{
+ "same_state": false,
+ "state_a": "s30",
+ "state_b": "s27",
+ "then": [
+  "exec",
+  "get_a"
+ ],
+ "outputs_a": [
+  "nil array",
+  "error WRONGTYPE Operation against a key holding the wrong kind of value"
+ ],
+ "outputs_b": [
+  "nil array",
+  "val 1"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "sadd_a",
+   "multi",
+   "exec",
+   "get_a"
+  ],
+  [
+   "watch_a",
+   "other_set_a",
+   "multi",
+   "exec",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "sadd_a", "multi"], "history_b": ["watch_a", "sadd_a", "multi", "sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s30",
+ "state_b": "s30"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["set_a", "watch_a", "multi", "get_a"], "history_b": ["set_a", "watch_a", "multi", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s34",
+ "state_b": "s34"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "sadd_a", "multi", "exec"], "history_b": ["sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s3",
+ "state_b": "s3"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["sadd_a", "watch_a", "multi", "sadd_a", "exec"], "history_b": ["sadd_a"]}
+{
+ "same_state": true,
+ "state_a": "s3",
+ "state_b": "s3"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["set_a", "multi", "sadd_a", "exec"], "history_b": ["set_a"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["multi", "sadd_a", "other_set_a", "exec"], "history_b": ["other_set_a"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["set_a", "watch_a", "multi", "sadd_a"], "history_b": ["sadd_a", "watch_a", "multi", "get_a"]}
+{
+ "same_state": false,
+ "state_a": "s36",
+ "state_b": "s41",
+ "then": [
+  "exec",
+  "get_a"
+ ],
+ "outputs_a": [
+  "array with error",
+  "val 1"
+ ],
+ "outputs_b": [
+  "array with error",
+  "error WRONGTYPE Operation against a key holding the wrong kind of value"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "watch_a",
+   "multi",
+   "sadd_a",
+   "exec",
+   "get_a"
+  ],
+  [
+   "sadd_a",
+   "watch_a",
+   "multi",
+   "get_a",
+   "exec",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["set_a", "watch_a", "multi", "set_a"], "history_b": ["sadd_a", "watch_a", "multi", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s34",
+ "state_b": "s34"
+}
+=== check_model {"kind": "same_state", "job_id": "job_f36059aa", "history_a": ["watch_a", "multi", "set_a"], "history_b": ["set_a", "watch_a", "multi", "set_a"]}
+{
+ "same_state": false,
+ "state_a": "s29",
+ "state_b": "s34",
+ "then": [
+  "other_del_a"
+ ],
+ "outputs_a": [
+  "int 0"
+ ],
+ "outputs_b": [
+  "int 1"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "multi",
+   "set_a",
+   "other_del_a"
+  ],
+  [
+   "set_a",
+   "watch_a",
+   "multi",
+   "set_a",
+   "other_del_a"
+  ]
+ ]
+}
+=== check_model {"kind": "suspicious", "job_id": "job_f36059aa", "error": "^error", "limit": 20}
+{
+ "found": 0,
+ "entries": [],
+ "error_outputs": [
+  "error ERR EXEC without MULTI",
+  "error ERR MULTI calls can not be nested",
+  "error ERR WATCH inside MULTI is not allowed",
+  "error WRONGTYPE Operation against a key holding the wrong kind of value"
+ ],
+ "error_outputs_total": 4
+}
+=== get_hypothesis {"job_id": "job_f36059aa", "format": "text"}
+45 states, inputs: exec, get_a, multi, other_del_a, other_set_a, sadd_a, set_a, watch_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  other_set_a / ok -> s2
+  sadd_a / int 1 -> s3
+  set_a / ok -> s2
+  watch_a / ok -> s4
+  stays: exec/error ERR EXEC without MULTI, get_a/nil, other_del_a/int 0
+
+s1  (reached by: multi)
+  exec / array empty -> s0
+  get_a / queued -> s5
+  other_set_a / ok -> s6
+  sadd_a / queued -> s7
+  set_a / queued -> s8
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s2  (reached by: other_set_a)
+  multi / ok -> s6
+  other_del_a / int 1 -> s0
+  watch_a / ok -> s9
+  stays: exec/error ERR EXEC without MULTI, get_a/val 1, other_set_a/ok, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok
+
+s3  (reached by: sadd_a)
+  multi / ok -> s10
+  other_del_a / int 1 -> s0
+  other_set_a / ok -> s2
+  set_a / ok -> s2
+  watch_a / ok -> s11
+  stays: exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0
+
+s4  (reached by: watch_a)
+  multi / ok -> s12
+  other_set_a / ok -> s13
+  sadd_a / int 1 -> s14
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/nil, other_del_a/int 0, watch_a/ok
+
+s5  (reached by: multi get_a)
+  exec / array ok -> s0
+  other_set_a / ok -> s15
+  sadd_a / queued -> s7
+  set_a / queued -> s8
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s6  (reached by: multi other_set_a)
+  exec / array empty -> s2
+  get_a / queued -> s15
+  other_del_a / int 1 -> s1
+  sadd_a / queued -> s16
+  set_a / queued -> s17
+  stays: multi/error ERR MULTI calls can not be nested, other_set_a/ok, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s7  (reached by: multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s18
+  other_set_a / ok -> s16
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s8  (reached by: multi set_a)
+  exec / array ok -> s2
+  other_set_a / ok -> s17
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s9  (reached by: other_set_a watch_a)
+  multi / ok -> s21
+  other_del_a / int 1 -> s22
+  other_set_a / ok -> s13
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/val 1, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, watch_a/ok
+
+s10  (reached by: sadd_a multi)
+  exec / array empty -> s3
+  get_a / queued -> s23
+  other_del_a / int 1 -> s1
+  other_set_a / ok -> s6
+  sadd_a / queued -> s24
+  set_a / queued -> s17
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s11  (reached by: sadd_a watch_a)
+  multi / ok -> s25
+  other_del_a / int 1 -> s22
+  other_set_a / ok -> s13
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0, watch_a/ok
+
+s12  (reached by: watch_a multi)
+  exec / array empty -> s0
+  get_a / queued -> s26
+  other_set_a / ok -> s27
+  sadd_a / queued -> s28
+  set_a / queued -> s29
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s13  (reached by: watch_a other_set_a)
+  multi / ok -> s27
+  other_del_a / int 1 -> s22
+  stays: exec/error ERR EXEC without MULTI, get_a/val 1, other_set_a/ok, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok, watch_a/ok
+
+s14  (reached by: watch_a sadd_a)
+  multi / ok -> s30
+  other_del_a / int 1 -> s22
+  other_set_a / ok -> s13
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0, watch_a/ok
+
+s15  (reached by: multi get_a other_set_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s5
+  sadd_a / queued -> s16
+  set_a / queued -> s17
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s16  (reached by: multi other_set_a sadd_a)
+  exec / array with error -> s2
+  get_a / queued -> s31
+  other_del_a / int 1 -> s7
+  set_a / queued -> s32
+  stays: multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s17  (reached by: multi other_set_a set_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s8
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s18  (reached by: multi sadd_a get_a)
+  exec / array with error -> s3
+  other_set_a / ok -> s31
+  set_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s19  (reached by: multi sadd_a set_a)
+  exec / array ok -> s2
+  other_set_a / ok -> s32
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s20  (reached by: multi set_a sadd_a)
+  exec / array with error -> s2
+  other_set_a / ok -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s21  (reached by: other_set_a watch_a multi)
+  exec / array empty -> s2
+  get_a / queued -> s34
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  sadd_a / queued -> s36
+  set_a / queued -> s34
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s22  (reached by: other_set_a watch_a other_del_a)
+  multi / ok -> s35
+  other_set_a / ok -> s13
+  sadd_a / int 1 -> s14
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/nil, other_del_a/int 0, watch_a/ok
+
+s23  (reached by: sadd_a multi get_a)
+  exec / array with error -> s3
+  other_del_a / int 1 -> s5
+  other_set_a / ok -> s15
+  sadd_a / queued -> s37
+  set_a / queued -> s38
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s24  (reached by: sadd_a multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s39
+  other_del_a / int 1 -> s7
+  other_set_a / ok -> s16
+  set_a / queued -> s40
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s25  (reached by: sadd_a watch_a multi)
+  exec / array empty -> s3
+  get_a / queued -> s41
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  sadd_a / queued -> s42
+  set_a / queued -> s34
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s26  (reached by: watch_a multi get_a)
+  exec / array ok -> s0
+  other_set_a / ok -> s27
+  sadd_a / queued -> s28
+  set_a / queued -> s29
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s27  (reached by: watch_a multi other_set_a)
+  exec / nil array -> s2
+  other_del_a / int 1 -> s35
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s28  (reached by: watch_a multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s43
+  other_set_a / ok -> s27
+  set_a / queued -> s29
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s29  (reached by: watch_a multi set_a)
+  exec / array ok -> s2
+  other_set_a / ok -> s27
+  sadd_a / queued -> s44
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s30  (reached by: watch_a sadd_a multi)
+  exec / nil array -> s3
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s31  (reached by: multi other_set_a sadd_a get_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s18
+  set_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s32  (reached by: multi other_set_a sadd_a set_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s19
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s33  (reached by: multi other_set_a set_a sadd_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s34  (reached by: other_set_a watch_a multi get_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  sadd_a / queued -> s36
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s35  (reached by: other_set_a watch_a multi other_del_a)
+  exec / nil array -> s0
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s36  (reached by: other_set_a watch_a multi sadd_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s37  (reached by: sadd_a multi get_a sadd_a)
+  exec / array with error -> s3
+  get_a / queued -> s39
+  other_del_a / int 1 -> s7
+  other_set_a / ok -> s16
+  set_a / queued -> s32
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s38  (reached by: sadd_a multi get_a set_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s8
+  other_set_a / ok -> s17
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s39  (reached by: sadd_a multi sadd_a get_a)
+  exec / array with error -> s3
+  other_del_a / int 1 -> s18
+  other_set_a / ok -> s31
+  set_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s40  (reached by: sadd_a multi sadd_a set_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s19
+  other_set_a / ok -> s32
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s41  (reached by: sadd_a watch_a multi get_a)
+  exec / array with error -> s3
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  set_a / queued -> s36
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s42  (reached by: sadd_a watch_a multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s41
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  set_a / queued -> s34
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s43  (reached by: watch_a multi sadd_a get_a)
+  exec / array with error -> s3
+  other_set_a / ok -> s27
+  set_a / queued -> s44
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s44  (reached by: watch_a multi set_a sadd_a)
+  exec / array with error -> s2
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+=== get_hypothesis {"job_id": "job_f36059aa", "format": "dot"}
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="exec / error ERR EXEC without MULTI\nget_a / nil\nother_del_a / int 0"];
+  s0 -> s1 [label="multi / ok"];
+  s0 -> s2 [label="other_set_a / ok\nset_a / ok"];
+  s0 -> s3 [label="sadd_a / int 1"];
+  s0 -> s4 [label="watch_a / ok"];
+  s1 -> s0 [label="exec / array empty"];
+  s1 -> s5 [label="get_a / queued"];
+  s1 -> s1 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s1 -> s6 [label="other_set_a / ok"];
+  s1 -> s7 [label="sadd_a / queued"];
+  s1 -> s8 [label="set_a / queued"];
+  s2 -> s2 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nother_set_a / ok\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nset_a / ok"];
+  s2 -> s6 [label="multi / ok"];
+  s2 -> s0 [label="other_del_a / int 1"];
+  s2 -> s9 [label="watch_a / ok"];
+  s3 -> s3 [label="exec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0"];
+  s3 -> s10 [label="multi / ok"];
+  s3 -> s0 [label="other_del_a / int 1"];
+  s3 -> s2 [label="other_set_a / ok\nset_a / ok"];
+  s3 -> s11 [label="watch_a / ok"];
+  s4 -> s4 [label="exec / error ERR EXEC without MULTI\nget_a / nil\nother_del_a / int 0\nwatch_a / ok"];
+  s4 -> s12 [label="multi / ok"];
+  s4 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s4 -> s14 [label="sadd_a / int 1"];
+  s5 -> s0 [label="exec / array ok"];
+  s5 -> s5 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s5 -> s15 [label="other_set_a / ok"];
+  s5 -> s7 [label="sadd_a / queued"];
+  s5 -> s8 [label="set_a / queued"];
+  s6 -> s2 [label="exec / array empty"];
+  s6 -> s15 [label="get_a / queued"];
+  s6 -> s6 [label="multi / error ERR MULTI calls can not be nested\nother_set_a / ok\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s6 -> s1 [label="other_del_a / int 1"];
+  s6 -> s16 [label="sadd_a / queued"];
+  s6 -> s17 [label="set_a / queued"];
+  s7 -> s3 [label="exec / array ok"];
+  s7 -> s18 [label="get_a / queued"];
+  s7 -> s7 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s7 -> s16 [label="other_set_a / ok"];
+  s7 -> s19 [label="set_a / queued"];
+  s8 -> s2 [label="exec / array ok"];
+  s8 -> s8 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s8 -> s17 [label="other_set_a / ok"];
+  s8 -> s20 [label="sadd_a / queued"];
+  s9 -> s9 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nwatch_a / ok"];
+  s9 -> s21 [label="multi / ok"];
+  s9 -> s22 [label="other_del_a / int 1"];
+  s9 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s10 -> s3 [label="exec / array empty"];
+  s10 -> s23 [label="get_a / queued"];
+  s10 -> s10 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s10 -> s1 [label="other_del_a / int 1"];
+  s10 -> s6 [label="other_set_a / ok"];
+  s10 -> s24 [label="sadd_a / queued"];
+  s10 -> s17 [label="set_a / queued"];
+  s11 -> s11 [label="exec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0\nwatch_a / ok"];
+  s11 -> s25 [label="multi / ok"];
+  s11 -> s22 [label="other_del_a / int 1"];
+  s11 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s12 -> s0 [label="exec / array empty"];
+  s12 -> s26 [label="get_a / queued"];
+  s12 -> s12 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s12 -> s27 [label="other_set_a / ok"];
+  s12 -> s28 [label="sadd_a / queued"];
+  s12 -> s29 [label="set_a / queued"];
+  s13 -> s13 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nother_set_a / ok\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nset_a / ok\nwatch_a / ok"];
+  s13 -> s27 [label="multi / ok"];
+  s13 -> s22 [label="other_del_a / int 1"];
+  s14 -> s14 [label="exec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0\nwatch_a / ok"];
+  s14 -> s30 [label="multi / ok"];
+  s14 -> s22 [label="other_del_a / int 1"];
+  s14 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s15 -> s2 [label="exec / array ok"];
+  s15 -> s15 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s15 -> s5 [label="other_del_a / int 1"];
+  s15 -> s16 [label="sadd_a / queued"];
+  s15 -> s17 [label="set_a / queued"];
+  s16 -> s2 [label="exec / array with error"];
+  s16 -> s31 [label="get_a / queued"];
+  s16 -> s16 [label="multi / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s16 -> s7 [label="other_del_a / int 1"];
+  s16 -> s32 [label="set_a / queued"];
+  s17 -> s2 [label="exec / array ok"];
+  s17 -> s17 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s17 -> s8 [label="other_del_a / int 1"];
+  s17 -> s33 [label="sadd_a / queued"];
+  s18 -> s3 [label="exec / array with error"];
+  s18 -> s18 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s18 -> s31 [label="other_set_a / ok"];
+  s18 -> s20 [label="set_a / queued"];
+  s19 -> s2 [label="exec / array ok"];
+  s19 -> s19 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s19 -> s32 [label="other_set_a / ok"];
+  s19 -> s20 [label="sadd_a / queued"];
+  s20 -> s2 [label="exec / array with error"];
+  s20 -> s20 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s20 -> s33 [label="other_set_a / ok"];
+  s21 -> s2 [label="exec / array empty"];
+  s21 -> s34 [label="get_a / queued\nset_a / queued"];
+  s21 -> s21 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s21 -> s35 [label="other_del_a / int 1"];
+  s21 -> s27 [label="other_set_a / ok"];
+  s21 -> s36 [label="sadd_a / queued"];
+  s22 -> s22 [label="exec / error ERR EXEC without MULTI\nget_a / nil\nother_del_a / int 0\nwatch_a / ok"];
+  s22 -> s35 [label="multi / ok"];
+  s22 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s22 -> s14 [label="sadd_a / int 1"];
+  s23 -> s3 [label="exec / array with error"];
+  s23 -> s23 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s23 -> s5 [label="other_del_a / int 1"];
+  s23 -> s15 [label="other_set_a / ok"];
+  s23 -> s37 [label="sadd_a / queued"];
+  s23 -> s38 [label="set_a / queued"];
+  s24 -> s3 [label="exec / array ok"];
+  s24 -> s39 [label="get_a / queued"];
+  s24 -> s24 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s24 -> s7 [label="other_del_a / int 1"];
+  s24 -> s16 [label="other_set_a / ok"];
+  s24 -> s40 [label="set_a / queued"];
+  s25 -> s3 [label="exec / array empty"];
+  s25 -> s41 [label="get_a / queued"];
+  s25 -> s25 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s25 -> s35 [label="other_del_a / int 1"];
+  s25 -> s27 [label="other_set_a / ok"];
+  s25 -> s42 [label="sadd_a / queued"];
+  s25 -> s34 [label="set_a / queued"];
+  s26 -> s0 [label="exec / array ok"];
+  s26 -> s26 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s26 -> s27 [label="other_set_a / ok"];
+  s26 -> s28 [label="sadd_a / queued"];
+  s26 -> s29 [label="set_a / queued"];
+  s27 -> s2 [label="exec / nil array"];
+  s27 -> s27 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s27 -> s35 [label="other_del_a / int 1"];
+  s28 -> s3 [label="exec / array ok"];
+  s28 -> s43 [label="get_a / queued"];
+  s28 -> s28 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s28 -> s27 [label="other_set_a / ok"];
+  s28 -> s29 [label="set_a / queued"];
+  s29 -> s2 [label="exec / array ok"];
+  s29 -> s29 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s29 -> s27 [label="other_set_a / ok"];
+  s29 -> s44 [label="sadd_a / queued"];
+  s30 -> s3 [label="exec / nil array"];
+  s30 -> s30 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s30 -> s35 [label="other_del_a / int 1"];
+  s30 -> s27 [label="other_set_a / ok"];
+  s31 -> s2 [label="exec / array with error"];
+  s31 -> s31 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s31 -> s18 [label="other_del_a / int 1"];
+  s31 -> s33 [label="set_a / queued"];
+  s32 -> s2 [label="exec / array with error"];
+  s32 -> s32 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s32 -> s19 [label="other_del_a / int 1"];
+  s32 -> s33 [label="sadd_a / queued"];
+  s33 -> s2 [label="exec / array with error"];
+  s33 -> s33 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s33 -> s20 [label="other_del_a / int 1"];
+  s34 -> s2 [label="exec / array ok"];
+  s34 -> s34 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s34 -> s35 [label="other_del_a / int 1"];
+  s34 -> s27 [label="other_set_a / ok"];
+  s34 -> s36 [label="sadd_a / queued"];
+  s35 -> s0 [label="exec / nil array"];
+  s35 -> s35 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s35 -> s27 [label="other_set_a / ok"];
+  s36 -> s2 [label="exec / array with error"];
+  s36 -> s36 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s36 -> s35 [label="other_del_a / int 1"];
+  s36 -> s27 [label="other_set_a / ok"];
+  s37 -> s3 [label="exec / array with error"];
+  s37 -> s39 [label="get_a / queued"];
+  s37 -> s37 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s37 -> s7 [label="other_del_a / int 1"];
+  s37 -> s16 [label="other_set_a / ok"];
+  s37 -> s32 [label="set_a / queued"];
+  s38 -> s2 [label="exec / array with error"];
+  s38 -> s38 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s38 -> s8 [label="other_del_a / int 1"];
+  s38 -> s17 [label="other_set_a / ok"];
+  s38 -> s33 [label="sadd_a / queued"];
+  s39 -> s3 [label="exec / array with error"];
+  s39 -> s39 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s39 -> s18 [label="other_del_a / int 1"];
+  s39 -> s31 [label="other_set_a / ok"];
+  s39 -> s33 [label="set_a / queued"];
+  s40 -> s2 [label="exec / array ok"];
+  s40 -> s40 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s40 -> s19 [label="other_del_a / int 1"];
+  s40 -> s32 [label="other_set_a / ok"];
+  s40 -> s33 [label="sadd_a / queued"];
+  s41 -> s3 [label="exec / array with error"];
+  s41 -> s41 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s41 -> s35 [label="other_del_a / int 1"];
+  s41 -> s27 [label="other_set_a / ok"];
+  s41 -> s36 [label="set_a / queued"];
+  s42 -> s3 [label="exec / array ok"];
+  s42 -> s41 [label="get_a / queued"];
+  s42 -> s42 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s42 -> s35 [label="other_del_a / int 1"];
+  s42 -> s27 [label="other_set_a / ok"];
+  s42 -> s34 [label="set_a / queued"];
+  s43 -> s3 [label="exec / array with error"];
+  s43 -> s43 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s43 -> s27 [label="other_set_a / ok"];
+  s43 -> s44 [label="set_a / queued"];
+  s44 -> s2 [label="exec / array with error"];
+  s44 -> s44 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s44 -> s27 [label="other_set_a / ok"];
+}
+=== get_hypothesis {"job_id": "job_2d725582", "format": "text"}
+45 states, inputs: exec, get_a, multi, other_del_a, other_set_a, sadd_a, set_a, watch_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  other_set_a / ok -> s2
+  sadd_a / int 1 -> s3
+  set_a / ok -> s2
+  watch_a / ok -> s4
+  stays: exec/error ERR EXEC without MULTI, get_a/nil, other_del_a/int 0
+
+s1  (reached by: multi)
+  exec / array empty -> s0
+  get_a / queued -> s5
+  other_set_a / ok -> s6
+  sadd_a / queued -> s7
+  set_a / queued -> s8
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s2  (reached by: other_set_a)
+  multi / ok -> s6
+  other_del_a / int 1 -> s0
+  watch_a / ok -> s9
+  stays: exec/error ERR EXEC without MULTI, get_a/val 1, other_set_a/ok, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok
+
+s3  (reached by: sadd_a)
+  multi / ok -> s10
+  other_del_a / int 1 -> s0
+  other_set_a / ok -> s2
+  set_a / ok -> s2
+  watch_a / ok -> s11
+  stays: exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0
+
+s4  (reached by: watch_a)
+  multi / ok -> s12
+  other_set_a / ok -> s13
+  sadd_a / int 1 -> s14
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/nil, other_del_a/int 0, watch_a/ok
+
+s5  (reached by: multi get_a)
+  exec / array ok -> s0
+  other_set_a / ok -> s15
+  sadd_a / queued -> s7
+  set_a / queued -> s8
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s6  (reached by: multi other_set_a)
+  exec / array empty -> s2
+  get_a / queued -> s15
+  other_del_a / int 1 -> s1
+  sadd_a / queued -> s16
+  set_a / queued -> s17
+  stays: multi/error ERR MULTI calls can not be nested, other_set_a/ok, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s7  (reached by: multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s18
+  other_set_a / ok -> s16
+  set_a / queued -> s19
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s8  (reached by: multi set_a)
+  exec / array ok -> s2
+  other_set_a / ok -> s17
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s9  (reached by: other_set_a watch_a)
+  multi / ok -> s21
+  other_del_a / int 1 -> s22
+  other_set_a / ok -> s13
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/val 1, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, watch_a/ok
+
+s10  (reached by: sadd_a multi)
+  exec / array empty -> s3
+  get_a / queued -> s23
+  other_del_a / int 1 -> s1
+  other_set_a / ok -> s6
+  sadd_a / queued -> s24
+  set_a / queued -> s17
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s11  (reached by: sadd_a watch_a)
+  multi / ok -> s25
+  other_del_a / int 1 -> s22
+  other_set_a / ok -> s13
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0, watch_a/ok
+
+s12  (reached by: watch_a multi)
+  exec / array empty -> s0
+  get_a / queued -> s26
+  other_set_a / ok -> s27
+  sadd_a / queued -> s28
+  set_a / queued -> s29
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s13  (reached by: watch_a other_set_a)
+  multi / ok -> s27
+  other_del_a / int 1 -> s22
+  stays: exec/error ERR EXEC without MULTI, get_a/val 1, other_set_a/ok, sadd_a/error WRONGTYPE Operation against a key holding the wrong kind of value, set_a/ok, watch_a/ok
+
+s14  (reached by: watch_a sadd_a)
+  multi / ok -> s30
+  other_del_a / int 1 -> s22
+  other_set_a / ok -> s13
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/error WRONGTYPE Operation against a key holding the wrong kind of value, sadd_a/int 0, watch_a/ok
+
+s15  (reached by: multi get_a other_set_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s5
+  sadd_a / queued -> s16
+  set_a / queued -> s17
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s16  (reached by: multi other_set_a sadd_a)
+  exec / array with error -> s2
+  get_a / queued -> s31
+  other_del_a / int 1 -> s7
+  set_a / queued -> s32
+  stays: multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s17  (reached by: multi other_set_a set_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s8
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s18  (reached by: multi sadd_a get_a)
+  exec / array with error -> s3
+  other_set_a / ok -> s31
+  set_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s19  (reached by: multi sadd_a set_a)
+  exec / array ok -> s2
+  other_set_a / ok -> s32
+  sadd_a / queued -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s20  (reached by: multi set_a sadd_a)
+  exec / array with error -> s2
+  other_set_a / ok -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s21  (reached by: other_set_a watch_a multi)
+  exec / array empty -> s2
+  get_a / queued -> s34
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  sadd_a / queued -> s36
+  set_a / queued -> s34
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s22  (reached by: other_set_a watch_a other_del_a)
+  multi / ok -> s35
+  other_set_a / ok -> s13
+  sadd_a / int 1 -> s14
+  set_a / ok -> s13
+  stays: exec/error ERR EXEC without MULTI, get_a/nil, other_del_a/int 0, watch_a/ok
+
+s23  (reached by: sadd_a multi get_a)
+  exec / array with error -> s3
+  other_del_a / int 1 -> s5
+  other_set_a / ok -> s15
+  sadd_a / queued -> s37
+  set_a / queued -> s38
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s24  (reached by: sadd_a multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s39
+  other_del_a / int 1 -> s7
+  other_set_a / ok -> s16
+  set_a / queued -> s40
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s25  (reached by: sadd_a watch_a multi)
+  exec / array empty -> s3
+  get_a / queued -> s41
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  sadd_a / queued -> s42
+  set_a / queued -> s34
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s26  (reached by: watch_a multi get_a)
+  exec / array ok -> s0
+  other_set_a / ok -> s27
+  sadd_a / queued -> s28
+  set_a / queued -> s29
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s27  (reached by: watch_a multi other_set_a)
+  exec / nil array -> s2
+  other_del_a / int 1 -> s35
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s28  (reached by: watch_a multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s43
+  other_set_a / ok -> s27
+  set_a / queued -> s29
+  stays: multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s29  (reached by: watch_a multi set_a)
+  exec / array ok -> s2
+  other_set_a / ok -> s27
+  sadd_a / queued -> s44
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s30  (reached by: watch_a sadd_a multi)
+  exec / nil array -> s3
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s31  (reached by: multi other_set_a sadd_a get_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s18
+  set_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s32  (reached by: multi other_set_a sadd_a set_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s19
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s33  (reached by: multi other_set_a set_a sadd_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s20
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_set_a/ok, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s34  (reached by: other_set_a watch_a multi get_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  sadd_a / queued -> s36
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s35  (reached by: other_set_a watch_a multi other_del_a)
+  exec / nil array -> s0
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s36  (reached by: other_set_a watch_a multi sadd_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s37  (reached by: sadd_a multi get_a sadd_a)
+  exec / array with error -> s3
+  get_a / queued -> s39
+  other_del_a / int 1 -> s7
+  other_set_a / ok -> s16
+  set_a / queued -> s32
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s38  (reached by: sadd_a multi get_a set_a)
+  exec / array with error -> s2
+  other_del_a / int 1 -> s8
+  other_set_a / ok -> s17
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s39  (reached by: sadd_a multi sadd_a get_a)
+  exec / array with error -> s3
+  other_del_a / int 1 -> s18
+  other_set_a / ok -> s31
+  set_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s40  (reached by: sadd_a multi sadd_a set_a)
+  exec / array ok -> s2
+  other_del_a / int 1 -> s19
+  other_set_a / ok -> s32
+  sadd_a / queued -> s33
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s41  (reached by: sadd_a watch_a multi get_a)
+  exec / array with error -> s3
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  set_a / queued -> s36
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s42  (reached by: sadd_a watch_a multi sadd_a)
+  exec / array ok -> s3
+  get_a / queued -> s41
+  other_del_a / int 1 -> s35
+  other_set_a / ok -> s27
+  set_a / queued -> s34
+  stays: multi/error ERR MULTI calls can not be nested, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s43  (reached by: watch_a multi sadd_a get_a)
+  exec / array with error -> s3
+  other_set_a / ok -> s27
+  set_a / queued -> s44
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s44  (reached by: watch_a multi set_a sadd_a)
+  exec / array with error -> s2
+  other_set_a / ok -> s27
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, other_del_a/int 0, sadd_a/queued, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+=== get_hypothesis {"job_id": "job_2d725582", "format": "dot"}
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="exec / error ERR EXEC without MULTI\nget_a / nil\nother_del_a / int 0"];
+  s0 -> s1 [label="multi / ok"];
+  s0 -> s2 [label="other_set_a / ok\nset_a / ok"];
+  s0 -> s3 [label="sadd_a / int 1"];
+  s0 -> s4 [label="watch_a / ok"];
+  s1 -> s0 [label="exec / array empty"];
+  s1 -> s5 [label="get_a / queued"];
+  s1 -> s1 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s1 -> s6 [label="other_set_a / ok"];
+  s1 -> s7 [label="sadd_a / queued"];
+  s1 -> s8 [label="set_a / queued"];
+  s2 -> s2 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nother_set_a / ok\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nset_a / ok"];
+  s2 -> s6 [label="multi / ok"];
+  s2 -> s0 [label="other_del_a / int 1"];
+  s2 -> s9 [label="watch_a / ok"];
+  s3 -> s3 [label="exec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0"];
+  s3 -> s10 [label="multi / ok"];
+  s3 -> s0 [label="other_del_a / int 1"];
+  s3 -> s2 [label="other_set_a / ok\nset_a / ok"];
+  s3 -> s11 [label="watch_a / ok"];
+  s4 -> s4 [label="exec / error ERR EXEC without MULTI\nget_a / nil\nother_del_a / int 0\nwatch_a / ok"];
+  s4 -> s12 [label="multi / ok"];
+  s4 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s4 -> s14 [label="sadd_a / int 1"];
+  s5 -> s0 [label="exec / array ok"];
+  s5 -> s5 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s5 -> s15 [label="other_set_a / ok"];
+  s5 -> s7 [label="sadd_a / queued"];
+  s5 -> s8 [label="set_a / queued"];
+  s6 -> s2 [label="exec / array empty"];
+  s6 -> s15 [label="get_a / queued"];
+  s6 -> s6 [label="multi / error ERR MULTI calls can not be nested\nother_set_a / ok\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s6 -> s1 [label="other_del_a / int 1"];
+  s6 -> s16 [label="sadd_a / queued"];
+  s6 -> s17 [label="set_a / queued"];
+  s7 -> s3 [label="exec / array ok"];
+  s7 -> s18 [label="get_a / queued"];
+  s7 -> s7 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s7 -> s16 [label="other_set_a / ok"];
+  s7 -> s19 [label="set_a / queued"];
+  s8 -> s2 [label="exec / array ok"];
+  s8 -> s8 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s8 -> s17 [label="other_set_a / ok"];
+  s8 -> s20 [label="sadd_a / queued"];
+  s9 -> s9 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nwatch_a / ok"];
+  s9 -> s21 [label="multi / ok"];
+  s9 -> s22 [label="other_del_a / int 1"];
+  s9 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s10 -> s3 [label="exec / array empty"];
+  s10 -> s23 [label="get_a / queued"];
+  s10 -> s10 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s10 -> s1 [label="other_del_a / int 1"];
+  s10 -> s6 [label="other_set_a / ok"];
+  s10 -> s24 [label="sadd_a / queued"];
+  s10 -> s17 [label="set_a / queued"];
+  s11 -> s11 [label="exec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0\nwatch_a / ok"];
+  s11 -> s25 [label="multi / ok"];
+  s11 -> s22 [label="other_del_a / int 1"];
+  s11 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s12 -> s0 [label="exec / array empty"];
+  s12 -> s26 [label="get_a / queued"];
+  s12 -> s12 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s12 -> s27 [label="other_set_a / ok"];
+  s12 -> s28 [label="sadd_a / queued"];
+  s12 -> s29 [label="set_a / queued"];
+  s13 -> s13 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nother_set_a / ok\nsadd_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nset_a / ok\nwatch_a / ok"];
+  s13 -> s27 [label="multi / ok"];
+  s13 -> s22 [label="other_del_a / int 1"];
+  s14 -> s14 [label="exec / error ERR EXEC without MULTI\nget_a / error WRONGTYPE Operation against a key holding the wrong kind of value\nsadd_a / int 0\nwatch_a / ok"];
+  s14 -> s30 [label="multi / ok"];
+  s14 -> s22 [label="other_del_a / int 1"];
+  s14 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s15 -> s2 [label="exec / array ok"];
+  s15 -> s15 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s15 -> s5 [label="other_del_a / int 1"];
+  s15 -> s16 [label="sadd_a / queued"];
+  s15 -> s17 [label="set_a / queued"];
+  s16 -> s2 [label="exec / array with error"];
+  s16 -> s31 [label="get_a / queued"];
+  s16 -> s16 [label="multi / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s16 -> s7 [label="other_del_a / int 1"];
+  s16 -> s32 [label="set_a / queued"];
+  s17 -> s2 [label="exec / array ok"];
+  s17 -> s17 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s17 -> s8 [label="other_del_a / int 1"];
+  s17 -> s33 [label="sadd_a / queued"];
+  s18 -> s3 [label="exec / array with error"];
+  s18 -> s18 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s18 -> s31 [label="other_set_a / ok"];
+  s18 -> s20 [label="set_a / queued"];
+  s19 -> s2 [label="exec / array ok"];
+  s19 -> s19 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s19 -> s32 [label="other_set_a / ok"];
+  s19 -> s20 [label="sadd_a / queued"];
+  s20 -> s2 [label="exec / array with error"];
+  s20 -> s20 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s20 -> s33 [label="other_set_a / ok"];
+  s21 -> s2 [label="exec / array empty"];
+  s21 -> s34 [label="get_a / queued\nset_a / queued"];
+  s21 -> s21 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s21 -> s35 [label="other_del_a / int 1"];
+  s21 -> s27 [label="other_set_a / ok"];
+  s21 -> s36 [label="sadd_a / queued"];
+  s22 -> s22 [label="exec / error ERR EXEC without MULTI\nget_a / nil\nother_del_a / int 0\nwatch_a / ok"];
+  s22 -> s35 [label="multi / ok"];
+  s22 -> s13 [label="other_set_a / ok\nset_a / ok"];
+  s22 -> s14 [label="sadd_a / int 1"];
+  s23 -> s3 [label="exec / array with error"];
+  s23 -> s23 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s23 -> s5 [label="other_del_a / int 1"];
+  s23 -> s15 [label="other_set_a / ok"];
+  s23 -> s37 [label="sadd_a / queued"];
+  s23 -> s38 [label="set_a / queued"];
+  s24 -> s3 [label="exec / array ok"];
+  s24 -> s39 [label="get_a / queued"];
+  s24 -> s24 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s24 -> s7 [label="other_del_a / int 1"];
+  s24 -> s16 [label="other_set_a / ok"];
+  s24 -> s40 [label="set_a / queued"];
+  s25 -> s3 [label="exec / array empty"];
+  s25 -> s41 [label="get_a / queued"];
+  s25 -> s25 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s25 -> s35 [label="other_del_a / int 1"];
+  s25 -> s27 [label="other_set_a / ok"];
+  s25 -> s42 [label="sadd_a / queued"];
+  s25 -> s34 [label="set_a / queued"];
+  s26 -> s0 [label="exec / array ok"];
+  s26 -> s26 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s26 -> s27 [label="other_set_a / ok"];
+  s26 -> s28 [label="sadd_a / queued"];
+  s26 -> s29 [label="set_a / queued"];
+  s27 -> s2 [label="exec / nil array"];
+  s27 -> s27 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s27 -> s35 [label="other_del_a / int 1"];
+  s28 -> s3 [label="exec / array ok"];
+  s28 -> s43 [label="get_a / queued"];
+  s28 -> s28 [label="multi / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s28 -> s27 [label="other_set_a / ok"];
+  s28 -> s29 [label="set_a / queued"];
+  s29 -> s2 [label="exec / array ok"];
+  s29 -> s29 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s29 -> s27 [label="other_set_a / ok"];
+  s29 -> s44 [label="sadd_a / queued"];
+  s30 -> s3 [label="exec / nil array"];
+  s30 -> s30 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s30 -> s35 [label="other_del_a / int 1"];
+  s30 -> s27 [label="other_set_a / ok"];
+  s31 -> s2 [label="exec / array with error"];
+  s31 -> s31 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s31 -> s18 [label="other_del_a / int 1"];
+  s31 -> s33 [label="set_a / queued"];
+  s32 -> s2 [label="exec / array with error"];
+  s32 -> s32 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s32 -> s19 [label="other_del_a / int 1"];
+  s32 -> s33 [label="sadd_a / queued"];
+  s33 -> s2 [label="exec / array with error"];
+  s33 -> s33 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_set_a / ok\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s33 -> s20 [label="other_del_a / int 1"];
+  s34 -> s2 [label="exec / array ok"];
+  s34 -> s34 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s34 -> s35 [label="other_del_a / int 1"];
+  s34 -> s27 [label="other_set_a / ok"];
+  s34 -> s36 [label="sadd_a / queued"];
+  s35 -> s0 [label="exec / nil array"];
+  s35 -> s35 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s35 -> s27 [label="other_set_a / ok"];
+  s36 -> s2 [label="exec / array with error"];
+  s36 -> s36 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s36 -> s35 [label="other_del_a / int 1"];
+  s36 -> s27 [label="other_set_a / ok"];
+  s37 -> s3 [label="exec / array with error"];
+  s37 -> s39 [label="get_a / queued"];
+  s37 -> s37 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s37 -> s7 [label="other_del_a / int 1"];
+  s37 -> s16 [label="other_set_a / ok"];
+  s37 -> s32 [label="set_a / queued"];
+  s38 -> s2 [label="exec / array with error"];
+  s38 -> s38 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s38 -> s8 [label="other_del_a / int 1"];
+  s38 -> s17 [label="other_set_a / ok"];
+  s38 -> s33 [label="sadd_a / queued"];
+  s39 -> s3 [label="exec / array with error"];
+  s39 -> s39 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s39 -> s18 [label="other_del_a / int 1"];
+  s39 -> s31 [label="other_set_a / ok"];
+  s39 -> s33 [label="set_a / queued"];
+  s40 -> s2 [label="exec / array ok"];
+  s40 -> s40 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s40 -> s19 [label="other_del_a / int 1"];
+  s40 -> s32 [label="other_set_a / ok"];
+  s40 -> s33 [label="sadd_a / queued"];
+  s41 -> s3 [label="exec / array with error"];
+  s41 -> s41 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s41 -> s35 [label="other_del_a / int 1"];
+  s41 -> s27 [label="other_set_a / ok"];
+  s41 -> s36 [label="set_a / queued"];
+  s42 -> s3 [label="exec / array ok"];
+  s42 -> s41 [label="get_a / queued"];
+  s42 -> s42 [label="multi / error ERR MULTI calls can not be nested\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s42 -> s35 [label="other_del_a / int 1"];
+  s42 -> s27 [label="other_set_a / ok"];
+  s42 -> s34 [label="set_a / queued"];
+  s43 -> s3 [label="exec / array with error"];
+  s43 -> s43 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s43 -> s27 [label="other_set_a / ok"];
+  s43 -> s44 [label="set_a / queued"];
+  s44 -> s2 [label="exec / array with error"];
+  s44 -> s44 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nother_del_a / int 0\nsadd_a / queued\nset_a / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s44 -> s27 [label="other_set_a / ok"];
+}

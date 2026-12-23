@@ -3,6 +3,26 @@
 Newest first. One entry per bug found, fix, or feature added, changed or removed: what and why, and the affected tool
 or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
+## 2026-12-23
+
+- add: four demos from sessions driven by hand, each with a README, the adapter and mapper, call files with their outputs
+  and the learned models: `demo/cat` (GNU cat 9.4 as a filter, 13 models), `demo/emacs` (Emacs 29.4: the `C-x`
+  prefix and incremental search), `demo/gimp` (the selection of one image in GIMP 2.10.38, against a reference) and
+  `demo/redis` (Redis 7.4.12 transactions in a container that the adapter owns, eight alphabets, seven compared with a
+  reference). They are not `record.sh` recordings: there is no `task.md`, and an agent with a shell wrote the adapters.
+  - One finding across the four, `gimp-selection-sharpen` cutting at 55 instead of 127. It is known upstream and is in
+    `FINDINGS.md`.
+  - The adapters are the ones the runs used, with long lines rewrapped, `open(...).read()` replaced by
+    `Path.read_text()` and `contextlib.suppress`, so that `ruff check .` passes.
+- add: `demo/drive.py` runs a JSON file of tool calls against a project in one in-process session. In the arguments,
+  `$DEMO` is the demo directory and `$JOB` the last job or batch started, so a call file names its adapter without an
+  absolute path, and `_wait` also waits for a batch.
+  - Found by running the demos again from `demo/`: the first driver of these runs followed only `job_id`, so a call file that
+    starts a batch (`demo/cat/calls/c6.json`) ended its session at once and stopped the jobs.
+  - `demo/cat/calls/c6.json` now names its alphabet. The recorded call took it from the adapter's default, which had six
+    inputs before `drop_reader` was added; with seven the batch learns larger models.
+  - Call files that check, replay or retract name jobs and candidates of the original projects, which are not committed.
+
 ## 2026-12-19
 
 - change: the bootstrapping demo describes the runs that found bugs (`demo/bootstrapping`). Its README led with the

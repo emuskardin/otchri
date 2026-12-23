@@ -1,0 +1,399 @@
+=== load_adapter {"path": "demo/emacs/emacs_adapter.py", "config": {"text": "ab\nab\n", "read_only": true}}
+{
+ "adapter_id": "ad_0178cfc5d0b9",
+ "class": "Emacs",
+ "inputs": {
+  "c_c": "C-c, the prefix key for mode-specific commands (nothing is bound under it in fundamental mode)",
+  "c_g": "C-g, keyboard-quit",
+  "c_r": "C-r, backward incremental search",
+  "c_s": "C-s, forward incremental search",
+  "c_x": "C-x, the prefix key of the global ctl-x-map",
+  "key_a": "the key a",
+  "key_b": "the key b",
+  "key_h": "the key h (C-x h is mark-whole-buffer)",
+  "ret": "RET"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "msg": null,
+     "minibuffer": 0,
+     "pending": "C-c",
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_c": 2247
+    }
+   },
+   {
+    "raw": {
+     "msg": "Quit",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_g": 2248
+    }
+   },
+   {
+    "raw": {
+     "msg": "I-search backward: ",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": true,
+     "isearch_string": "",
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_r": 2249
+    }
+   },
+   {
+    "raw": {
+     "msg": "I-search: ",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": true,
+     "isearch_string": "",
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": true,
+     "alive": true
+    },
+    "runs": {
+     "c_s": 2250
+    }
+   },
+   {
+    "raw": {
+     "msg": null,
+     "minibuffer": 0,
+     "pending": "C-x",
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "c_x": 2251
+    }
+   },
+   {
+    "raw": {
+     "msg": "Buffer is read-only: #<buffer *scratch*>",
+     "minibuffer": 0,
+     "pending": null,
+     "text": "ab\nab\n",
+     "point": 1,
+     "line": 1,
+     "mark": false,
+     "modified": false,
+     "isearch": false,
+     "isearch_string": null,
+     "isearch_success": true,
+     "isearch_wrapped": false,
+     "isearch_forward": false,
+     "alive": true
+    },
+    "runs": {
+     "key_a": 2252,
+     "key_b": 2253,
+     "key_h": 2254,
+     "ret": 2255
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/emacs/emacs_isearch_mapper.py"}
+{
+ "mapper_id": "mp_927695a05dc2",
+ "traces": 9,
+ "distinct_outputs": 5,
+ "outputs": {
+  "Buffer is read-only: #<buffer *scratch*> pt=1": 4,
+  "- pt=1": 2,
+  "Quit pt=1": 1,
+  "isearch bwd ok empty pt=1": 1,
+  "isearch fwd ok empty pt=1": 1
+ },
+ "symbols_per_input": {
+  "c_c": 1,
+  "c_g": 1,
+  "c_r": 1,
+  "c_s": 1,
+  "c_x": 1,
+  "key_a": 1,
+  "key_b": 1,
+  "key_h": 1,
+  "ret": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== probe {"kind": "volatility", "inputs": ["c_s", "key_a", "key_b", "key_b", "c_s", "c_g", "c_r", "c_s", "ret"], "repeats": 20}
+{
+ "run_ids": [
+  2256,
+  2257,
+  2258,
+  2259,
+  2260,
+  2261,
+  2262,
+  2263,
+  2264,
+  2265,
+  2266,
+  2267,
+  2268,
+  2269,
+  2270,
+  2271,
+  2272,
+  2273,
+  2274,
+  2275
+ ],
+ "steps": [
+  {
+   "step": 0,
+   "input": "c_s",
+   "volatile": {}
+  },
+  {
+   "step": 1,
+   "input": "key_a",
+   "volatile": {}
+  },
+  {
+   "step": 2,
+   "input": "key_b",
+   "volatile": {}
+  },
+  {
+   "step": 3,
+   "input": "key_b",
+   "volatile": {}
+  },
+  {
+   "step": 4,
+   "input": "c_s",
+   "volatile": {}
+  },
+  {
+   "step": 5,
+   "input": "c_g",
+   "volatile": {}
+  },
+  {
+   "step": 6,
+   "input": "c_r",
+   "volatile": {}
+  },
+  {
+   "step": 7,
+   "input": "c_s",
+   "volatile": {}
+  },
+  {
+   "step": 8,
+   "input": "ret",
+   "volatile": {}
+  }
+ ],
+ "note": "only the responses of these steps are compared; error responses can carry their own changing fields (a request counter), so include a rejected input",
+ "mapper_stable": true
+}
+=== run_word {"inputs": ["c_s", "key_a", "c_s", "c_s", "c_s", "key_b", "c_g", "c_g"]}
+{
+ "run_id": 2276,
+ "status": "complete",
+ "error": null,
+ "steps": [
+  {
+   "input": "c_s",
+   "output": "isearch fwd ok empty pt=1"
+  },
+  {
+   "input": "key_a",
+   "output": "isearch fwd ok str pt=2"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd ok str pt=5"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd failing str pt=5"
+  },
+  {
+   "input": "c_s",
+   "output": "isearch fwd overwrapped str pt=2"
+  },
+  {
+   "input": "key_b",
+   "output": "isearch fwd overwrapped str pt=3"
+  },
+  {
+   "input": "c_g",
+   "output": "Quit pt=1"
+  },
+  {
+   "input": "c_g",
+   "output": "Quit pt=1"
+  }
+ ],
+ "wall_s": 0.793
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["c_s", "c_r", "key_a", "key_b", "c_g", "ret"], "limits": {"max_states": 80, "max_outputs": 120}, "oracle": {"walks_per_state": 40, "workers": 6}}
+{
+ "job_id": "job_9e188594",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 3000}
+{
+ "job_id": "job_9e188594",
+ "status": "needs_refinement",
+ "summary": "needs_refinement: 2 states after 2 rounds, 403 live queries (1.5/s), 10 answered by stored traces, 4m28s, 6 workers",
+ "hypothesis_states": 2,
+ "system_queries": 403,
+ "reused_from_store": 10,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": {
+   "completed": 0,
+   "passed": 0,
+   "planned": 80
+  }
+ },
+ "refinement_report": {
+  "kind": "output_variety",
+  "max_outputs": 120,
+  "distinct_outputs": 121,
+  "outputs_seen_once": 37,
+  "symbols_per_input": {
+   "ret": 81,
+   "key_a": 20,
+   "key_b": 18,
+   "c_s": 17,
+   "c_r": 13,
+   "c_g": 10
+  },
+  "examples": [
+   {
+    "input": "ret",
+    "distinct_symbols": 81,
+    "symbols": [
+     "Mark saved where search started pt=3",
+     "Buffer is read-only: #<buffer *scratch*> pt=3"
+    ],
+    "raw_diff": [
+     {
+      "path": "msg",
+      "a": "Mark saved where search started",
+      "b": "Buffer is read-only: #<buffer *scratch*>"
+     }
+    ],
+    "changes_mapper_ignores": 0
+   },
+   {
+    "input": "key_a",
+    "distinct_symbols": 20,
+    "symbols": [
+     "Buffer is read-only: #<buffer *scratch*> pt=2",
+     "Buffer is read-only: #<buffer *scratch*> pt=3"
+    ],
+    "raw_diff": [
+     {
+      "path": "point",
+      "a": 2,
+      "b": 3
+     }
+    ],
+    "changes_mapper_ignores": 0
+   },
+   {
+    "input": "key_b",
+    "distinct_symbols": 18,
+    "symbols": [
+     "Buffer is read-only: #<buffer *scratch*> pt=2",
+     "Buffer is read-only: #<buffer *scratch*> pt=3"
+    ],
+    "raw_diff": [
+     {
+      "path": "point",
+      "a": 2,
+      "b": 3
+     }
+    ],
+    "changes_mapper_ignores": 0
+   }
+  ],
+  "cause": "outputs_too_fine",
+  "explanation": "The abstraction is probably too fine: some per-request value (id, token, timestamp, counter, free-text message) reaches the output symbols, so the learner sees ever new outputs and keeps splitting states. Unbounded counters (cart size, history length) do the same: map them to classes (0 / 1 / many) or drop them.",
+  "next": "Use probe(kind='volatility') on a short word to see which fields change between identical runs, then fix the mapper (set_mapper) and start_learning again."
+ }
+}
+=== start_learning {"verify": "job_9e188594", "oracle": {"walks_per_state": 200, "workers": 6}}
+ERROR: Error executing tool start_learning: ValueError: job_9e188594 has no finished model (status needs_refinement)
+=== _wait {"timeout": 3000}
+ERROR: _wait has no job: the start call before it failed

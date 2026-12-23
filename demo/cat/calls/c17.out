@@ -1,0 +1,177 @@
+=== record_finding {"kind": "retracted", "candidate_id": ["c2"], "detail": "-b and -n differ on blank lines by definition: -b leaves empty lines unnumbered, -n numbers them. Control comparison, not a bug."}
+{
+ "dismissed": [
+  "c2"
+ ]
+}
+=== start_learning {"verify": "job_7fdb52c4", "oracle": {"walks_per_state": 200}}
+ERROR: Error executing tool start_learning: ValueError: verify needs the project to answer as it did for job_7fdb52c4: adapter: job_7fdb52c4 used ad_82366cc70696; load_adapter(path='demo/cat/cat_adapter.py', config={'flags': ['-s']}) loads it again
+=== _wait {"timeout": 600}
+{
+ "job_id": "job_655537ba",
+ "status": "done",
+ "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+ "hypothesis_states": 3,
+ "system_queries": 137,
+ "reused_from_store": 8,
+ "synthetic_steps": 0,
+ "session": "earlier",
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 119,
+   "passed": 119,
+   "planned": 119
+  }
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== start_learning {"verify": "job_788e6f5d", "oracle": {"walks_per_state": 200}}
+ERROR: Error executing tool start_learning: ValueError: verify needs the project to answer as it did for job_788e6f5d: adapter: job_788e6f5d used ad_ef2c2b16ba1c; load_adapter(path='demo/cat/cat_adapter.py', config={'flags': []}) loads it again
+=== _wait {"timeout": 600}
+{
+ "job_id": "job_655537ba",
+ "status": "done",
+ "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+ "hypothesis_states": 3,
+ "system_queries": 137,
+ "reused_from_store": 8,
+ "synthetic_steps": 0,
+ "session": "earlier",
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 119,
+   "passed": 119,
+   "planned": 119
+  }
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== start_learning {"verify": "job_3f9d3aef", "oracle": {"walks_per_state": 200}}
+ERROR: Error executing tool start_learning: ValueError: verify needs the project to answer as it did for job_3f9d3aef: adapter: job_3f9d3aef used ad_e2414cfff36e; load_adapter(path='demo/cat/cat_adapter.py', config={'flags': ['-n']}) loads it again
+=== _wait {"timeout": 600}
+{
+ "job_id": "job_655537ba",
+ "status": "done",
+ "summary": "done: 3 states after 2 rounds, 137 live queries (10.9/s), 8 answered by stored traces, 12s",
+ "hypothesis_states": 3,
+ "system_queries": 137,
+ "reused_from_store": 8,
+ "synthetic_steps": 0,
+ "session": "earlier",
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 119,
+   "passed": 119,
+   "planned": 119
+  }
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== project_summary {"section": "candidates"}
+{
+ "candidates": [
+  {
+   "id": "c1",
+   "source": "check_model:suspicious",
+   "title": "repeat_differs: blank after partial blank",
+   "status": "dismissed",
+   "reproduced": true,
+   "job_ids": [
+    "job_7fdb52c4"
+   ],
+   "expect": [
+    {
+     "adapter_id": "ad_82366cc70696",
+     "mapper_id": "mp_7431522a359c",
+     "input_partition": {},
+     "word": [
+      "partial",
+      "blank",
+      "blank",
+      "blank"
+     ],
+     "outputs": [
+      "out=abc",
+      "out=\\n",
+      "out=\\n",
+      "silent"
+     ]
+    },
+    {
+     "adapter_id": "ad_82366cc70696",
+     "mapper_id": "mp_7431522a359c",
+     "input_partition": {},
+     "word": [
+      "partial",
+      "blank",
+      "blank"
+     ],
+     "outputs": [
+      "out=abc",
+      "out=\\n",
+      "out=\\n"
+     ]
+    }
+   ],
+   "run_ids": [
+    2067,
+    2068
+   ],
+   "replays": 1,
+   "reason": "cat -s squeezes repeated empty lines: the second blank after a blank line prints nothing. Documented behaviour (-s, --squeeze-blank), reproduced on the system."
+  },
+  {
+   "id": "c2",
+   "source": "check_model:equivalent",
+   "title": "blank: out=\\n on ad_45b961291ad1, out=#\\t\\n on ad_5bc7a90b968e",
+   "status": "dismissed",
+   "reproduced": false,
+   "job_ids": [
+    "job_64d64868",
+    "job_54eea3b5"
+   ],
+   "expect": [
+    {
+     "adapter_id": "ad_45b961291ad1",
+     "mapper_id": "mp_7431522a359c",
+     "input_partition": {},
+     "word": [
+      "blank"
+     ],
+     "outputs": [
+      "out=\\n"
+     ]
+    },
+    {
+     "adapter_id": "ad_5bc7a90b968e",
+     "mapper_id": "mp_0f169e8c5598",
+     "input_partition": {},
+     "word": [
+      "blank"
+     ],
+     "outputs": [
+      "out=#\\t\\n"
+     ]
+    }
+   ],
+   "run_ids": [],
+   "replays": 0,
+   "reason": "-b and -n differ on blank lines by definition: -b leaves empty lines unnumbered, -n numbers them. Control comparison, not a bug."
+  }
+ ]
+}
