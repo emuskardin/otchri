@@ -9,9 +9,11 @@ sharpen` cuts at 55, not at 127 as documented. It is already reported upstream a
 
 ## Setup
 
-This demo is not a `record.sh` recording. It was driven in a Claude Code session that had a shell: the session wrote
-[the adapter](gimp_adapter.py), two mappers and [a reference adapter](ref_adapter.py) as files and called the Otchri
-tools through [drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)).
+This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
+directed step by step in chat: the session wrote [the adapter](gimp_adapter.py), two mappers and [a reference
+adapter](ref_adapter.py) as files and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at
+a time ([calls/](calls)). [task.md](task.md) is the task in the form the other demos use. It was written afterwards from
+the adapter, the mappers and the call files; no agent was given it, and it has not been run.
 
 `gimp-console -i -d -f -b -` (Script-Fu on stdin; no data, no fonts) runs inside bubblewrap: no network, no host files
 (a read-only `/usr`, a private tmpfs `/tmp` that is also `HOME`), an empty environment. No input opens or saves a file.
@@ -155,6 +157,7 @@ retracted as expected; the `feather` one is the adapter's own bound.
 | `gimp_adapter.py` | the adapter; `config={"size": 8, "max_feathers": N}` |
 | `gimp_selection_mapper.py`, `gimp_values_mapper.py` | the two mappers |
 | `ref_adapter.py` | the reference adapter, no GIMP |
+| `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
 | `calls/` | the call files and their outputs (paths shortened): `g*` set algebra, grow and shrink, `b*` border, `f*` feather and sharpen, `*_ref` on the reference. `f8_repro_8593.scm` is the Script-Fu reproduction |
 | `learned_models/` | each model as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`; `*_reference` are the reference models. `selection_basic_grow_shrink` (10 states), `selection_combine_modes` (114), `selection_combined_grow_shrink` (196), `selection_border_grow_shrink` (14), `selection_border_add` (126) and `selection_feather_sharpen_max3` (22). Written from the project's event log with [export_models.py](../export_models.py) |
 

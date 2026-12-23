@@ -7,10 +7,12 @@ example of a small target with no finding, and of a model that is learned for ma
 
 ## Setup
 
-This demo is not a `record.sh` recording. It was driven in a Claude Code session that had a shell: the session wrote
-[the adapter](cat_adapter.py) and [the mapper](cat_mapper.py) as files and called the Otchri tools through
-[drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)). The other demos give the agent only Otchri;
-here the same tool calls can be run again without an agent.
+This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
+directed step by step in chat: the session wrote [the adapter](cat_adapter.py) and [the mapper](cat_mapper.py) as files
+and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)). The
+other demos give the agent only Otchri; here the same tool calls can be run again without an agent. [task.md](task.md)
+is the task in the form the other demos use. It was written afterwards from the adapter, the mappers and the call files;
+no agent was given it, and it has not been run.
 
 `cat` runs as a child process of the adapter inside bubblewrap: no network, no host files (a read-only `/usr` and a
 private `/tmp`), an empty environment, and no file arguments. The flags come from the adapter's config,
@@ -85,6 +87,7 @@ Two candidates came out of the models, both retracted as documented behaviour: `
 | file | what it is |
 |---|---|
 | `cat_adapter.py`, `cat_mapper.py` | the adapter and the mapper |
+| `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
 | `calls/` | the call files `c*.json` in the order they ran, and the outputs `c*.out` that were kept (the paths in them are shortened) |
 | `learned_models/` | the 13 models above, each as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`: `stdin_<flags>` for the stdin-only alphabet, `reader_<flags>` with `drop_reader`. Written from the project's event log with [export_models.py](../export_models.py) |
 

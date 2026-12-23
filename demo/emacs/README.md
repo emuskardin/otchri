@@ -8,9 +8,11 @@ do not: a target with a user interface, and a state that no output shows (below)
 
 ## Setup
 
-This demo is not a `record.sh` recording. It was driven in a Claude Code session that had a shell: the session wrote
-[the adapter](emacs_adapter.py) and the two mappers as files and called the Otchri tools through
-[drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)).
+This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
+directed step by step in chat: the session wrote [the adapter](emacs_adapter.py) and the two mappers as files and called
+the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)). [task.md](task.md)
+is the task in the form the other demos use. It was written afterwards from the adapter, the mappers and the call files;
+no agent was given it, and it has not been run.
 
 Emacs runs inside bubblewrap: no network, no host files (a read-only `/usr`, a private `/tmp` that is also `HOME`), an
 empty environment. The only thing shared with the host is a private directory with Emacs's server socket. No input opens
@@ -118,6 +120,7 @@ documented), `c6` to `c12` (incremental search, above).
 |---|---|
 | `emacs_adapter.py` | the adapter |
 | `emacs_prefix_mapper.py`, `emacs_isearch_mapper.py` | output symbols: the pending key sequence and echo message (prefix); the search direction, failing, wrapped, empty or not, and point (incremental search) |
+| `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
 | `calls/` | the call files in the order they ran (`p*` prefix, `i*` incremental search) and their outputs (paths shortened). `i4.stopped.out` is a run that was stopped by hand |
 | `learned_models/` | each model as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`: `prefix_pending_x` (the first adapter), `prefix_pending_x_fixed_adapter` and `isearch_text_a`. Written from the project's event log with [export_models.py](../export_models.py) |
 

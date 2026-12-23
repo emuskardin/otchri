@@ -25,9 +25,11 @@ larger test (150 or 400 walks per state).
 
 ## Setup
 
-This demo is not a `record.sh` recording. It was driven in a Claude Code session that had a shell: the session wrote
-[the adapter](redis_adapter.py), [the mapper](redis_mapper.py) and the references as files and called the Otchri tools
-through [drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)).
+This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
+directed step by step in chat: the session wrote [the adapter](redis_adapter.py), [the mapper](redis_mapper.py) and the
+references as files and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time
+([calls/](calls)). [task.md](task.md) is the task in the form the other demos use. It was written afterwards from the
+adapter, the mappers and the call files; no agent was given it, and it has not been run.
 
 **Target:** Redis server 7.4.12 (`redis:7-alpine`, digest `sha256:7f7d30b7fdd0...`; the tag moves, the digest does not),
 Docker 28.1.1, a rootful daemon, the user in the `docker` group. Otchri itself runs on the host.
@@ -409,6 +411,7 @@ which the other client can still make) but are the same under a clean watch, whe
 | `check_expected.py` | compares `run_word` results with a file of expected outputs written before the run |
 | `check_prediction_vs_reference.py` | runs an expected-outputs file on a Python reference (`... EXPECTED.json [REFERENCE.py]`) |
 | `container_checks.py` | the container checks above |
+| `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
 | `calls/` | call files and their outputs (paths shortened), by step: see below |
 | `learned_models/` | `transactions_8_inputs`, `two_clients_8_inputs`, `conditional_writes_8_inputs`, `two_clients_conditional_writes_8_inputs`, `resets_8_inputs`, `runtime_errors_8_inputs`, `watch_types_8_inputs`, `foreign_sadd_8_inputs`, and the `_reference` of the last seven, each as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`. Written with [export_models.py](../export_models.py) |
 
