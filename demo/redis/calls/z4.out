@@ -1,0 +1,218 @@
+=== load_adapter {"path": "demo/redis/ref_watch_types_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_a90c666f57de",
+ "class": "RedisWatchTypesRef",
+ "inputs": {
+  "exec": "EXEC",
+  "get_a": "GET a",
+  "multi": "MULTI",
+  "other_del_a": "DEL a on the second connection",
+  "other_sadd_a": "SADD a 1 on the second connection: runs at once, never queued",
+  "other_set_a": "SET a 1 on the second connection",
+  "sadd_a": "SADD a 1",
+  "set_a": "SET a 1",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 173277
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 173278
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 173279,
+     "other_set_a": 173282,
+     "set_a": 173284,
+     "watch_a": 173285
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "other_del_a": 173280
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 1
+    },
+    "runs": {
+     "other_sadd_a": 173281,
+     "sadd_a": 173283
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 9,
+ "distinct_outputs": 5,
+ "outputs": {
+  "ok": 4,
+  "int 1": 2,
+  "error ERR EXEC without MULTI": 1,
+  "nil": 1,
+  "int 0": 1
+ },
+ "symbols_per_input": {
+  "exec": 1,
+  "get_a": 1,
+  "multi": 1,
+  "other_del_a": 1,
+  "other_sadd_a": 1,
+  "other_set_a": 1,
+  "sadd_a": 1,
+  "set_a": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["set_a", "sadd_a", "watch_a", "multi", "exec", "other_set_a", "other_sadd_a", "other_del_a"], "limits": {"max_states": 200, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}
+{
+ "job_id": "job_6f19452c",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_6f19452c",
+ "status": "done",
+ "summary": "done: 38 states after 23 rounds, 6774 live queries (147.9/s), 255 answered by stored traces, 45s, 4 workers",
+ "hypothesis_states": 38,
+ "system_queries": 6774,
+ "reused_from_store": 255,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 4801,
+   "passed": 4801,
+   "planned": 4801
+  }
+ },
+ "suspicious": {
+  "error_changes_state": 1
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== check_model {"kind": "equivalent", "job_id": "job_8b0343f2", "other_job": "job_6f19452c", "limit": 10}
+{
+ "equivalent": true,
+ "shared_inputs": [
+  "exec",
+  "multi",
+  "other_del_a",
+  "other_sadd_a",
+  "other_set_a",
+  "sadd_a",
+  "set_a",
+  "watch_a"
+ ],
+ "only_in_a": [],
+ "only_in_b": [],
+ "contexts_total": 0,
+ "differences_total": 0,
+ "contexts": [],
+ "a": {
+  "job_id": "job_8b0343f2",
+  "adapter_id": "ad_fc01a23de22a"
+ },
+ "b": {
+  "job_id": "job_6f19452c",
+  "adapter_id": "ad_a90c666f57de"
+ }
+}
+=== start_learning {"verify": "job_6f19452c", "limits": {"max_states": 200, "max_outputs": 40}, "oracle": {"walks_per_state": 400, "workers": 4}}
+{
+ "job_id": "job_45918863",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_6f19452c",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_45918863",
+ "status": "verified",
+ "summary": "verified: 38 states after 1 round, 14405 live queries (131.9/s), 795 answered by stored traces, 1m49s, 4 workers",
+ "hypothesis_states": 38,
+ "system_queries": 14405,
+ "reused_from_store": 795,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 15200,
+   "passed": 15200,
+   "planned": 15200
+  }
+ },
+ "verification": {
+  "source_job": "job_6f19452c",
+  "stored_evidence_only": false
+ },
+ "suspicious": {
+  "error_changes_state": 1
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

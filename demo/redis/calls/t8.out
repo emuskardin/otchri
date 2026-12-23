@@ -1,0 +1,217 @@
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_09cf987c8eae",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "other_del_a": "DEL a on the second connection (another client)",
+  "other_set_a": "SET a 1 on the second connection (another client); changes a key the first connection watches",
+  "set_a": "SET a 1",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 24977
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 24978,
+     "other_del_a": 24983
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 24979
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 24980
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 24981
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 24982,
+     "other_set_a": 24984,
+     "set_a": 24985,
+     "watch_a": 24986
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 11077,
+ "distinct_outputs": 14,
+ "outputs": {
+  "ok": 61567,
+  "queued": 15092,
+  "error ERR EXEC without MULTI": 9445,
+  "int 1": 9444,
+  "error ERR DISCARD without MULTI": 7175,
+  "error ERR MULTI calls can not be nested": 6070,
+  "int 0": 6006,
+  "val 1": 5284,
+  "error ERR WATCH inside MULTI is not allowed": 5207,
+  "nil": 4246,
+  "array ok": 3198,
+  "array empty": 3131,
+  "nil array": 3091,
+  "error ERR wrong number of arguments for 'set' command": 5
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "del_a": 1,
+  "discard": 2,
+  "exec": 4,
+  "get_a": 3,
+  "multi": 2,
+  "other_del_a": 2,
+  "other_set_a": 1,
+  "set_a": 2,
+  "watch_a": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"candidate": "c3"}
+{
+ "candidate": "c3",
+ "title": "absent_after '^exec / nil array' broken by watch_a other_set_a watch_a multi exec",
+ "status": "reproduced",
+ "matches": true,
+ "runs": [
+  {
+   "adapter_id": "ad_09cf987c8eae",
+   "mapper_id": "mp_c06854cbb59d",
+   "word": [
+    "watch_a",
+    "other_set_a",
+    "watch_a",
+    "multi",
+    "exec"
+   ],
+   "run_id": 24987,
+   "expected": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "nil array"
+   ],
+   "observed": [
+    "ok",
+    "ok",
+    "ok",
+    "ok",
+    "nil array"
+   ],
+   "matches": true
+  }
+ ],
+ "next": "The system shows it. If the specification does not allow it, record_finding(candidate_id='c3'); otherwise record_finding(candidate_id='c3', kind='retracted') with why it is allowed."
+}
+=== record_finding {"kind": "retracted", "candidate_id": ["c3"], "detail": "My property was wrong, not Redis. The witness is watch_a other_set_a watch_a multi exec: a second WATCH of a key that is already watched and already changed does not clear the change, so EXEC answers a nil array. A watch lasts until EXEC, DISC
+{
+ "dismissed": [
+  "c3"
+ ]
+}
+=== check_model {"kind": "requires", "job_id": "job_42656ba9", "target": "^exec / nil array", "requires": "^((set_a|other_set_a) / ok|other_del_a / int 1)", "reset": "^(exec / (array|nil array|error EXECABORT)|discard / ok)"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 19
+}
+=== project_summary {}
+{
+ "adapters": {
+  "redis_adapter.py": {
+   "versions": 2,
+   "id": "ad_09cf987c8eae",
+   "traces": 11078,
+   "current": true
+  },
+  "ref_two_clients_adapter.py": {
+   "versions": 1,
+   "id": "ad_cb6b8b67c1a8",
+   "traces": 10468
+  }
+ },
+ "current_adapter": "ad_09cf987c8eae",
+ "mapper": {
+  "id": "mp_c06854cbb59d",
+  "path": "demo/redis/redis_mapper.py"
+ },
+ "inputs": [
+  "bad",
+  "del_a",
+  "discard",
+  "exec",
+  "get_a",
+  "multi",
+  "other_del_a",
+  "other_set_a",
+  "set_a",
+  "watch_a"
+ ],
+ "scenarios": 0,
+ "jobs": [
+  "job_cd251d3c done, 16 states | redis_adapter.py | set_a,get_a,del_a,watch_a,multi,exec,discard,bad | earlier session",
+  "job_70449e52 verified, 16 states | redis_adapter.py | set_a,get_a,del_a,watch_a,multi,exec,discard,bad | earlier session",
+  "job_017ba041 done, 17 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_341eeb94 refuted, 17 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_42656ba9 done, 19 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_aeefcf06 verified, 19 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_b56e4b8b done, 19 states | ref_two_clients_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_3f292339 verified, 19 states | ref_two_clients_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session"
+ ],
+ "findings": [],
+ "budget_used": {
+  "queries": 24987,
+  "steps": 312226,
+  "wall_s": 123.574
+ },
+ "candidates": {
+  "dismissed": 3
+ }
+}

@@ -1,0 +1,1 @@
+[["load_adapter", {"path": "$DEMO/gimp_adapter.py", "config": {"size": 8}}], ["set_mapper", {"path": "$DEMO/gimp_selection_mapper.py"}], ["start_learning", {"verify": "job_3e5f10c1", "oracle": {"walks_per_state": 100, "workers": 6}}], ["_wait", {"timeout": 3400}]]

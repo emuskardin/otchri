@@ -1,0 +1,106 @@
+=== record_finding {"kind": "retracted", "candidate_id": ["c12"], "detail": "A control, not a finding: I claimed 'a nil array needs a write by the other client (other_set_a ok, other_sadd_a int 1 or other_del_a int 1)' to see that the check can fail. Witness watch_a sadd_a multi exec: our own SADD that creates the set
+{
+ "dismissed": [
+  "c12"
+ ]
+}
+=== record_finding {"kind": "retracted", "candidate_id": ["c13"], "detail": "A false alarm of the default error pattern, which also matches my own symbol 'array with error' (an EXEC that ran and had a failed queued command). After multi other_set_a sadd_a exec, a second exec answers 'EXEC without MULTI' because the fi
+{
+ "dismissed": [
+  "c13"
+ ]
+}
+=== project_summary {}
+{
+ "adapters": {
+  "redis_adapter.py": {
+   "versions": 6,
+   "id": "ad_fc01a23de22a",
+   "traces": 21020,
+   "current": true
+  },
+  "ref_two_clients_adapter.py": {
+   "versions": 3,
+   "id": "ad_79dec7b1a50b",
+   "traces": 7629
+  },
+  "ref_runtime_errors_adapter.py": {
+   "versions": 1,
+   "id": "ad_8b5409cb6f47",
+   "traces": 14633
+  },
+  "ref_watch_types_adapter.py": {
+   "versions": 2,
+   "id": "ad_a90c666f57de",
+   "traces": 21188
+  }
+ },
+ "current_adapter": "ad_fc01a23de22a",
+ "mapper": {
+  "id": "mp_c06854cbb59d",
+  "path": "demo/redis/redis_mapper.py"
+ },
+ "inputs": [
+  "bad",
+  "conn_reset",
+  "del_a",
+  "discard",
+  "exec",
+  "flushall",
+  "get_a",
+  "multi",
+  "other_del_a",
+  "other_sadd_a",
+  "other_set_a",
+  "sadd_a",
+  "set_a",
+  "set_nx",
+  "set_xx",
+  "unwatch",
+  "watch_a"
+ ],
+ "scenarios": 0,
+ "jobs": [
+  "job_cd251d3c done, 16 states | redis_adapter.py | set_a,get_a,del_a,watch_a,multi,exec,discard,bad | earlier session",
+  "job_70449e52 verified, 16 states | redis_adapter.py | set_a,get_a,del_a,watch_a,multi,exec,discard,bad | earlier session",
+  "job_017ba041 done, 17 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_341eeb94 refuted, 17 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_42656ba9 done, 19 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_aeefcf06 verified, 19 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_b56e4b8b done, 19 states | ref_two_clients_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_3f292339 verified, 19 states | ref_two_clients_adapter.py | set_a,get_a,watch_a,multi,exec,discard,other_set_a,other_del_a | earlier session",
+  "job_7216dac8 done, 12 states | redis_adapter.py | set_a,set_nx,set_xx,del_a,get_a,watch_a,multi,exec | earlier session",
+  "job_a2a224e3 verified, 12 states | redis_adapter.py | set_a,set_nx,set_xx,del_a,get_a,watch_a,multi,exec | earlier session",
+  "job_e936b30f done, 12 states | ref_two_clients_adapter.py | set_a,set_nx,set_xx,del_a,get_a,watch_a,multi,exec | earlier session",
+  "job_429d36e1 verified, 12 states | ref_two_clients_adapter.py | set_a,set_nx,set_xx,del_a,get_a,watch_a,multi,exec | earlier session",
+  "job_a4f50612 done, 19 states | redis_adapter.py | set_nx,set_xx,other_set_a,other_del_a,watch_a,multi,exec,get_a | earlier session",
+  "job_d9c9b4cb verified, 19 states | redis_adapter.py | set_nx,set_xx,other_set_a,other_del_a,watch_a,multi,exec,get_a | earlier session",
+  "job_de61f1bf done, 19 states | ref_two_clients_adapter.py | set_nx,set_xx,other_set_a,other_del_a,watch_a,multi,exec,get_a | earlier session",
+  "job_5ab3c96d verified, 19 states | ref_two_clients_adapter.py | set_nx,set_xx,other_set_a,other_del_a,watch_a,multi,exec,get_a | earlier session",
+  "job_771d14a7 done, 14 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,unwatch,conn_reset,flushall | earlier session",
+  "job_030f41e9 verified, 14 states | redis_adapter.py | set_a,get_a,watch_a,multi,exec,unwatch,conn_reset,flushall | earlier session",
+  "job_85106e28 done, 14 states | ref_two_clients_adapter.py | set_a,get_a,watch_a,multi,exec,unwatch,conn_reset,flushall | earlier session",
+  "job_3373947b verified, 14 states | ref_two_clients_adapter.py | set_a,get_a,watch_a,multi,exec,unwatch,conn_reset,flushall | earlier session",
+  "job_4a062930 done, 27 states | redis_adapter.py | set_a,sadd_a,get_a,del_a,multi,exec,discard,bad | earlier session",
+  "job_351fe449 verified, 27 states | redis_adapter.py | set_a,sadd_a,get_a,del_a,multi,exec,discard,bad | earlier session",
+  "job_e350905e done, 27 states | ref_runtime_errors_adapter.py | set_a,sadd_a,get_a,del_a,multi,exec,discard,bad | earlier session",
+  "job_c3891450 verified, 27 states | ref_runtime_errors_adapter.py | set_a,sadd_a,get_a,del_a,multi,exec,discard,bad | earlier session",
+  "job_f36059aa done, 45 states | redis_adapter.py | set_a,sadd_a,get_a,watch_a,multi,exec,other_set_a,other_del_a | earlier session",
+  "job_17048f5c verified, 45 states | redis_adapter.py | set_a,sadd_a,get_a,watch_a,multi,exec,other_set_a,other_del_a | earlier session",
+  "job_2d725582 done, 45 states | ref_watch_types_adapter.py | set_a,sadd_a,get_a,watch_a,multi,exec,other_set_a,other_del_a | earlier session",
+  "job_44f86705 verified, 45 states | ref_watch_types_adapter.py | set_a,sadd_a,get_a,watch_a,multi,exec,other_set_a,other_del_a | earlier session",
+  "job_8b0343f2 done, 38 states | redis_adapter.py | set_a,sadd_a,watch_a,multi,exec,other_set_a,other_sadd_a,other_del_a | earlier session",
+  "job_75951b79 verified, 38 states | redis_adapter.py | set_a,sadd_a,watch_a,multi,exec,other_set_a,other_sadd_a,other_del_a | earlier session",
+  "job_6f19452c done, 38 states | ref_watch_types_adapter.py | set_a,sadd_a,watch_a,multi,exec,other_set_a,other_sadd_a,other_del_a | earlier session",
+  "job_45918863 verified, 38 states | ref_watch_types_adapter.py | set_a,sadd_a,watch_a,multi,exec,other_set_a,other_sadd_a,other_del_a | earlier session"
+ ],
+ "findings": [],
+ "budget_used": {
+  "queries": 194501,
+  "steps": 2522608,
+  "wall_s": 1744.275
+ },
+ "candidates": {
+  "dismissed": 13
+ }
+}

@@ -1,0 +1,3 @@
+[["load_adapter", {"path": "$DEMO/cat_adapter.py", "config": {"flags": []}}],
+ ["set_mapper", {"path": "$DEMO/cat_mapper.py"}],
+ ["run_word", {"inputs": ["special","crblank","blank","eof"]}]]

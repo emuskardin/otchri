@@ -1,0 +1,136 @@
+[
+ [
+  "load_adapter",
+  {
+   "path": "$DEMO/redis_adapter.py",
+   "config": {}
+  }
+ ],
+ [
+  "set_mapper",
+  {
+   "path": "$DEMO/redis_mapper.py"
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "watch_a",
+    "set_nx",
+    "multi",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "watch_a",
+    "set_nx",
+    "multi",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "watch_a",
+    "set_xx",
+    "multi",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "watch_a",
+    "set_xx",
+    "multi",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "set_nx",
+    "set_xx",
+    "get_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "set_nx",
+    "del_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "set_xx",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_xx",
+    "get_a",
+    "set_nx",
+    "set_nx",
+    "set_xx",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "watch_a",
+    "set_nx",
+    "set_nx",
+    "multi",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "watch_a",
+    "set_nx",
+    "set_xx",
+    "multi",
+    "exec"
+   ]
+  }
+ ]
+]

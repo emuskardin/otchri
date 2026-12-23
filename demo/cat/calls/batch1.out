@@ -1,0 +1,362 @@
+=== start_learning {"algorithm": "kv", "limits": {"max_states": 30}, "oracle": {"walks_per_state": 30}, "adapters": [{"path": "demo/cat/cat_adapter.py", "config": {"flags": []}}, {"path": "demo/cat/cat_adapter.py", "config": {"flags": ["-s"]
+{
+ "batch_id": "batch_c35fa748",
+ "status": "running",
+ "jobs": [
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": []
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-s"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-n"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-b"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-E"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-T"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-v"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-A"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-ns"
+    ]
+   }
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-bs"
+    ]
+   }
+  }
+ ]
+}
+=== _wait {"timeout": 1500}
+{
+ "batch_id": "batch_c35fa748",
+ "status": "done",
+ "jobs": [
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": []
+   },
+   "job_id": "job_c6dd38fc",
+   "status": "done",
+   "summary": "done: 2 states after 2 rounds, 70 live queries (12.4/s), 9 answered by stored traces, 5s",
+   "hypothesis_states": 2,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 59,
+     "passed": 59,
+     "planned": 59
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-s"
+    ]
+   },
+   "job_id": "job_e2a91f26",
+   "status": "done",
+   "summary": "done: 4 states after 4 rounds, 168 live queries (8.1/s), 11 answered by stored traces, 20s",
+   "hypothesis_states": 4,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 61,
+     "passed": 61,
+     "planned": 61
+    }
+   },
+   "suspicious": {
+    "repeat_differs": 1
+   },
+   "next_tools": [
+    "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-n"
+    ]
+   },
+   "job_id": "job_54eea3b5",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 110 live queries (12.1/s), 4 answered by stored traces, 9s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 89,
+     "passed": 89,
+     "planned": 89
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-b"
+    ]
+   },
+   "job_id": "job_adf10632",
+   "status": "done",
+   "summary": "done: 3 states after 2 rounds, 108 live queries (12.0/s), 6 answered by stored traces, 8s",
+   "hypothesis_states": 3,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 89,
+     "passed": 89,
+     "planned": 89
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-E"
+    ]
+   },
+   "job_id": "job_b97ef42d",
+   "status": "done",
+   "summary": "done: 2 states after 2 rounds, 76 live queries (12.9/s), 3 answered by stored traces, 5s",
+   "hypothesis_states": 2,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 59,
+     "passed": 59,
+     "planned": 59
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-T"
+    ]
+   },
+   "job_id": "job_ad5ef410",
+   "status": "done",
+   "summary": "done: 2 states after 2 rounds, 76 live queries (12.9/s), 3 answered by stored traces, 5s",
+   "hypothesis_states": 2,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 59,
+     "passed": 59,
+     "planned": 59
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-v"
+    ]
+   },
+   "job_id": "job_63d86d7b",
+   "status": "done",
+   "summary": "done: 2 states after 2 rounds, 76 live queries (12.9/s), 3 answered by stored traces, 5s",
+   "hypothesis_states": 2,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 59,
+     "passed": 59,
+     "planned": 59
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-A"
+    ]
+   },
+   "job_id": "job_8a782fde",
+   "status": "done",
+   "summary": "done: 2 states after 2 rounds, 76 live queries (12.9/s), 3 answered by stored traces, 5s",
+   "hypothesis_states": 2,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 59,
+     "passed": 59,
+     "planned": 59
+    }
+   },
+   "next_tools": [
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-ns"
+    ]
+   },
+   "job_id": "job_0e9c8228",
+   "status": "done",
+   "summary": "done: 4 states after 3 rounds, 155 live queries (9.2/s), 9 answered by stored traces, 16s",
+   "hypothesis_states": 4,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 101,
+     "passed": 101,
+     "planned": 101
+    }
+   },
+   "suspicious": {
+    "repeat_differs": 1
+   },
+   "next_tools": [
+    "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  },
+  {
+   "adapter": "cat_adapter.py",
+   "config": {
+    "flags": [
+     "-bs"
+    ]
+   },
+   "job_id": "job_81b27921",
+   "status": "done",
+   "summary": "done: 4 states after 3 rounds, 154 live queries (9.2/s), 10 answered by stored traces, 16s",
+   "hypothesis_states": 4,
+   "synthetic_steps": 0,
+   "model_status": {
+    "inspectable": true,
+    "eligible_for_verification": true,
+    "checks_completed": true,
+    "oracle_comparisons": {
+     "completed": 101,
+     "passed": 101,
+     "planned": 101
+    }
+   },
+   "suspicious": {
+    "repeat_differs": 1
+   },
+   "next_tools": [
+    "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+    "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+   ]
+  }
+ ]
+}

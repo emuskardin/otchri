@@ -1,0 +1,1 @@
+[["load_adapter", {"path": "$DEMO/ref_adapter.py", "config": {"size": 8}}], ["set_mapper", {"path": "$DEMO/gimp_selection_mapper.py"}], ["start_learning", {"algorithm": "kv", "alphabet": ["all", "none", "invert", "rect", "grow", "shrink", "border"], "limits": {"max_states": 400, "max_outputs": 800}, "oracle": {"walks_per_state": 30, "workers": 6}}], ["_wait", {"timeout": 3000}]]

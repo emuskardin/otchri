@@ -1,0 +1,6 @@
+[["check_model", {"kind": "equivalent", "job_id": "job_64d64868", "other_job": "job_5e2892e8"}],
+ ["check_model", {"kind": "equivalent", "job_id": "job_64d64868", "other_job": "job_7092b873"}],
+ ["check_model", {"kind": "equivalent", "job_id": "job_64d64868", "other_job": "job_898adc5d"}],
+ ["check_model", {"kind": "equivalent", "job_id": "job_64d64868", "other_job": "job_655537ba"}],
+ ["check_model", {"kind": "equivalent", "job_id": "job_64d64868", "other_job": "job_54eea3b5", "limit": 3}],
+ ["project_summary", {"section": "adapters"}]]

@@ -1,0 +1,54 @@
+[
+ [
+  "record_finding",
+  {
+   "kind": "retracted",
+   "candidate_id": [
+    "c4"
+   ],
+   "detail": "A control, not a finding: I wrote the claim 'after RESET there is never a nil array' (absent_after with a release that never matches) to see that the check can fail. Witness conn_reset watch_a set_a multi exec: a new WATCH after RESET can be dirtied again. Replayed on Redis: reproduced. Redis is right, the claim was wrong on purpose."
+  }
+ ],
+ [
+  "record_finding",
+  {
+   "kind": "retracted",
+   "candidate_id": [
+    "c5"
+   ],
+   "detail": "A control, not a finding: I wrote 'a nil array needs a SET that answered ok since the last reset' to see that the check can fail. Witness set_a conn_reset watch_a flushall multi exec: FLUSHALL of a key that exists dirties a watch too, so no SET is needed after the key was written. Replayed on Redis: reproduced. Redis is right, the claim was too strong."
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_771d14a7",
+   "format": "text"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_771d14a7",
+   "format": "dot"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_85106e28",
+   "format": "text"
+  }
+ ],
+ [
+  "get_hypothesis",
+  {
+   "job_id": "job_85106e28",
+   "format": "dot"
+  }
+ ],
+ [
+  "project_summary",
+  {}
+ ]
+]

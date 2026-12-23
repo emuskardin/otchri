@@ -1,0 +1,324 @@
+[
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "sadd_a"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "sadd_a"
+  ],
+  "same": true,
+  "why": "start string, end string, error, both"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "sadd_a"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "get_a"
+  ],
+  "same": false,
+  "why": "an error against none"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "sadd_a"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "set_a"
+  ],
+  "same": true,
+  "why": "a SET after the failing SADD leaves a string, still an error"
+ },
+ {
+  "a": [
+   "multi",
+   "sadd_a"
+  ],
+  "b": [
+   "multi",
+   "del_a",
+   "sadd_a"
+  ],
+  "same": true,
+  "why": "absent, set, no error, both"
+ },
+ {
+  "a": [
+   "sadd_a",
+   "multi",
+   "sadd_a"
+  ],
+  "b": [
+   "sadd_a",
+   "multi",
+   "del_a",
+   "sadd_a"
+  ],
+  "same": true,
+  "why": "set, set, no error, both"
+ },
+ {
+  "a": [
+   "sadd_a",
+   "multi",
+   "get_a"
+  ],
+  "b": [
+   "sadd_a",
+   "multi",
+   "del_a",
+   "sadd_a",
+   "get_a"
+  ],
+  "same": true,
+  "why": "set, set, error, both"
+ },
+ {
+  "a": [
+   "multi",
+   "sadd_a",
+   "get_a"
+  ],
+  "b": [
+   "sadd_a",
+   "multi",
+   "get_a"
+  ],
+  "same": false,
+  "why": "the key at the start of MULTI differs (DISCARD shows it)"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "del_a"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "del_a"
+  ],
+  "same": false,
+  "why": "the first has an error"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "del_a",
+   "sadd_a"
+  ],
+  "b": [
+   "multi",
+   "sadd_a"
+  ],
+  "same": false,
+  "why": "start string against start absent"
+ },
+ {
+  "a": [
+   "multi",
+   "bad"
+  ],
+  "b": [
+   "multi",
+   "get_a",
+   "bad"
+  ],
+  "same": true,
+  "why": "doomed from an absent key"
+ },
+ {
+  "a": [
+   "multi",
+   "bad"
+  ],
+  "b": [
+   "multi",
+   "bad",
+   "sadd_a"
+  ],
+  "same": true,
+  "why": "a doomed transaction ignores its queue"
+ },
+ {
+  "a": [
+   "multi",
+   "bad"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "bad"
+  ],
+  "same": false,
+  "why": "the key at the start differs"
+ },
+ {
+  "a": [
+   "multi",
+   "bad"
+  ],
+  "b": [
+   "multi"
+  ],
+  "same": false,
+  "why": "EXECABORT against an empty array"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "exec"
+  ],
+  "b": [
+   "set_a"
+  ],
+  "same": true,
+  "why": "a run-time error leaves the connection as it was"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "bad",
+   "exec"
+  ],
+  "b": [
+   "set_a"
+  ],
+  "same": true,
+  "why": "EXECABORT ends MULTI and leaves the data"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "sadd_a",
+   "del_a",
+   "exec"
+  ],
+  "b": [],
+  "same": true,
+  "why": "no rollback: the DEL ran, so the key is gone and we are back at the start"
+ },
+ {
+  "a": [
+   "sadd_a",
+   "multi",
+   "set_a",
+   "exec"
+  ],
+  "b": [
+   "set_a"
+  ],
+  "same": true,
+  "why": "SET replaced the set"
+ },
+ {
+  "a": [
+   "multi",
+   "sadd_a",
+   "exec"
+  ],
+  "b": [
+   "sadd_a"
+  ],
+  "same": true,
+  "why": "the set was made"
+ },
+ {
+  "a": [
+   "sadd_a",
+   "multi",
+   "get_a",
+   "exec"
+  ],
+  "b": [
+   "sadd_a"
+  ],
+  "same": true,
+  "why": "the failing GET changed nothing"
+ },
+ {
+  "a": [
+   "multi",
+   "del_a"
+  ],
+  "b": [
+   "multi"
+  ],
+  "same": false,
+  "why": "array ok against array empty"
+ },
+ {
+  "a": [
+   "multi",
+   "get_a"
+  ],
+  "b": [
+   "multi",
+   "del_a"
+  ],
+  "same": true,
+  "why": "from an absent key both leave it absent and run without error"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "get_a"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "set_a"
+  ],
+  "same": true,
+  "why": "string, string, no error, both"
+ },
+ {
+  "a": [
+   "set_a",
+   "multi",
+   "get_a"
+  ],
+  "b": [
+   "set_a",
+   "multi",
+   "del_a"
+  ],
+  "same": false,
+  "why": "the key after EXEC differs"
+ },
+ {
+  "a": [
+   "sadd_a",
+   "multi",
+   "sadd_a"
+  ],
+  "b": [
+   "sadd_a",
+   "multi",
+   "get_a"
+  ],
+  "same": false,
+  "why": "an error against none"
+ }
+]

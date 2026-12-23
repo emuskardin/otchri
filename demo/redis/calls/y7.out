@@ -1,0 +1,187 @@
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_28abf1ed72c3",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "conn_reset": "RESET: put the connection back to its start (drops MULTI and the watches, keeps the data); answers +RESET",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "flushall": "FLUSHALL: empty the database; inside MULTI it is queued and runs at EXEC",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "other_del_a": "DEL a on the second connection (another client)",
+  "other_set_a": "SET a 1 on the second connection (another client); changes a key the first connection watches",
+  "sadd_a": "SADD a 1: adds to a set (an absent key becomes one); on a string it fails with WRONGTYPE, in MULTI only at EXEC",
+  "set_a": "SET a 1",
+  "set_nx": "SET a 1 NX: writes only if the key is absent; answers OK, or nil when it did nothing",
+  "set_xx": "SET a 1 XX: writes only if the key is present; answers OK, or nil when it did nothing",
+  "unwatch": "UNWATCH: forget the watched key and the dirty flag; inside MULTI it is only queued",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 152277
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "RESET"
+    },
+    "runs": {
+     "conn_reset": 152278
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 152279,
+     "other_del_a": 152285
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 152280
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 152281
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "flushall": 152282,
+     "multi": 152284,
+     "other_set_a": 152286,
+     "set_a": 152288,
+     "set_nx": 152289,
+     "unwatch": 152291,
+     "watch_a": 152292
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 152283,
+     "set_xx": 152290
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 1
+    },
+    "runs": {
+     "sadd_a": 152287
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 39135,
+ "distinct_outputs": 18,
+ "outputs": {
+  "ok": 148002,
+  "queued": 120847,
+  "int 1": 49376,
+  "error ERR EXEC without MULTI": 27956,
+  "error ERR MULTI calls can not be nested": 27273,
+  "int 0": 19298,
+  "error ERR wrong number of arguments for 'set' command": 17447,
+  "error WRONGTYPE Operation against a key holding the wrong kind of value": 16497,
+  "error ERR WATCH inside MULTI is not allowed": 16413,
+  "val 1": 14496,
+  "array with error": 11980,
+  "error ERR DISCARD without MULTI": 10180,
+  "array ok": 8984,
+  "nil": 8804,
+  "nil array": 8578,
+  "array empty": 6386,
+  "error EXECABORT Transaction discarded because of previous errors.": 3446,
+  "simple RESET": 6
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "conn_reset": 1,
+  "del_a": 3,
+  "discard": 2,
+  "exec": 6,
+  "flushall": 1,
+  "get_a": 4,
+  "multi": 2,
+  "other_del_a": 2,
+  "other_set_a": 1,
+  "sadd_a": 4,
+  "set_a": 2,
+  "set_nx": 1,
+  "set_xx": 1,
+  "unwatch": 1,
+  "watch_a": 2
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== run_word {"candidate": "c11"}
+{
+ "candidate": "c11",
+ "title": "requires '^exec / nil array' broken by watch_a sadd_a multi exec",
+ "status": "reproduced",
+ "matches": true,
+ "runs": [
+  {
+   "adapter_id": "ad_28abf1ed72c3",
+   "mapper_id": "mp_c06854cbb59d",
+   "word": [
+    "watch_a",
+    "sadd_a",
+    "multi",
+    "exec"
+   ],
+   "run_id": 152293,
+   "expected": [
+    "ok",
+    "int 1",
+    "ok",
+    "nil array"
+   ],
+   "observed": [
+    "ok",
+    "int 1",
+    "ok",
+    "nil array"
+   ],
+   "matches": true
+  }
+ ],
+ "next": "The system shows it. If the specification does not allow it, record_finding(candidate_id='c11'); otherwise record_finding(candidate_id='c11', kind='retracted') with why it is allowed."
+}

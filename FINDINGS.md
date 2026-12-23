@@ -80,6 +80,24 @@ A second run on 2026-12-17 learned seven other behaviours and found eleven issue
 - A batch is not restored after a restart; only the error message changed.
 - No bug in running, stopping, killing and restarting jobs, apart from that.
 
+## GIMP: the selection of one image (`demo/gimp/`)
+
+GIMP 2.10.38 (`gimp-console`), models of up to 196 states compared with a reference written from the documentation.
+
+- **`gimp-selection-sharpen` cuts at 55, not at 127 as documented.** Known upstream, so not filed:
+  https://gitlab.gnome.org/GNOME/gimp/-/issues/8593 (reported on 2.10.32 and 2.99; its status was not checked). The
+  steps of the report, run on 2.10.38 through Script-Fu, give the 223 it names.
+- Everything else (replace, add, subtract, intersect, invert, grow, shrink, border) agrees with the reference.
+
+## cat, Emacs, Redis (`demo/cat/`, `demo/emacs/`, `demo/redis/`)
+
+GNU cat 9.4 as a filter (13 models over several flag sets), Emacs 29.4's `C-x` prefix and incremental search, and Redis 7.4.12
+transactions in Docker (eight alphabets, up to 45 states, seven compared with a reference). No bug found; every
+candidate from the models was replayed on the target and retracted as documented behaviour.
+
+- Emacs: `C-s C-s` on an empty string prints the same as `C-s`, but a following `C-g` does not quit. It is
+  `isearch.el` setting `isearch-error`, a state that no output shows and that learning found through `C-g`.
+
 ## Raft harnesses (`demo/raft/`)
 
 Harnesses for etcd, hashicorp, dragonboat and NuRaft; no learning results or findings yet.

@@ -1,0 +1,20 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="blank / out=#\t\n\nline / out=#\tabc\n"];
+  s0 -> s1 [label="drop_reader / (reader gone) silent"];
+  s0 -> s2 [label="eof / eof exit=0 out="];
+  s0 -> s3 [label="partial / out=#\tabc"];
+  s1 -> s4 [label="blank / (reader gone) dead exit=141 out=\nline / (reader gone) dead exit=141 out=\npartial / (reader gone) dead exit=141 out="];
+  s1 -> s1 [label="drop_reader / (reader gone) silent"];
+  s1 -> s5 [label="eof / (reader gone) eof exit=0 out="];
+  s2 -> s2 [label="blank / stdin-closed exit=0\neof / stdin-closed exit=0\nline / stdin-closed exit=0\npartial / stdin-closed exit=0"];
+  s2 -> s5 [label="drop_reader / (reader gone) stdin-closed exit=0"];
+  s3 -> s0 [label="blank / out=\n\nline / out=abc\n"];
+  s3 -> s1 [label="drop_reader / (reader gone) silent"];
+  s3 -> s2 [label="eof / eof exit=0 out="];
+  s3 -> s3 [label="partial / out=abc"];
+  s4 -> s4 [label="blank / (reader gone) stdin-closed exit=141\ndrop_reader / (reader gone) exited exit=141\neof / (reader gone) stdin-closed exit=141\nline / (reader gone) stdin-closed exit=141\npartial / (reader gone) stdin-closed exit=141"];
+  s5 -> s5 [label="blank / (reader gone) stdin-closed exit=0\ndrop_reader / (reader gone) stdin-closed exit=0\neof / (reader gone) stdin-closed exit=0\nline / (reader gone) stdin-closed exit=0\npartial / (reader gone) stdin-closed exit=0"];
+}

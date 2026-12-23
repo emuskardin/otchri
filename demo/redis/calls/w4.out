@@ -1,0 +1,437 @@
+=== check_model {"kind": "requires", "job_id": "job_771d14a7", "target": "^exec / nil array", "requires": "^(set_a|flushall) / ok", "reset": "^(exec / (array|nil array)|unwatch / ok|conn_reset / simple RESET)"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 14
+}
+=== check_model {"kind": "requires", "job_id": "job_771d14a7", "target": "^exec / nil array", "requires": "^watch_a / ok", "reset": "^(exec / (array|nil array)|unwatch / ok|conn_reset / simple RESET)"}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 14
+}
+=== check_model {"kind": "requires", "job_id": "job_771d14a7", "target": "^exec / array ok", "requires": "^(set_a|get_a|flushall|unwatch) / queued", "reset": "^(exec|conn_reset) / "}
+{
+ "holds": true,
+ "kind": "requires",
+ "checked_states": 14
+}
+=== check_model {"kind": "never", "job_id": "job_771d14a7", "target": "^(set_a|get_a|watch_a|multi|unwatch|conn_reset|flushall) / (array|nil array)"}
+{
+ "holds": true,
+ "kind": "never",
+ "checked_states": 14
+}
+=== check_model {"kind": "absent_after", "job_id": "job_771d14a7", "trigger": "^conn_reset / simple RESET", "target": "^exec / (array|nil array)", "release": "^multi / ok"}
+{
+ "holds": true,
+ "kind": "absent_after",
+ "checked_states": 14
+}
+=== check_model {"kind": "absent_after", "job_id": "job_771d14a7", "trigger": "^conn_reset / simple RESET", "target": "^exec / nil array", "release": "^watch_a / ok"}
+{
+ "holds": true,
+ "kind": "absent_after",
+ "checked_states": 14
+}
+=== check_model {"kind": "absent_after", "job_id": "job_771d14a7", "trigger": "^unwatch / ok", "target": "^exec / nil array", "release": "^watch_a / ok"}
+{
+ "holds": true,
+ "kind": "absent_after",
+ "checked_states": 14
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "set_a", "unwatch"], "history_b": ["set_a"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "watch_a", "conn_reset"], "history_b": ["set_a"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["multi", "set_a", "conn_reset"], "history_b": ["conn_reset"]}
+{
+ "same_state": true,
+ "state_a": "s0",
+ "state_b": "s0"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "watch_a", "flushall", "unwatch"], "history_b": ["conn_reset"]}
+{
+ "same_state": true,
+ "state_a": "s0",
+ "state_b": "s0"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "flushall"], "history_b": ["watch_a"]}
+{
+ "same_state": true,
+ "state_a": "s3",
+ "state_b": "s3"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "watch_a", "flushall"], "history_b": ["set_a", "watch_a", "set_a"]}
+{
+ "same_state": false,
+ "state_a": "s11",
+ "state_b": "s8",
+ "then": [
+  "get_a"
+ ],
+ "outputs_a": [
+  "nil"
+ ],
+ "outputs_b": [
+  "val 1"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "watch_a",
+   "flushall",
+   "get_a"
+  ],
+  [
+   "set_a",
+   "watch_a",
+   "set_a",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "flushall", "watch_a"], "history_b": ["set_a", "watch_a", "flushall"]}
+{
+ "same_state": false,
+ "state_a": "s3",
+ "state_b": "s11",
+ "then": [
+  "multi",
+  "exec"
+ ],
+ "outputs_a": [
+  "ok",
+  "array empty"
+ ],
+ "outputs_b": [
+  "ok",
+  "nil array"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "flushall",
+   "watch_a",
+   "multi",
+   "exec"
+  ],
+  [
+   "set_a",
+   "watch_a",
+   "flushall",
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["multi", "unwatch"], "history_b": ["multi", "get_a"]}
+{
+ "same_state": true,
+ "state_a": "s4",
+ "state_b": "s4"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["multi", "flushall"], "history_b": ["multi"]}
+{
+ "same_state": false,
+ "state_a": "s4",
+ "state_b": "s1",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array ok"
+ ],
+ "outputs_b": [
+  "array empty"
+ ],
+ "replay": [
+  [
+   "multi",
+   "flushall",
+   "exec"
+  ],
+  [
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["multi", "set_a", "flushall"], "history_b": ["multi", "flushall"]}
+{
+ "same_state": true,
+ "state_a": "s4",
+ "state_b": "s4"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["multi", "flushall", "set_a"], "history_b": ["multi", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s5",
+ "state_b": "s5"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "multi", "set_a"], "history_b": ["set_a", "multi", "get_a"]}
+{
+ "same_state": true,
+ "state_a": "s10",
+ "state_b": "s10"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "multi", "flushall"], "history_b": ["multi", "flushall"]}
+{
+ "same_state": false,
+ "state_a": "s9",
+ "state_b": "s4",
+ "then": [
+  "conn_reset",
+  "get_a"
+ ],
+ "outputs_a": [
+  "simple RESET",
+  "val 1"
+ ],
+ "outputs_b": [
+  "simple RESET",
+  "nil"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "multi",
+   "flushall",
+   "conn_reset",
+   "get_a"
+  ],
+  [
+   "multi",
+   "flushall",
+   "conn_reset",
+   "get_a"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "multi"], "history_b": ["multi"]}
+{
+ "same_state": true,
+ "state_a": "s1",
+ "state_b": "s1"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a"], "history_b": []}
+{
+ "same_state": false,
+ "state_a": "s3",
+ "state_b": "s0",
+ "then": [
+  "set_a",
+  "multi",
+  "exec"
+ ],
+ "outputs_a": [
+  "ok",
+  "ok",
+  "nil array"
+ ],
+ "outputs_b": [
+  "ok",
+  "ok",
+  "array empty"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "set_a",
+   "multi",
+   "exec"
+  ],
+  [
+   "set_a",
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "set_a", "multi"], "history_b": ["set_a", "multi"]}
+{
+ "same_state": false,
+ "state_a": "s12",
+ "state_b": "s6",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "nil array"
+ ],
+ "outputs_b": [
+  "array empty"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "set_a",
+   "multi",
+   "exec"
+  ],
+  [
+   "set_a",
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "set_a", "watch_a"], "history_b": ["watch_a", "set_a"]}
+{
+ "same_state": true,
+ "state_a": "s8",
+ "state_b": "s8"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "watch_a", "conn_reset"], "history_b": ["set_a", "watch_a", "unwatch"]}
+{
+ "same_state": true,
+ "state_a": "s2",
+ "state_b": "s2"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "multi", "conn_reset"], "history_b": ["watch_a"]}
+{
+ "same_state": false,
+ "state_a": "s0",
+ "state_b": "s3",
+ "then": [
+  "set_a",
+  "multi",
+  "exec"
+ ],
+ "outputs_a": [
+  "ok",
+  "ok",
+  "array empty"
+ ],
+ "outputs_b": [
+  "ok",
+  "ok",
+  "nil array"
+ ],
+ "replay": [
+  [
+   "watch_a",
+   "multi",
+   "conn_reset",
+   "set_a",
+   "multi",
+   "exec"
+  ],
+  [
+   "watch_a",
+   "set_a",
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["watch_a", "set_a", "multi", "unwatch"], "history_b": ["watch_a", "set_a", "multi"]}
+{
+ "same_state": true,
+ "state_a": "s12",
+ "state_b": "s12"
+}
+=== check_model {"kind": "same_state", "job_id": "job_771d14a7", "history_a": ["set_a", "multi", "unwatch"], "history_b": ["set_a", "multi"]}
+{
+ "same_state": false,
+ "state_a": "s10",
+ "state_b": "s6",
+ "then": [
+  "exec"
+ ],
+ "outputs_a": [
+  "array ok"
+ ],
+ "outputs_b": [
+  "array empty"
+ ],
+ "replay": [
+  [
+   "set_a",
+   "multi",
+   "unwatch",
+   "exec"
+  ],
+  [
+   "set_a",
+   "multi",
+   "exec"
+  ]
+ ]
+}
+=== check_model {"kind": "suspicious", "job_id": "job_771d14a7", "error": "^error", "limit": 20}
+{
+ "found": 0,
+ "entries": [],
+ "error_outputs": [
+  "error ERR EXEC without MULTI",
+  "error ERR MULTI calls can not be nested",
+  "error ERR WATCH inside MULTI is not allowed"
+ ],
+ "error_outputs_total": 3
+}
+=== get_hypothesis {"job_id": "job_771d14a7", "format": "dot"}
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="conn_reset / simple RESET\nexec / error ERR EXEC without MULTI\nflushall / ok\nget_a / nil\nunwatch / ok"];
+  s0 -> s1 [label="multi / ok"];
+  s0 -> s2 [label="set_a / ok"];
+  s0 -> s3 [label="watch_a / ok"];
+  s1 -> s0 [label="conn_reset / simple RESET\nexec / array empty"];
+  s1 -> s4 [label="flushall / queued\nget_a / queued\nunwatch / queued"];
+  s1 -> s1 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s1 -> s5 [label="set_a / queued"];
+  s2 -> s2 [label="conn_reset / simple RESET\nexec / error ERR EXEC without MULTI\nget_a / val 1\nset_a / ok\nunwatch / ok"];
+  s2 -> s0 [label="flushall / ok"];
+  s2 -> s6 [label="multi / ok"];
+  s2 -> s7 [label="watch_a / ok"];
+  s3 -> s0 [label="conn_reset / simple RESET\nunwatch / ok"];
+  s3 -> s3 [label="exec / error ERR EXEC without MULTI\nflushall / ok\nget_a / nil\nwatch_a / ok"];
+  s3 -> s1 [label="multi / ok"];
+  s3 -> s8 [label="set_a / ok"];
+  s4 -> s0 [label="conn_reset / simple RESET\nexec / array ok"];
+  s4 -> s4 [label="flushall / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nunwatch / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s4 -> s5 [label="set_a / queued"];
+  s5 -> s0 [label="conn_reset / simple RESET"];
+  s5 -> s2 [label="exec / array ok"];
+  s5 -> s4 [label="flushall / queued"];
+  s5 -> s5 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nunwatch / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s6 -> s2 [label="conn_reset / simple RESET\nexec / array empty"];
+  s6 -> s9 [label="flushall / queued"];
+  s6 -> s10 [label="get_a / queued\nset_a / queued\nunwatch / queued"];
+  s6 -> s6 [label="multi / error ERR MULTI calls can not be nested\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s7 -> s2 [label="conn_reset / simple RESET\nunwatch / ok"];
+  s7 -> s7 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nwatch_a / ok"];
+  s7 -> s11 [label="flushall / ok"];
+  s7 -> s6 [label="multi / ok"];
+  s7 -> s8 [label="set_a / ok"];
+  s8 -> s2 [label="conn_reset / simple RESET\nunwatch / ok"];
+  s8 -> s8 [label="exec / error ERR EXEC without MULTI\nget_a / val 1\nset_a / ok\nwatch_a / ok"];
+  s8 -> s11 [label="flushall / ok"];
+  s8 -> s12 [label="multi / ok"];
+  s9 -> s2 [label="conn_reset / simple RESET"];
+  s9 -> s0 [label="exec / array ok"];
+  s9 -> s9 [label="flushall / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nunwatch / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s9 -> s10 [label="set_a / queued"];
+  s10 -> s2 [label="conn_reset / simple RESET\nexec / array ok"];
+  s10 -> s9 [label="flushall / queued"];
+  s10 -> s10 [label="get_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nunwatch / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s11 -> s0 [label="conn_reset / simple RESET\nunwatch / ok"];
+  s11 -> s11 [label="exec / error ERR EXEC without MULTI\nflushall / ok\nget_a / nil\nwatch_a / ok"];
+  s11 -> s13 [label="multi / ok"];
+  s11 -> s8 [label="set_a / ok"];
+  s12 -> s2 [label="conn_reset / simple RESET\nexec / nil array"];
+  s12 -> s12 [label="flushall / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nunwatch / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+  s13 -> s0 [label="conn_reset / simple RESET\nexec / nil array"];
+  s13 -> s13 [label="flushall / queued\nget_a / queued\nmulti / error ERR MULTI calls can not be nested\nset_a / queued\nunwatch / queued\nwatch_a / error ERR WATCH inside MULTI is not allowed"];
+}

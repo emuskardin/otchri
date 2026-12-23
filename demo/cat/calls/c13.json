@@ -1,0 +1,10 @@
+[["get_hypothesis", {"job_id": "job_7fdb52c4"}],
+ ["check_model", {"kind": "never", "job_id": "job_7fdb52c4", "target": "ERR"}],
+ ["check_model", {"kind": "never", "job_id": "job_7fdb52c4", "target": "exit=(?!0\\b|141\\b|None)"}],
+ ["check_model", {"kind": "requires", "job_id": "job_7fdb52c4", "target": "dead exit=141", "requires": "drop_reader"}],
+ ["check_model", {"kind": "requires", "job_id": "job_7fdb52c4", "target": "exit=141", "requires": "drop_reader"}],
+ ["check_model", {"kind": "same_state", "job_id": "job_7fdb52c4", "history_a": ["blank","blank"], "history_b": ["blank"]}],
+ ["check_model", {"kind": "same_state", "job_id": "job_7fdb52c4", "history_a": ["partial","blank"], "history_b": ["line"]}],
+ ["check_model", {"kind": "same_state", "job_id": "job_7fdb52c4", "history_a": ["line","blank"], "history_b": []}],
+ ["check_model", {"kind": "same_state", "job_id": "job_7fdb52c4", "history_a": ["drop_reader","eof"], "history_b": ["eof"]}],
+ ["check_model", {"kind": "suspicious", "job_id": "job_7fdb52c4"}]]

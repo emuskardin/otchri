@@ -1,0 +1,236 @@
+=== load_adapter {"path": "demo/gimp/gimp_adapter.py", "config": {"size": 8}}
+{
+ "adapter_id": "ad_28464ed2f0c7",
+ "class": "Gimp",
+ "inputs": {
+  "all": "select the whole image",
+  "grow": "grow the selection by 1 pixel on all sides",
+  "invert": "invert the selection (255 - value for every pixel)",
+  "none": "clear the selection",
+  "rect": "replace the selection by the rectangle at (2, 2), 4 pixels wide and high",
+  "rect_add": "add the rectangle at (4, 4), 4 pixels wide and high, to the selection (CHANNEL-OP-ADD)",
+  "rect_and": "intersect the selection with the rectangle at (1, 1), 4 pixels wide and high (CHANNEL-OP-INTERSECT)",
+  "rect_sub": "subtract the rectangle at (3, 1), 2 pixels wide and 5 high, from the selection (CHANNEL-OP-SUBTRACT)",
+  "shrink": "shrink the selection by 1 pixel on all sides"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "mask": "########/########/########/########/########/########/########/########",
+     "error": null
+    },
+    "runs": {
+     "all": 19659,
+     "invert": 19661
+    }
+   },
+   {
+    "raw": {
+     "mask": "......../......../......../......../......../......../......../........",
+     "error": null
+    },
+    "runs": {
+     "grow": 19660,
+     "none": 19662,
+     "rect_and": 19665,
+     "rect_sub": 19666,
+     "shrink": 19667
+    }
+   },
+   {
+    "raw": {
+     "mask": "......../......../..####../..####../..####../..####../......../........",
+     "error": null
+    },
+    "runs": {
+     "rect": 19663
+    }
+   },
+   {
+    "raw": {
+     "mask": "......../......../......../......../....####/....####/....####/....####",
+     "error": null
+    },
+    "runs": {
+     "rect_add": 19664
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/gimp/gimp_selection_mapper.py"}
+{
+ "mapper_id": "mp_afefba9e6aa6",
+ "traces": 5109,
+ "distinct_outputs": 114,
+ "outputs": {
+  "full": 8555,
+  "empty": 8095,
+  "rect 2,2 4x4": 7955,
+  "mask ########/########/##....##/##....##/##....##/##....##/########/########": 2530,
+  "mask ########/###..###/###..###/###..###/###..###/###..###/########/########": 1843,
+  "rect 2,2 3x3": 1613,
+  "rect 1,1 4x4": 1570,
+  "rect 4,4 4x4": 1505,
+  "mask ......../......../..#..#../..#..#../..#..#../..#..#../......../........": 1352,
+  "mask ......../......../..####../..####../..######/..######/....####/....####": 1155,
+  "rect 2,2 1x3": 826,
+  "mask ......../.####.../.#....../.#....../.#....../......../......../........": 768,
+  "rect 1,1 2x4": 746,
+  "mask ########/###..###/##....##/##....##/##....##/##....##/########/########": 673,
+  "mask ########/########/##...###/##...###/##...###/########/########/########": 653,
+  "mask ......../.##...../.#....../.#....../.#....../......../......../........": 615,
+  "mask ########/###..###/##...###/##...###/##...###/###..###/########/########": 515,
+  "mask ......../......../..#..#../..#..#../..#..###/..#..###/....####/....####": 503,
+  "mask ########/#....###/#....###/#....###/#....###/########/########/########": 496,
+  "mask ########/###..###/###..###/###..###/###.####/###.####/########/########": 488,
+  "rect 3,1 2x5": 478,
+  "mask ########/########/##....##/##....##/##..####/##..####/########/########": 447,
+  "mask ......../.####.../.####.../.####.../.#######/....####/....####/....####": 439,
+  "mask ########/########/########/########/####..../####..../####..../####....": 421,
+  "mask ......../......../..#..#../..#..#../..#.####/..#.####/....####/....####": 413,
+  "mask ########/########/##.##.##/##.##.##/##.##.##/##.##.##/########/########": 389,
+  "mask ......../......../..###.../..###.../..######/....####/....####/....####": 380,
+  "mask ......../.####.../.#.##.../.#.##.../.#.##.../......../......../........": 359,
+  "mask ......../...##.../..###.../..###.../..###.../......../......../........": 353,
+  "mask ########/#....###/#.######/#.######/#.######/########/########/########": 348
+ },
+ "symbols_per_input": {
+  "all": 1,
+  "grow": 1,
+  "invert": 114,
+  "none": 1,
+  "rect": 1,
+  "rect_add": 34,
+  "rect_and": 20,
+  "rect_sub": 22,
+  "shrink": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": [],
+ "outputs_shown": "the 30 most frequent of 114: observations(top=null) lists all"
+}
+=== start_learning {"verify": "job_3e5f10c1", "limits": {"max_states": 150, "max_outputs": 250}, "oracle": {"walks_per_state": 100, "workers": 6}}
+{
+ "job_id": "job_e9869046",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_3e5f10c1",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 3400}
+{
+ "job_id": "job_e9869046",
+ "status": "verified",
+ "summary": "verified: 114 states after 1 round, 10406 live queries (14.4/s), 994 answered by stored traces, 12m03s, 6 workers",
+ "hypothesis_states": 114,
+ "system_queries": 10406,
+ "reused_from_store": 994,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 11400,
+   "passed": 11400,
+   "planned": 11400
+  }
+ },
+ "verification": {
+  "source_job": "job_3e5f10c1",
+  "stored_evidence_only": false
+ },
+ "suspicious": {
+  "repeat_differs": 1
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["all", "none", "invert", "rect", "rect_add", "grow", "shrink"], "limits": {"max_states": 300, "max_outputs": 900}, "oracle": {"walks_per_state": 30, "workers": 6}}
+{
+ "job_id": "job_e75583aa",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 3400}
+{
+ "job_id": "job_e75583aa",
+ "status": "done",
+ "summary": "done: 196 states after 2 rounds, 6751 live queries (12.4/s), 538 answered by stored traces, 9m04s, 6 workers",
+ "hypothesis_states": 196,
+ "system_queries": 6751,
+ "reused_from_store": 538,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 5880,
+   "passed": 5880,
+   "planned": 5880
+  }
+ },
+ "suspicious": {
+  "repeat_differs": 3
+ },
+ "next_tools": [
+  "check_model(kind='suspicious'): inputs that change the state although they answer with an error, or act differently when repeated; each entry is a candidate to replay",
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== check_model {"kind": "equivalent", "job_id": "job_e75583aa", "other_job": "job_d3dbbd98"}
+{
+ "equivalent": true,
+ "shared_inputs": [
+  "all",
+  "grow",
+  "invert",
+  "none",
+  "rect",
+  "rect_add",
+  "shrink"
+ ],
+ "only_in_a": [],
+ "only_in_b": [],
+ "contexts_total": 0,
+ "differences_total": 0,
+ "contexts": [],
+ "a": {
+  "job_id": "job_e75583aa",
+  "adapter_id": "ad_28464ed2f0c7"
+ },
+ "b": {
+  "job_id": "job_d3dbbd98",
+  "adapter_id": "ad_da5df4de4408"
+ }
+}

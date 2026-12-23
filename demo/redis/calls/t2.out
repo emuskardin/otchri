@@ -1,0 +1,200 @@
+=== load_adapter {"path": "demo/redis/redis_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_09cf987c8eae",
+ "class": "RedisDocker",
+ "inputs": {
+  "bad": "SET with no arguments: refused at once with an arity error; inside MULTI it makes EXEC fail",
+  "del_a": "DEL a",
+  "discard": "DISCARD: drop the queue and unwatch",
+  "exec": "EXEC: run the queued commands, unless a watched key changed or a queued command was refused",
+  "get_a": "GET a",
+  "multi": "MULTI: start queueing commands",
+  "other_del_a": "DEL a on the second connection (another client)",
+  "other_set_a": "SET a 1 on the second connection (another client); changes a key the first connection watches",
+  "set_a": "SET a 1",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 3460
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 3461,
+     "other_del_a": 3466
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 3462
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 3463
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 3464
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 3465,
+     "other_set_a": 3467,
+     "set_a": 3468,
+     "watch_a": 3469
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 28,
+ "distinct_outputs": 11,
+ "outputs": {
+  "ok": 34,
+  "int 0": 6,
+  "nil array": 5,
+  "error ERR DISCARD without MULTI": 3,
+  "nil": 3,
+  "array empty": 3,
+  "error ERR wrong number of arguments for 'set' command": 2,
+  "error ERR EXEC without MULTI": 2,
+  "int 1": 2,
+  "queued": 1,
+  "val 1": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "del_a": 1,
+  "discard": 2,
+  "exec": 3,
+  "get_a": 3,
+  "multi": 1,
+  "other_del_a": 2,
+  "other_set_a": 1,
+  "set_a": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["set_a", "get_a", "watch_a", "multi", "exec", "discard", "other_set_a", "other_del_a"], "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 40, "workers": 4}}
+{
+ "job_id": "job_017ba041",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_017ba041",
+ "status": "done",
+ "summary": "done: 17 states after 11 rounds, 1116 live queries (461.3/s), 45 answered by stored traces, 2s, 4 workers",
+ "hypothesis_states": 17,
+ "system_queries": 1116,
+ "reused_from_store": 45,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 233,
+   "passed": 233,
+   "planned": 233
+  }
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== start_learning {"verify": "job_017ba041", "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}
+{
+ "job_id": "job_341eeb94",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_017ba041",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_341eeb94",
+ "status": "refuted",
+ "summary": "refuted: 17 states after 1 round, 127 live queries (140.7/s), 5 answered by stored traces, 0s, 4 workers",
+ "hypothesis_states": 17,
+ "system_queries": 127,
+ "reused_from_store": 5,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": {
+   "completed": 131,
+   "passed": 130,
+   "planned": 2550
+  }
+ },
+ "verification": {
+  "source_job": "job_017ba041",
+  "stored_evidence_only": false
+ },
+ "next_tools": [
+  "start_learning(): the counterexample is stored, so learning again corrects the model of job_017ba041. If the target changed since (a fix, an update), its stored traces are outdated, and each job sets aside only one: load the adapter as a new version instead (load_adapter with a changed file or config, without same_as) and learn on that."
+ ]
+}

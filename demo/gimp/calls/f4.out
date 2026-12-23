@@ -1,0 +1,217 @@
+=== check_model {"kind": "suspicious", "job_id": "job_8d9f4e8b"}
+{
+ "found": 2,
+ "entries": [
+  {
+   "rule": "repeat_differs",
+   "input": "invert",
+   "states": 22,
+   "of": 22,
+   "example": {
+    "word": [
+     "invert",
+     "invert"
+    ],
+    "outputs": [
+     "full",
+     "empty"
+    ],
+    "compare_with": [
+     "invert"
+    ],
+    "then": [
+     "feather"
+    ],
+    "outputs_after_word": [
+     "empty"
+    ],
+    "outputs_after_compare_with": [
+     "full"
+    ]
+   },
+   "candidate": "c7"
+  },
+  {
+   "rule": "repeat_differs",
+   "input": "feather",
+   "states": 10,
+   "of": 22,
+   "example": {
+    "word": [
+     "feather",
+     "feather"
+    ],
+    "outputs": [
+     "empty",
+     "empty"
+    ],
+    "compare_with": [
+     "feather"
+    ],
+    "then": [
+     "feather",
+     "feather"
+    ],
+    "outputs_after_word": [
+     "empty",
+     "blocked, empty"
+    ],
+    "outputs_after_compare_with": [
+     "empty",
+     "empty"
+    ]
+   },
+   "candidate": "c8"
+  }
+ ],
+ "error_outputs": [],
+ "error_outputs_total": 0,
+ "note": "no output matched the error pattern, so no error was tested: give `error` a regular expression that matches this model's error outputs, among ['blocked, empty', 'blocked, full', 'blocked, mask ########/########/##....##/##....##/##....##/##....##/########/########', 'blocked, mask ########/##++++##/#+----+#/#+-..-+#/#+-..-+#/#+----+#/##++++##/########', 'blocked, mask ......../..----../.-++++-./.-+##+-./.-+##+-./.-++++-./..----../........', 'blocked, rect 2,2 4x4', 'empty', 'full', 'mask ########/########/##....##/##....##/##....##/##....##/########/########', 'mask ########/##++++##/#+----+#/#+-..-+#/#+-..-+#/#+----+#/##++++##/########', 'mask ......../..----../.-++++-./.-+##+-./.-+##+-./.-++++-./..----../........', 'rect 2,2 4x4']"
+}
+=== check_model {"kind": "suspicious", "job_id": "job_f9b5865c"}
+{
+ "found": 3,
+ "entries": [
+  {
+   "rule": "repeat_differs",
+   "input": "invert",
+   "states": 14,
+   "of": 14,
+   "example": {
+    "word": [
+     "invert",
+     "invert"
+    ],
+    "outputs": [
+     "full",
+     "empty"
+    ],
+    "compare_with": [
+     "invert"
+    ],
+    "then": [
+     "grow"
+    ],
+    "outputs_after_word": [
+     "empty"
+    ],
+    "outputs_after_compare_with": [
+     "full"
+    ]
+   },
+   "candidate": "c9"
+  },
+  {
+   "rule": "repeat_differs",
+   "input": "grow",
+   "states": 6,
+   "of": 14,
+   "example": {
+    "word": [
+     "rect",
+     "grow",
+     "grow"
+    ],
+    "outputs": [
+     "rect 2,2 4x4",
+     "rect 1,1 6x6",
+     "full"
+    ],
+    "compare_with": [
+     "rect",
+     "grow"
+    ],
+    "then": [
+     "border"
+    ],
+    "outputs_after_word": [
+     "empty"
+    ],
+    "outputs_after_compare_with": [
+     "mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........"
+    ]
+   },
+   "candidate": "c10"
+  },
+  {
+   "rule": "repeat_differs",
+   "input": "shrink",
+   "states": 5,
+   "of": 14,
+   "example": {
+    "word": [
+     "all",
+     "shrink",
+     "shrink"
+    ],
+    "outputs": [
+     "full",
+     "rect 1,1 6x6",
+     "rect 2,2 4x4"
+    ],
+    "compare_with": [
+     "all",
+     "shrink"
+    ],
+    "then": [
+     "border"
+    ],
+    "outputs_after_word": [
+     "mask ......../......../..####../..#..#../..#..#../..####../......../........"
+    ],
+    "outputs_after_compare_with": [
+     "mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........"
+    ]
+   },
+   "candidate": "c11"
+  }
+ ],
+ "error_outputs": [],
+ "error_outputs_total": 0,
+ "note": "no output matched the error pattern, so no error was tested: give `error` a regular expression that matches this model's error outputs, among ['empty', 'full', 'mask ########/########/########/###..###/###..###/########/########/########', 'mask ########/########/##....##/##.##.##/##.##.##/##....##/########/########', 'mask ########/########/##....##/##....##/##....##/##....##/########/########', 'mask ########/#......#/#.####.#/#.####.#/#.####.#/#.####.#/#......#/########', 'mask ########/#......#/#.####.#/#.#..#.#/#.#..#.#/#.####.#/#......#/########', 'mask ########/#......#/#......#/#......#/#......#/#......#/#......#/########', 'mask ......../.######./.#....#./.#.##.#./.#.##.#./.#....#./.######./........', 'mask ......../.######./.#....#./.#....#./.#....#./.#....#./.######./........', 'mask ......../......../..####../..#..#../..#..#../..####../......../........', 'rect 1,1 6x6']"
+}
+=== check_model {"kind": "suspicious", "job_id": "job_dee8fde6"}
+{
+ "found": 1,
+ "entries": [
+  {
+   "rule": "repeat_differs",
+   "input": "invert",
+   "states": 126,
+   "of": 126,
+   "example": {
+    "word": [
+     "invert",
+     "invert"
+    ],
+    "outputs": [
+     "full",
+     "empty"
+    ],
+    "compare_with": [
+     "invert"
+    ],
+    "then": [
+     "invert"
+    ],
+    "outputs_after_word": [
+     "full"
+    ],
+    "outputs_after_compare_with": [
+     "empty"
+    ]
+   },
+   "candidate": "c12"
+  }
+ ],
+ "error_outputs": [],
+ "error_outputs_total": 0,
+ "note": "no output matched the error pattern, so no error was tested: give `error` a regular expression that matches this model's error outputs, among ['empty', 'full', 'mask ########/########/########/########/####..../####.###/####.###/####.###', 'mask ########/########/########/########/####..../####..../####..../####....', 'mask ########/########/########/###...../###.####/###.####/###.####/###.####', 'mask ########/########/########/###...../###.####/###.#.../###.#.##/###.#.##', 'mask ########/########/########/###...../###...../###...../###...../###.....', 'mask ########/########/##....##/##.##.##/##.#####/##..####/########/########', 'mask ########/########/##....##/##.##.##/##.##.##/##....##/########/########', 'mask ########/########/##....##/##.##.##/##.##.../##...###/####.###/####.###', 'mask ########/########/##....##/##.##.##/##.#..../##...###/####.###/####.###', 'mask ########/########/##....##/##.##.##/##.#..../##....../####..../####....']"
+}
+=== record_finding {"title": "gimp-selection-sharpen cuts at 55, the documentation says 127 (GIMP 2.10.38)", "kind": "finding", "detail": "The PDB text says: for every pixel, if the value is > 127 the new pixel is 255. Measured over every feather count from 1 to 90 on a framed selection: values 55 and above became 255
+{
+ "id": "f1",
+ "kind": "finding",
+ "title": "gimp-selection-sharpen cuts at 55, the documentation says 127 (GIMP 2.10.38)",
+ "detail": "The PDB text says: for every pixel, if the value is > 127 the new pixel is 255. Measured over every feather count from 1 to 90 on a framed selection: values 55 and above became 255, 54 and below became 0 (no value went both ways), so pixels from 55 to 127 are selected although the text says only values above 127. Plain Script-Fu reproduction, no adapter: a 16x16 image, (gimp-image-select-rectangle img CHANNEL-OP-REPLACE 6 6 4 4), (gimp-selection-feather img 3), then (gimp-selection-sharpen img): eight pixels of value 66 become 255. 55/255 is about 0.21, the linear value of sRGB 0.5, so the cut looks like a 0.5 threshold applied to the wrong encoding. A web search showed upstream reports about the same area (GitLab issue 8593, Bugzilla 791512 and 791519); I could not read them, so whether this is already known or fixed is not checked."
+}

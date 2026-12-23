@@ -1,0 +1,102 @@
+16 states, inputs: bad, del_a, discard, exec, get_a, multi, set_a, watch_a; initial s0
+
+s0  (reached by: ε)
+  multi / ok -> s1
+  set_a / ok -> s2
+  watch_a / ok -> s3
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil
+
+s1  (reached by: multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array empty -> s0
+  get_a / queued -> s5
+  set_a / queued -> s6
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s2  (reached by: set_a)
+  del_a / int 1 -> s0
+  multi / ok -> s7
+  watch_a / ok -> s8
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, set_a/ok
+
+s3  (reached by: watch_a)
+  multi / ok -> s1
+  set_a / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil, watch_a/ok
+
+s4  (reached by: multi bad)
+  discard / ok -> s0
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s0
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s5  (reached by: multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / array ok -> s0
+  set_a / queued -> s6
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s6  (reached by: multi set_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  del_a / queued -> s5
+  discard / ok -> s0
+  exec / array ok -> s2
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s7  (reached by: set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  del_a / queued -> s11
+  discard / ok -> s2
+  exec / array empty -> s2
+  get_a / queued -> s12
+  set_a / queued -> s12
+  stays: multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s8  (reached by: set_a watch_a)
+  del_a / int 1 -> s13
+  multi / ok -> s7
+  set_a / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, watch_a/ok
+
+s9  (reached by: watch_a set_a)
+  del_a / int 1 -> s13
+  multi / ok -> s14
+  stays: bad/error ERR wrong number of arguments for 'set' command, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/val 1, set_a/ok, watch_a/ok
+
+s10  (reached by: set_a multi bad)
+  discard / ok -> s2
+  exec / error EXECABORT Transaction discarded because of previous errors. -> s2
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s11  (reached by: set_a multi del_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  discard / ok -> s2
+  exec / array ok -> s0
+  set_a / queued -> s12
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s12  (reached by: set_a multi get_a)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  del_a / queued -> s11
+  discard / ok -> s2
+  exec / array ok -> s2
+  stays: get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s13  (reached by: set_a watch_a del_a)
+  multi / ok -> s15
+  set_a / ok -> s9
+  stays: bad/error ERR wrong number of arguments for 'set' command, del_a/int 0, discard/error ERR DISCARD without MULTI, exec/error ERR EXEC without MULTI, get_a/nil, watch_a/ok
+
+s14  (reached by: watch_a set_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s10
+  discard / ok -> s2
+  exec / nil array -> s2
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed
+
+s15  (reached by: set_a watch_a del_a multi)
+  bad / error ERR wrong number of arguments for 'set' command -> s4
+  discard / ok -> s0
+  exec / nil array -> s0
+  stays: del_a/queued, get_a/queued, multi/error ERR MULTI calls can not be nested, set_a/queued, watch_a/error ERR WATCH inside MULTI is not allowed

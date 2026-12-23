@@ -1,0 +1,99 @@
+=== record_finding {"kind": "retracted", "candidate_id": ["c1", "c2", "c3"], "detail": "Prefix semantics, reproduced on Emacs 29.4: the meaning of a key depends on the pending prefix (C-x C-x is exchange-point-and-mark, plain C-x starts a prefix). Not a bug."}
+{
+ "dismissed": [
+  "c1",
+  "c2",
+  "c3"
+ ]
+}
+=== record_finding {"kind": "retracted", "candidate_id": ["c4", "c5"], "detail": "My own `never` properties were badly formed: they matched the self-loops of the terminal exited state, and C-x C-c (exit) is documented. Not a finding."}
+{
+ "dismissed": [
+  "c4",
+  "c5"
+ ]
+}
+=== record_finding {"kind": "retracted", "candidate_id": ["c6", "c7", "c8", "c9", "c10", "c11", "c12"], "detail": "Isearch semantics, all seven replayed and matched on Emacs 29.4: after a failing search (or a wrap) the same key means something else (C-g pops the failed part, C-s/C-r wrap, repeating a key moves on). Do
+{
+ "dismissed": [
+  "c6",
+  "c7",
+  "c8",
+  "c9",
+  "c10",
+  "c11",
+  "c12"
+ ]
+}
+=== project_summary {}
+{
+ "adapters": {
+  "emacs_adapter.py": {
+   "versions": 2,
+   "id": "ad_9d93f61bb08d",
+   "traces": 357
+  },
+  "emacs_adapter.py {\"read_only\":true,\"text\":\"ab\"}": {
+   "versions": 2,
+   "id": "ad_789b28411209",
+   "traces": 1386
+  },
+  "emacs_adapter.py {\"read_only\":true,\"text\":\"ab\\nab\\n\"}": {
+   "versions": 2,
+   "id": "ad_71e6a3f02c5f",
+   "traces": 1294
+  },
+  "emacs_adapter.py {\"read_only\":true,\"text\":\"aa\"}": {
+   "versions": 1,
+   "id": "ad_09e040f888d3",
+   "traces": 1242
+  },
+  "emacs_adapter.py {\"read_only\":true,\"text\":\"a\"}": {
+   "versions": 1,
+   "id": "ad_7d705f62bc41",
+   "traces": 5211,
+   "current": true
+  }
+ },
+ "current_adapter": "ad_7d705f62bc41",
+ "mapper": {
+  "id": "mp_1d960247af31",
+  "path": "demo/emacs/emacs_isearch_mapper.py"
+ },
+ "inputs": [
+  "c_c",
+  "c_g",
+  "c_r",
+  "c_s",
+  "c_x",
+  "key_a",
+  "key_b",
+  "key_h",
+  "ret"
+ ],
+ "scenarios": 0,
+ "jobs": [
+  "job_0bd0a8b2 needs_refinement, 1 states | emacs_adapter.py | c_x,c_g,c_c,key_a,key_h | earlier session",
+  "job_d2acdd81 needs_refinement, 1 states | emacs_adapter.py | c_x,c_g,c_c,key_a,key_h | earlier session",
+  "job_22bf7924 needs_refinement, 49 states | emacs_adapter.py | c_x,c_g,c_c,key_a,key_h | earlier session",
+  "job_dd374000 done, 8 states | emacs_adapter.py {\"read_only\":true,\"text\":\"ab\"} | c_x,c_g,c_c,key_a | earlier session",
+  "job_c8d39a0b refuted, 8 states | emacs_adapter.py {\"read_only\":true,\"text\":\"ab\"} | c_x,c_g,c_c,key_a | earlier session",
+  "job_ffdd5ba6 done, 8 states | emacs_adapter.py {\"read_only\":true,\"text\":\"ab\"} | c_x,c_g,c_c,key_a | earlier session",
+  "job_b34d5657 verified, 8 states | emacs_adapter.py {\"read_only\":true,\"text\":\"ab\"} | c_x,c_g,c_c,key_a | earlier session",
+  "job_9e188594 needs_refinement, 2 states | emacs_adapter.py {\"read_only\":true,\"text\":\"ab\\nab\\n\"} | c_s,c_r,key_a,key_b,c_g,ret | earlier session",
+  "job_b8a3b8d5 needs_refinement, 93 states | emacs_adapter.py {\"read_only\":true,\"text\":\"ab\\nab\\n\"} | c_s,c_r,key_a,key_b,c_g,ret | earlier session",
+  "job_c6343a41 needs_refinement, 81 states | emacs_adapter.py {\"read_only\":true,\"text\":\"aa\"} | c_s,c_r,key_a,key_b,c_g | earlier session",
+  "job_9a7520fb interrupted, 37 states | emacs_adapter.py {\"read_only\":true,\"text\":\"a\"} | c_s,c_r,key_a,key_b,c_g | earlier session",
+  "job_e37784ca done, 37 states | emacs_adapter.py {\"read_only\":true,\"text\":\"a\"} | c_s,c_r,key_a,key_b,c_g | earlier session",
+  "job_e18a170e verified, 37 states | emacs_adapter.py {\"read_only\":true,\"text\":\"a\"} | c_s,c_r,key_a,key_b,c_g | earlier session"
+ ],
+ "findings": [],
+ "budget_used": {
+  "queries": 10978,
+  "steps": 122473,
+  "wall_s": 12038.451
+ },
+ "candidates": {
+  "dismissed": 12
+ }
+}

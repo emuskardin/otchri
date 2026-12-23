@@ -1,0 +1,228 @@
+=== load_adapter {"path": "demo/redis/ref_two_clients_adapter.py", "config": {}}
+{
+ "adapter_id": "ad_6603699f191f",
+ "class": "RedisRef",
+ "inputs": {
+  "bad": "SET without arguments",
+  "del_a": "DEL a",
+  "discard": "DISCARD",
+  "exec": "EXEC",
+  "get_a": "GET a",
+  "multi": "MULTI",
+  "other_del_a": "DEL a on the second connection",
+  "other_set_a": "SET a 1 on the second connection",
+  "set_a": "SET a 1",
+  "set_nx": "SET a 1 NX",
+  "set_xx": "SET a 1 XX",
+  "watch_a": "WATCH a"
+ },
+ "validation": {
+  "all_ok": true,
+  "observed": [
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR wrong number of arguments for 'set' command"
+    },
+    "runs": {
+     "bad": 31415
+    }
+   },
+   {
+    "raw": {
+     "t": "int",
+     "v": 0
+    },
+    "runs": {
+     "del_a": 31416,
+     "other_del_a": 31421
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR DISCARD without MULTI"
+    },
+    "runs": {
+     "discard": 31417
+    }
+   },
+   {
+    "raw": {
+     "t": "error",
+     "v": "ERR EXEC without MULTI"
+    },
+    "runs": {
+     "exec": 31418
+    }
+   },
+   {
+    "raw": {
+     "t": "nil"
+    },
+    "runs": {
+     "get_a": 31419,
+     "set_xx": 31425
+    }
+   },
+   {
+    "raw": {
+     "t": "simple",
+     "v": "OK"
+    },
+    "runs": {
+     "multi": 31420,
+     "other_set_a": 31422,
+     "set_a": 31423,
+     "set_nx": 31424,
+     "watch_a": 31426
+    }
+   }
+  ]
+ }
+}
+=== set_mapper {"path": "demo/redis/redis_mapper.py"}
+{
+ "mapper_id": "mp_c06854cbb59d",
+ "traces": 12,
+ "distinct_outputs": 6,
+ "outputs": {
+  "ok": 5,
+  "int 0": 2,
+  "nil": 2,
+  "error ERR wrong number of arguments for 'set' command": 1,
+  "error ERR DISCARD without MULTI": 1,
+  "error ERR EXEC without MULTI": 1
+ },
+ "symbols_per_input": {
+  "bad": 1,
+  "del_a": 1,
+  "discard": 1,
+  "exec": 1,
+  "get_a": 1,
+  "multi": 1,
+  "other_del_a": 1,
+  "other_set_a": 1,
+  "set_a": 1,
+  "set_nx": 1,
+  "set_xx": 1,
+  "watch_a": 1
+ },
+ "conflicts": 0,
+ "first_conflicts": []
+}
+=== start_learning {"algorithm": "kv", "alphabet": ["set_a", "set_nx", "set_xx", "del_a", "get_a", "watch_a", "multi", "exec"], "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}
+{
+ "job_id": "job_e936b30f",
+ "status": "running",
+ "summary": "checking stored evidence before learning or verification, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_e936b30f",
+ "status": "done",
+ "summary": "done: 12 states after 10 rounds, 2046 live queries (633.5/s), 101 answered by stored traces, 3s, 4 workers",
+ "hypothesis_states": 12,
+ "system_queries": 2046,
+ "reused_from_store": 101,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 1665,
+   "passed": 1665,
+   "planned": 1665
+  }
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}
+=== check_model {"kind": "equivalent", "job_id": "job_7216dac8", "other_job": "job_e936b30f", "limit": 10}
+{
+ "equivalent": true,
+ "shared_inputs": [
+  "del_a",
+  "exec",
+  "get_a",
+  "multi",
+  "set_a",
+  "set_nx",
+  "set_xx",
+  "watch_a"
+ ],
+ "only_in_a": [],
+ "only_in_b": [],
+ "contexts_total": 0,
+ "differences_total": 0,
+ "contexts": [],
+ "a": {
+  "job_id": "job_7216dac8",
+  "adapter_id": "ad_e43557970043"
+ },
+ "b": {
+  "job_id": "job_e936b30f",
+  "adapter_id": "ad_6603699f191f"
+ }
+}
+=== start_learning {"verify": "job_e936b30f", "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 400, "workers": 4}}
+{
+ "job_id": "job_429d36e1",
+ "status": "running",
+ "summary": "loading the model of job_e936b30f, 0 live queries (0.0/s), 0s",
+ "hypothesis_states": null,
+ "system_queries": 0,
+ "reused_from_store": 0,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": false,
+  "eligible_for_verification": false,
+  "checks_completed": false,
+  "oracle_comparisons": null
+ },
+ "verification": {
+  "source_job": "job_e936b30f",
+  "stored_evidence_only": false
+ },
+ "oracle": "random_w"
+}
+=== _wait {"timeout": 1500}
+{
+ "job_id": "job_429d36e1",
+ "status": "verified",
+ "summary": "verified: 12 states after 1 round, 4405 live queries (579.4/s), 395 answered by stored traces, 7s, 4 workers",
+ "hypothesis_states": 12,
+ "system_queries": 4405,
+ "reused_from_store": 395,
+ "synthetic_steps": 0,
+ "model_status": {
+  "inspectable": true,
+  "eligible_for_verification": true,
+  "checks_completed": true,
+  "oracle_comparisons": {
+   "completed": 4800,
+   "passed": 4800,
+   "planned": 4800
+  }
+ },
+ "verification": {
+  "source_job": "job_e936b30f",
+  "stored_evidence_only": false
+ },
+ "next_tools": [
+  "check_model(kind='never'|'requires'|'absent_after', ...): the specification's safety rules"
+ ]
+}

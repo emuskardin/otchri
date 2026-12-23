@@ -1,0 +1,277 @@
+[
+ [
+  "load_adapter",
+  {
+   "path": "$DEMO/redis_adapter.py",
+   "config": {}
+  }
+ ],
+ [
+  "set_mapper",
+  {
+   "path": "$DEMO/redis_mapper.py"
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "sadd_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "set_a",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "del_a",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "sadd_a",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "del_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "del_a",
+    "sadd_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "sadd_a",
+    "get_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "multi",
+    "get_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "multi",
+    "set_a",
+    "get_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "multi",
+    "get_a",
+    "set_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "bad",
+    "sadd_a",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "bad",
+    "del_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "discard",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "exec",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "sadd_a",
+    "sadd_a",
+    "exec",
+    "get_a"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "set_a",
+    "multi",
+    "sadd_a",
+    "sadd_a",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "multi",
+    "get_a",
+    "sadd_a",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "multi",
+    "sadd_a",
+    "exec"
+   ]
+  }
+ ],
+ [
+  "run_word",
+  {
+   "inputs": [
+    "sadd_a",
+    "multi",
+    "del_a",
+    "exec",
+    "sadd_a"
+   ]
+  }
+ ]
+]
