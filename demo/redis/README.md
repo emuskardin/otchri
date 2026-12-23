@@ -27,9 +27,13 @@ larger test (150 or 400 walks per state).
 
 This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
 directed step by step in chat: the session wrote [the adapter](redis_adapter.py), [the mapper](redis_mapper.py) and the
-references as files and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time
-([calls/](calls)). [task.md](task.md) is the task in the form the other demos use. It was written afterwards from the
-adapter, the mappers and the call files; no agent was given it, and it has not been run.
+references as files and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time.
+[task.md](task.md) is the task in the form the other demos use. It was written afterwards from the adapter, the mappers
+and the call files; no agent was given it, and it has not been run.
+
+The call files and their outputs (`calls/`) are no longer in the repository. They are in the git history (`git show
+6fc36a4:demo/redis/calls/`), with the tool names of that time: `load_adapter` is now `set_input_adapter`, and
+`set_mapper` is now `set_output_mapper`.
 
 **Target:** Redis server 7.4.12 (`redis:7-alpine`, digest `sha256:7f7d30b7fdd0...`; the tag moves, the digest does not),
 Docker 28.1.1, a rootful daemon, the user in the `docker` group. Otchri itself runs on the host.
@@ -412,11 +416,10 @@ which the other client can still make) but are the same under a clean watch, whe
 | `check_prediction_vs_reference.py` | runs an expected-outputs file on a Python reference (`... EXPECTED.json [REFERENCE.py]`) |
 | `container_checks.py` | the container checks above |
 | `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
-| `calls/` | call files and their outputs (paths shortened), by step: see below |
 | `learned_models/` | `transactions_8_inputs`, `two_clients_8_inputs`, `conditional_writes_8_inputs`, `two_clients_conditional_writes_8_inputs`, `resets_8_inputs`, `runtime_errors_8_inputs`, `watch_types_8_inputs`, `foreign_sadd_8_inputs`, and the `_reference` of the last seven, each as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`. Written with [export_models.py](../export_models.py) |
 
-Calls, each with its `.out`; files named `*_expected.json` and `*_predicted_states.md` were written before the run they
-belong to:
+Calls in the git history, each with its `.out`; files named `*_expected.json` and `*_predicted_states.md` were written
+before the run they belong to:
 
 | step | calls |
 |---|---|
@@ -433,23 +436,19 @@ The Otchri project of the run (traces, jobs and candidates) is not committed.
 
 ## Running it again
 
-Needs Docker and the `redis:7-alpine` image.
+To run it again (needs Docker and the `redis:7-alpine` image), write the tool calls into a JSON file as
+[drive.py](../drive.py) describes, and run it from the repository root. The Otchri project goes to
+`demo/redis/project/` (ignored by git):
 
 ```bash
 uv sync --all-extras
-.venv/bin/python demo/drive.py demo/redis/project demo/redis/calls/r2.json
+.venv/bin/python demo/drive.py demo/redis/project CALLS.json
 ```
 
-`r2` learns the one-connection model and verifies it (about 45 s). Call files that check, replay or retract
-(`check_model`, `run_word(candidate=...)`, `record_finding`) name jobs (`job_...`) and candidates (`c7`) of the original
-project, whose trace store is not committed. They show what was asked; to run one on your own project, replace the ids
-by those of your run.
-
-The learning and verifying files (`r2`, `t5`, `u2`, `v2`, `w2`, `x3`, `y3`, `z3`) run on an empty project. Run again
-from this folder on 2026-12-23, each gave the state count of its step above and was verified. `t2` is the first, smaller
-learning run of the second-client step; run again it learned the 19 states at once instead of the 17 that were refuted.
-`drive.py` replaces `$DEMO` in the call files by this folder, and the Otchri project goes to `demo/redis/project/`
-(ignored by git).
+The learning and verifying files (`r2`, `t5`, `u2`, `v2`, `w2`, `x3`, `y3`, `z3`) ran on an empty project. Run again
+from this folder on 2026-12-23, each gave the state count of its step above and was verified. `t2` is the first,
+smaller learning run of the second-client step; run again it learned the 19 states at once instead of the 17 that were
+refuted.
 
 If a run is killed hard, containers stay until their two hours are over. Remove them, and the pulled image if you want
 it gone:

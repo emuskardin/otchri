@@ -39,7 +39,7 @@ The first round found eleven issues (FINDINGS.md, 1 to 11), among them:
 - a replay that did not show the candidate answered `reproduced`;
 - dismissing a candidate retracted only the last of its findings;
 - `set_budget` removed every limit it was not given;
-- `load_adapter` and `input_partitioning` reported an error for a change they had already made.
+- `set_input_adapter` and `input_partitioning` reported an error for a change they had already made.
 
 The second round learned the fixed Otchri again, with a target that changes while its adapter version stays the same,
 and found four more (12 to 15). The worst: a verification repeated the learning job's tests, which stored traces

@@ -61,12 +61,12 @@ CONN_MAPPER = "def abstract(raw):\n    return 'NO_CONN' if raw.get('no_conn') el
 
 def load_conn(project, tmp_path, *, reopens=False, terminal=True):
     """Load the connection adapter and its mapper (with NO_CONN terminal unless ``terminal=False``); returns the
-    set_mapper summary."""
+    set_output_mapper summary."""
     (tmp_path / "conn.py").write_text(CONN.format(reopens=reopens))
-    project.load_adapter(tmp_path / "conn.py")
+    project.set_input_adapter(tmp_path / "conn.py")
     mapper = CONN_MAPPER + ("TERMINAL = {'NO_CONN'}\n" if terminal else "")
     (tmp_path / "mapper.py").write_text(mapper)
-    return project.set_mapper(tmp_path / "mapper.py")
+    return project.set_output_mapper(tmp_path / "mapper.py")
 
 
 MAPPER = "def abstract(raw):\n    return 'ok' if raw['ok'] else 'no'\n"
@@ -76,10 +76,10 @@ COUNTER_ADAPTER = FIXTURES / "counter_adapter.py"
 
 def load_counter(project, tmp_path, *, limit=None, expose_count=False, mapper=MAPPER):
     """Load the counter with an optional cap, optional raw count, and a mapper that defaults to ok/no."""
-    project.load_adapter(COUNTER_ADAPTER, {"limit": limit, "expose_count": expose_count})
+    project.set_input_adapter(COUNTER_ADAPTER, {"limit": limit, "expose_count": expose_count})
     mapper_path = tmp_path / "counter_mapper.py"
     mapper_path.write_text(mapper)
-    project.set_mapper(mapper_path)
+    project.set_output_mapper(mapper_path)
     return project
 
 
@@ -149,7 +149,7 @@ def project(tmp_path):
 
 @pytest.fixture
 def shop_project(project, shop_url):
-    project.load_adapter(SHOP_ADAPTER, {"base_url": shop_url})
+    project.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})
     return project
 
 
@@ -162,8 +162,8 @@ def shop_job(tmp_path_factory, shop_url):
     from otchri.learning.jobs.registry import JobRegistry
 
     p = Project(tmp_path_factory.mktemp("shop") / "proj", step_timeout=5.0, reset_timeout=5.0)
-    p.load_adapter(SHOP_ADAPTER, {"base_url": shop_url})
-    p.set_mapper(SHOP_MAPPER)
+    p.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})
+    p.set_output_mapper(SHOP_MAPPER)
     p.add_scenarios(SHOP_SCENARIOS)
     job = JobRegistry(p).start(walks_per_state=20, walk_len=10)
     wait_job(job)
@@ -200,8 +200,8 @@ VAULT = textwrap.dedent("""
 def vault(project, tmp_path):
     (tmp_path / "vault.py").write_text(VAULT)
     (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "vault.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "vault.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     return project
 
 

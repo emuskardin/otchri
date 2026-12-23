@@ -206,8 +206,8 @@ def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list
         if differences else "A worker failed while running next to the others (e.g. a port, file or account "
         "already in use).")
     out["next"] = ("Give each worker its own resources, chosen by self.worker (0..N-1) in the adapter: its own "
-                   "temporary directory, user account, server instance or port. Then load_adapter and start_learning "
-                   "with workers again. The concurrent runs are marked interfered and do not count.")
+                   "temporary directory, user account, server instance or port. Then set_input_adapter and "
+                   "start_learning with workers again. The concurrent runs are marked interfered and do not count.")
     if differences and not all(d["alone_again"] == d["alone"] for d in differences[:3]):
         out["note"] = ("Some words gave a different answer again on one worker: the system may be "
                        "nondeterministic on its own (see the conflict reports when learning).")

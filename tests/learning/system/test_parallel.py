@@ -136,9 +136,9 @@ VAULT = textwrap.dedent("""
 
 def _vault(project, tmp_path, shared=False):
     (tmp_path / "vault.py").write_text(VAULT)
-    project.load_adapter(tmp_path / "vault.py", {"shared": str(tmp_path / "state")} if shared else {})
+    project.set_input_adapter(tmp_path / "vault.py", {"shared": str(tmp_path / "state")} if shared else {})
     (tmp_path / "m.py").write_text("def abstract(raw):\n    return raw\n")
-    project.set_mapper(tmp_path / "m.py")
+    project.set_output_mapper(tmp_path / "m.py")
 
 
 def test_independent_workers_learn_the_same_model(project, tmp_path):
@@ -173,10 +173,10 @@ def test_worker_setup_evidence_reaches_the_current_job(project, tmp_path, monkey
     adapter.write_text(COUNTER_ADAPTER.read_text().replace(
         'raw = {"ok": ok}', 'raw = {"ok": ok or bool(self.worker and self.config["worker_mismatch"])}'
     ))
-    project.load_adapter(adapter, {"limit": 8, "worker_mismatch": not workers_match})
+    project.set_input_adapter(adapter, {"limit": 8, "worker_mismatch": not workers_match})
     mapper = tmp_path / "mapper.py"
     mapper.write_text(MAPPER)
-    project.set_mapper(mapper)
+    project.set_output_mapper(mapper)
     word = ["inc"] * 10 + ["dec"] * 9
     expected = ["ok"] * (len(word) - 1) + ["no"]
     monkeypatch.setattr(parallel, "_words", lambda *args: [tuple(word)])
@@ -249,10 +249,10 @@ def test_independence_replays_the_same_parameter_classes(project, tmp_path):
     def echo(self, value):
         return value
 """)
-    project.load_adapter(adapter)
+    project.set_input_adapter(adapter)
     mapper = tmp_path / "mapper.py"
     mapper.write_text("def abstract(raw): return raw\n")
-    project.set_mapper(mapper)
+    project.set_output_mapper(mapper)
     hosts = project.worker_hosts(2)
     try:
         result = parallel.check(project, project.view(), hosts, ["echo"], 2, seed=3)
@@ -302,8 +302,8 @@ def test_isolation_run_that_conflicts_stops_before_the_concurrent_runs(project, 
     # conflict was in the stored traces before the job.
     (tmp_path / "flip.py").write_text(FLIP)
     (tmp_path / "mapper.py").write_text("def abstract(raw): return raw\n")
-    project.load_adapter(tmp_path / "flip.py")  # validation stores ping / odd
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "flip.py")  # validation stores ping / odd
+    project.set_output_mapper(tmp_path / "mapper.py")
     monkeypatch.setattr(parallel, "_words", lambda *args: [("ping",), ("ping", "ping")])
     job = JobRegistry(project).start(workers=2, walks_per_state=0)
     status = wait_job(job)
@@ -360,8 +360,8 @@ def test_nondeterminism_met_in_parallel_is_not_blamed_on_the_workers(project, tm
                 return "AB"[Turns.resets % 2]
     """))
     (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.load_adapter(tmp_path / "turns.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "turns.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 2})
     job = JobRegistry(project).start(walks_per_state=20, workers=2)
     st = wait_job(job)
@@ -384,8 +384,8 @@ def test_two_parallel_runs_that_are_both_wrong_show_interference(project, tmp_pa
                 return f"worker {self.worker}" if self.worker else "alone"
     """))
     (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.load_adapter(tmp_path / "named.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "named.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     hosts, ids = project.worker_hosts(3), []
     try:
         for host in hosts[1:]:
@@ -424,8 +424,8 @@ def _class_conflict(project, tmp_path, answer, workers):
                 return {answer}
     """))
     (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.load_adapter(tmp_path / "classes.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "classes.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     job = LearningJob(project, {"adapter_id": project.adapter_id, "mapper_id": project.mapper_id, "alphabet": ["go"],
                                 "walk_len": 2, "workers": 2})
     hosts, ids, symbols = project.worker_hosts(max(workers) + 1), [], []

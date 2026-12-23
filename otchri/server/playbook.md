@@ -7,7 +7,7 @@ on systems you are authorized to test. When resuming, call `project_summary` for
 The tools come in groups:
 
 - **Guide**: `guide` (`workflow`: this text; `adapter`, `mapper`: the contracts).
-- **Abstraction**, what learning sees: `load_adapter` (inputs, validated on load), `set_mapper` (outputs),
+- **Abstraction**, what learning sees: `set_input_adapter` (inputs, validated on load), `set_output_mapper` (outputs),
   `input_partitioning` (split or merge parameter classes), `probe` (evidence for those choices), `propose_scenarios`.
 - **Evidence and project**: `run_word`, `runs`, `observations`, `project_summary`, `set_budget`,
   `record_finding`.
@@ -34,7 +34,7 @@ dismisses candidates the specification allows. `project_summary(section='candida
    define named parameter classes where different values may change behavior. Select the feature with
    `start_learning(alphabet=[...])`.
 
-2. **Build the adapter.** Read `guide('adapter')`, then `load_adapter`: it validates every input once and
+2. **Build the adapter.** Read `guide('adapter')`, then `set_input_adapter`: it validates every input once and
    shows each distinct raw observation once, with the inputs that returned it. Reset both the target and the
    adapter's per-run state. Act like a real client by reusing tokens and IDs it received. Return raw observations.
    Fix each constant to its input; entities of one kind (two clients) each get their own constants and inputs. Use
@@ -42,8 +42,14 @@ dismisses candidates the specification allows. `project_summary(section='candida
 
 3. **Map outputs.** Read `guide('mapper')` and use `probe(kind='volatility')` to identify noisy fields. Start
    with coarse symbols such as status, error, or entity state. Drop volatile IDs and timestamps and group raw
-   counts into a few classes if needed. `set_mapper` applies the mapping to stored traces. Declare an output in
+   counts into a few classes if needed. `set_output_mapper` applies the mapping to stored traces. Declare an output in
    `TERMINAL` only if all subsequent actions give that same output.
+
+   Then try a few longer words with `run_word`, and repeat one after a run that changed the state. An input that
+   fails, or a word that answers differently after another run, needs a fix in the adapter (often in `reset`). A value
+   that changes in every run needs a coarser mapper, and classes that behave differently need `input_partitioning`.
+   Start learning when no input fails, `observations` shows no conflicts and no terminal violations, and
+   `probe(kind='volatility')` answers `mapper_stable: true`. Learning tries many more words and reports what is left.
 
 ## Learning
 

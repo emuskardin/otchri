@@ -80,10 +80,10 @@ async def load(s: Session, path: Path, config: dict[str, Any] | None = None,
     :param path: Adapter file.
     :param config: Adapter configuration besides the target's path.
     :param same_as: The earlier version whose traces the new one should answer the same.
-    :return: The load_adapter result.
+    :return: The set_input_adapter result.
     """
     config = {"target": str(TARGET), **(config or {})}
-    loaded = await s.call("load_adapter", path=str(path), config=config, same_as=same_as)
+    loaded = await s.call("set_input_adapter", path=str(path), config=config, same_as=same_as)
     if not loaded["validation"]["all_ok"]:
         raise RuntimeError(f"adapter validation failed: {loaded['validation']}")
     if same_as is not None and not loaded["same_as"]["ok"]:
@@ -102,7 +102,7 @@ async def next_mapper(s: Session, mappers: list[str], report: dict[str, Any]) ->
     if not mappers:
         raise RuntimeError(f"the abstraction needs another mapper and the level has none left: {report}")
     mapper = mappers.pop(0)
-    await s.call("set_mapper", path=str(MAPPERS / mapper))
+    await s.call("set_output_mapper", path=str(MAPPERS / mapper))
     return mapper
 
 
@@ -224,7 +224,7 @@ async def learn_level(s: Session, level: dict[str, Any], recorded: set[str], ada
             s.log(f"  [{level['name']}] {level['adapter'].name}, same_as the previous version: {inherited} traces "
                   "inherited")
     mappers = list(level["mappers"])
-    await s.call("set_mapper", path=str(MAPPERS / mappers.pop(0)))
+    await s.call("set_output_mapper", path=str(MAPPERS / mappers.pop(0)))
     refinements, jobs = [], []
     for _ in range(MAX_ATTEMPTS):
         inputs = await alphabet(s, level["actions"])

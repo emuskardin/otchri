@@ -39,10 +39,10 @@ def differences(project: Project, job: LearningJob, *, adapter: bool = True) -> 
     p = job.params
     if adapter and p["adapter_id"] != project.adapter_id:
         info = project.store.adapter(p["adapter_id"]) or {}
-        out.append(f"adapter: {job.id} used {p['adapter_id']}; load_adapter(path={info.get('origin')!r}, "
+        out.append(f"adapter: {job.id} used {p['adapter_id']}; set_input_adapter(path={info.get('origin')!r}, "
                    f"config={info.get('config') or {}}) loads it again")
     if p["mapper_id"] != project.mapper_id:
-        out.append(f"mapper: {job.id} used {p['mapper_id']}; set_mapper(path="
+        out.append(f"mapper: {job.id} used {p['mapper_id']}; set_output_mapper(path="
                    f"{project.store.mapper_origin(p['mapper_id'])!r}) installs it again")
     if project.adapter_id is not None and "input_partition" in p:  # older jobs did not keep their groups
         now = project.input_abstraction()

@@ -8,7 +8,7 @@ L# algorithm to learn a Mealy machine, then can check a saved model in a verific
 
 ```mermaid
 flowchart TD
-    Setup["Build and probe the abstraction"] --> Job["Learning or verification job"]
+    Setup["Before learning: build and try the abstraction"] --> Job["During a job: learn or verify a model"]
     Job -->|"done, verified or not_tested"| Analysis["Inspect the saved model"]
     Job -->|"time_limit, with a snapshot available"| Preview["Inspect the latest hypothesis"]
     Job -->|"needs_refinement"| Report["Inspect the refinement report"]
@@ -21,7 +21,7 @@ flowchart TD
     Analysis -->|"verify an eligible model"| Job
 ```
 
-`start_learning(adapters=[...])` runs one job per adapter in sequence, each loaded like `load_adapter`, and stops
+`start_learning(adapters=[...])` runs one job per adapter in sequence, each loaded like `set_input_adapter`, and stops
 at the first job that ends other than `done` or `time_limit`. `stop_job` ends a job or batch as `stopped`. When
 the project budget (`set_budget`) is used up, the job ends as `stopped` too. After a server restart the jobs of a batch
 are restored, the batch itself is not.
@@ -36,22 +36,45 @@ still marked incomplete.
 
 ```mermaid
 flowchart TD
-    Guide["guide"] --> Adapter["load_adapter"]
-    Adapter --> Mapper["set_mapper"]
-    Adapter -->|"raw observations"| Probe["run_word or probe"]
-    Mapper --> Probe
-    Probe -->|"adjust concrete actions or reset"| Adapter
-    Probe -->|"adjust output symbols or terminal declarations"| Mapper
-    Probe --> Groups["input_partitioning"]
-    Groups --> Probe
-    Probe --> Scenarios["Optional propose_scenarios"]
-    Probe --> Plan["Choose alphabet, properties, limits, and bounds"]
-    Scenarios --> Plan
-    Plan --> Start["start_learning"]
+    Adapter["set_input_adapter: run every input once"] --> Mapper["set_output_mapper: turn raw outputs into symbols"]
+    Mapper --> Try["run_word and probe: try longer and repeated words"]
+    Try --> Signs{"What do the replies and observations show?"}
+    Signs -->|"an input fails, or reset leaves state behind"| Adapter
+    Signs -->|"the mapper fails, keeps a value that changes in every run, or declares a wrong terminal output"| Mapper
+    Signs -->|"parameter classes of one input behave differently"| Groups["input_partitioning: split the input"]
+    Groups --> Try
+    Signs -->|"none of these"| Plan["Choose alphabet, properties, limits and bounds; optionally propose_scenarios"]
+    Plan --> Start(["start_learning: continues in During a job"])
 ```
 
-Both `@action` and `@action()` register methods with default input metadata. By default, `load_adapter` runs
-each concrete input from reset to validate it. `load_adapter(same_as=...)` can
+The input adapter turns each abstract input into real actions, and the output mapper turns each raw output into a
+symbol. The adapter comes first, because the mapper is written for the raw outputs that its inputs return. Changing
+one keeps the other set.
+
+| What shows | Where | Fix |
+|---|---|---|
+| An input fails | `validation.failed` in the reply of `set_input_adapter`; `status: error` in `run_word` | The adapter |
+| `reset` leaves state behind | A word answers differently after a run that changed the state: `conflicts` in `observations`. Repeats in one `probe(kind='volatility')` can all agree, since they start from the same leftover state. | `reset` in the adapter |
+| The mapper fails on an output | `error` in the reply of `set_output_mapper` | The mapper |
+| A value changes in every run | `mapper_stable: false` in `probe(kind='volatility')` | Drop the value in the mapper |
+| A trace goes on after a terminal output | `terminal.violations` in the reply of `set_output_mapper` and in `observations` | `TERMINAL` in the mapper |
+| Parameter classes behave differently | `conflicts`, often in the first reply of `set_output_mapper`, since every class was run once; `behaviour_classes` above 1 in `probe(kind='params')` | `input_partitioning(split=...)` |
+
+**When to stop.** Start learning when no input fails, `observations` shows no conflicts and no terminal violations, and
+`mapper_stable` is true. This covers only the words tried. Learning tries many more, and a job that ends
+`needs_refinement` leads back here with a report (see [Overview](#overview)).
+
+Otchri does not enforce this. `start_learning` refuses only a missing adapter or mapper, a mapper that fails on a stored
+output, invalid options, and a start while another job runs. Preflight then stops the job on stored conflicts, terminal
+violations or more outputs than `limits.max_outputs`. While a job runs, the adapter, mapper and input groups cannot
+change.
+
+Nothing reports a mapper that is too coarse: it causes no conflict, only a small model, so compare its symbols with the
+specification. It also hides differences between classes, because `probe(kind='params')` compares them through the
+mapper: probe them again after making the mapper finer.
+
+Both `@action` and `@action()` register methods with default input metadata. By default, `set_input_adapter` runs
+each concrete input from reset to validate it. `set_input_adapter(same_as=...)` can
 reuse earlier adapter evidence after comparing a replay sample; when it is refused, the adapter is still loaded,
 without that evidence. A comparison or validation that cannot finish (the project budget, a mapper that fails) is
 reported in the result, with the adapter loaded; evidence reused before stays.
@@ -60,7 +83,7 @@ under other mappers. An adapter can also limit reuse to a prefix. Each adapter v
 loading it again restores them, and a version loaded for the first time starts from the groups of `same_as` or of
 the adapter it replaces. An existing version in an older project takes its initial groups from the project's
 legacy partition, fitted to that version's inputs.
-`set_mapper` and `input_partitioning` re-abstract eligible stored observations without querying the SUL. Pass
+`set_output_mapper` and `input_partitioning` re-abstract eligible stored observations without querying the SUL. Pass
 `probe(kind='params')`'s `suggested_groups` directly to `input_partitioning(split=..., groups=...)`. A malformed
 group request returns a validation error before it changes the partition. `input_partitioning(merge=...)` joins groups
 again, for example those a finished job lists in `merge_candidates` because they behaved alike. Successful validation and probing runs

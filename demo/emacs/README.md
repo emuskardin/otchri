@@ -9,10 +9,14 @@ do not: a target with a user interface, and a state that no output shows (below)
 ## Setup
 
 This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
-directed step by step in chat: the session wrote [the adapter](emacs_adapter.py) and the two mappers as files and called
-the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)). [task.md](task.md)
-is the task in the form the other demos use. It was written afterwards from the adapter, the mappers and the call files;
-no agent was given it, and it has not been run.
+directed step by step in chat: the session wrote [the adapter](emacs_adapter.py) and the two mappers as files and
+called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time. [task.md](task.md) is the
+task in the form the other demos use. It was written afterwards from the adapter, the mappers and the call files; no
+agent was given it, and it has not been run.
+
+The call files and their outputs (`calls/`) are no longer in the repository. They are in the git history (`git show
+6fc36a4:demo/emacs/calls/`), with the tool names of that time: `load_adapter` is now `set_input_adapter`, and
+`set_mapper` is now `set_output_mapper`.
 
 Emacs runs inside bubblewrap: no network, no host files (a read-only `/usr`, a private `/tmp` that is also `HOME`), an
 empty environment. The only thing shared with the host is a private directory with Emacs's server socket. No input opens
@@ -32,24 +36,21 @@ a file or a shell; the sandbox is there for the keys that could (`C-x C-f`, `M-!
 - `TERM=vt100`: for xterm-like terminals Emacs asks about the terminal's capabilities and waits about 2 s for an answer
   a bare pty never gives, which made every reset take 2.1 s instead of 0.13 s.
 
-To run it again (needs `bwrap` and `emacs-gtk` 29.4):
+To run it again (needs `bwrap` and `emacs-gtk` 29.4), write the tool calls into a JSON file as [drive.py](../drive.py)
+describes, and run it from the repository root. The Otchri project goes to `demo/emacs/project/` (ignored by git):
 
 ```bash
 uv sync --all-extras
-.venv/bin/python demo/drive.py demo/emacs/project demo/emacs/calls/p10.json   # A: learn and verify, fixed adapter
-.venv/bin/python demo/drive.py demo/emacs/project demo/emacs/calls/i4.json    # B: learn and verify
+.venv/bin/python demo/drive.py demo/emacs/project CALLS.json
 ```
 
 Run again from this folder on 2026-12-23, `p10.json` learned the 8 states and verified them (13 minutes on a loaded
 machine). `i4.json` learned the same 37 states as above; its verify job (3700 tests, about 100 runs a minute) was
 stopped before it finished, so the verification of B was not repeated.
 
-The run writes the Otchri project to `demo/emacs/project/` (ignored by git). `drive.py` replaces `$DEMO` in the call
-files by this folder. Verify mode (`start_learning(verify=job)`) needs `load_adapter` with the same file and config the
-job used. Call files that check, replay or retract (`check_model`, `run_word(candidate=...)`, `record_finding`) name
-jobs (`job_...`) and candidates (`c7`) of the original project, whose trace store is not committed. They show what was
-asked; to run one on your own project, replace the ids by those of your run. The adapter's docstring is longer than in
-the version the jobs ran on, and some lines were rewrapped for the linter; the code is the same.
+Verify mode (`start_learning(verify=job)`) needs `set_input_adapter` with the same file and config the job used. The
+adapter's docstring is longer than in the version the jobs ran on, and some lines were rewrapped for the linter; the
+code is the same.
 
 ## Findings
 
@@ -110,7 +111,7 @@ documented), `c6` to `c12` (incremental search, above).
 
 - `output_variety` calls a real output-budget overrun `outputs_too_fine` (the open bug in [AGENTS.md](../../AGENTS.md)):
   messages that echo whole key sequences exceeded 40 outputs although each is a finite set.
-- `start_learning(verify=...)` needs `load_adapter` again with the same file and config; the error says so.
+- `start_learning(verify=...)` needs `set_input_adapter` again with the same file and config; the error says so.
 - A job lives only while the server process lives, so starting and waiting must happen in one session.
 - The adapter must never turn its own fault into an output symbol: it raises, and no symbol reaches the model.
 
@@ -121,7 +122,6 @@ documented), `c6` to `c12` (incremental search, above).
 | `emacs_adapter.py` | the adapter |
 | `emacs_prefix_mapper.py`, `emacs_isearch_mapper.py` | output symbols: the pending key sequence and echo message (prefix); the search direction, failing, wrapped, empty or not, and point (incremental search) |
 | `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
-| `calls/` | the call files in the order they ran (`p*` prefix, `i*` incremental search) and their outputs (paths shortened). `i4.stopped.out` is a run that was stopped by hand |
 | `learned_models/` | each model as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`: `prefix_pending_x` (the first adapter), `prefix_pending_x_fixed_adapter` and `isearch_text_a`. Written from the project's event log with [export_models.py](../export_models.py) |
 
 The Otchri project of the run (traces, jobs and candidates) is not committed.

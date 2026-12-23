@@ -39,7 +39,7 @@ def test_tool_errors_are_reported(project):
     assert "NoAdapter" in res.content[0].text
 
 
-def test_load_adapter_exposes_bare_action(project, tmp_path):
+def test_set_input_adapter_exposes_bare_action(project, tmp_path):
     # A bare decorator registers and dispatches its method alongside actions declared with options.
     adapter = tmp_path / "adapter.py"
     adapter.write_text(dedent("""
@@ -59,7 +59,7 @@ def test_load_adapter_exposes_bare_action(project, tmp_path):
                 return {"value": value}
     """))
     loaded, replayed = call_tools(project, [
-        ("load_adapter", {"path": str(adapter)}),
+        ("set_input_adapter", {"path": str(adapter)}),
         ("run_word", {"inputs": ["read"]}),
     ])
     assert loaded.structured_content["inputs"] == {"read": "Read the current value.", "write": ""}
@@ -124,7 +124,7 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
 
     mapper_path = tmp_path / "other_mapper.py"
     mapper_path.write_text("def abstract(raw):\n    return 'same'\n")
-    project.set_mapper(mapper_path)
+    project.set_output_mapper(mapper_path)
     queries_before = project.store.counts()["queries"]
     rejected, preview = call_tools(project, [
         ("diagnose_growth", {"job_id": job.id}),
@@ -133,7 +133,8 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
 
     assert rejected.is_error
     # the error names what differs and how to restore it
-    assert f"mapper: {job.id} used" in rejected.content[0].text and "set_mapper(path=" in rejected.content[0].text
+    assert f"mapper: {job.id} used" in rejected.content[0].text
+    assert "set_output_mapper(path=" in rejected.content[0].text
     assert not preview.is_error, preview.content
     assert preview.structured_content["pumps"][0]["segment"] == ["inc"]
     assert project.store.counts()["queries"] == queries_before
@@ -165,7 +166,7 @@ def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
     # Check preview sizes and full retrieval, and verify an invalid limit is rejected before charging a run.
     load_conn(project, tmp_path)
     loaded, run, invalid = call_tools(project, [
-        ("load_adapter", {"path": str(tmp_path / "conn.py"), "raw_limit": 3}),  # unchanged: validates again
+        ("set_input_adapter", {"path": str(tmp_path / "conn.py"), "raw_limit": 3}),  # unchanged: validates again
         ("run_word", {"inputs": ["hello"], "raw": True, "raw_limit": 0}),
         ("run_word", {"inputs": ["hello"], "raw": True, "raw_limit": -1}),
     ])
@@ -207,7 +208,7 @@ def test_learning_tools_over_mcp(shop_project):
 
     calls = [
         ("probe", {"kind": "volatility", "inputs": ["login"], "repeats": 2}),
-        ("set_mapper", {"path": str(SHOP_MAPPER)}),
+        ("set_output_mapper", {"path": str(SHOP_MAPPER)}),
         ("propose_scenarios", {"scenarios": SHOP_SCENARIOS}),
         ("start_learning", {"oracle": {"walks_per_state": 10, "walk_len": 8}}),
         ("job_status", {"wait_s": 120}),
@@ -238,7 +239,7 @@ def test_learning_tools_over_mcp(shop_project):
     assert same.structured_content["equivalent"]
     assert listed_again.structured_content["jobs"][0]["session"] == "earlier"
     tools = {e["data"]["name"] for e in shop_project.store.events() if e["kind"] == "tool"}
-    assert {"set_mapper", "start_learning", "job_status"} <= tools
+    assert {"set_output_mapper", "start_learning", "job_status"} <= tools
 
 
 def test_playbook_prompt_uses_the_tool_text(project):
@@ -260,7 +261,8 @@ def test_playbook_prompt_uses_the_tool_text(project):
 REMOVED_TOOLS = {"adapter_contract", "mapper_contract", "validate_adapter", "split_input", "merge_input",
                  "probe_volatility", "probe_params", "list_runs", "get_run", "list_adapters", "list_jobs",
                  "budget_status", "label_states", "model_query", "shortest_path", "distinguishing_sequence",
-                 "check_property", "find_suspicious", "compare_histories", "compare_models"}
+                 "check_property", "find_suspicious", "compare_histories", "compare_models", "load_adapter",
+                 "set_mapper"}
 
 
 def test_the_guide_and_descriptions_name_only_current_tools(project):
@@ -288,16 +290,17 @@ def test_a_running_job_owns_the_target(project, tmp_path):
     # Verify MCP refuses target-changing calls immediately during learning and accepts a stop request.
     load_conn(project, tmp_path)
     mapper, adapter = str(tmp_path / "mapper.py"), str(tmp_path / "conn.py")
-    start, mapped, loaded, ran, stopped, status = call_tools(project, [
+    start, mapped, loaded, split, ran, stopped, status = call_tools(project, [
         ("start_learning", {"oracle": {"walks_per_state": 100_000}}),
-        ("set_mapper", {"path": mapper}),
-        ("load_adapter", {"path": adapter}),
+        ("set_output_mapper", {"path": mapper}),
+        ("set_input_adapter", {"path": adapter}),
+        ("input_partitioning", {"split": "hello"}),
         ("run_word", {"inputs": ["hello"]}),
         ("stop_job", {}),
         ("job_status", {}),
     ])
     assert start.structured_content["status"] == "running"
-    for res in (mapped, loaded, ran):
+    for res in (mapped, loaded, split, ran):
         assert res.is_error and "owns the target" in res.content[0].text
     assert stopped.structured_content["status"] == "stopped"
     assert status.structured_content["status"] == "stopped"
@@ -364,7 +367,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     learn = [("start_learning", {"oracle": {"walks_per_state": 10}}), ("job_status", {"wait_s": 60, "verbose": True})]
     results = call_tools(project, [
         ("set_budget", {"max_queries": 10_000}),
-        ("load_adapter", {"path": str(tmp_path / "conn.py")}),
+        ("set_input_adapter", {"path": str(tmp_path / "conn.py")}),
         *learn,
         ("get_hypothesis", {"format": "json"}),
         ("get_hypothesis", {"format": "dot"}),
@@ -375,7 +378,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
         ("get_hypothesis", {"labels": {"s1": "greeted"}}),
         ("get_hypothesis", {"labels": {"s99": "nowhere"}}),
         ("query_model", {"kind": "distinguish", "state_a": "s0", "state_b": "s99"}),
-        ("load_adapter", {"path": str(tmp_path / "conn2.py")}),
+        ("set_input_adapter", {"path": str(tmp_path / "conn2.py")}),
         *learn,
         ("project_summary", {"section": "jobs"}),
         ("project_summary", {"section": "adapters"}),

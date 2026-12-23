@@ -39,8 +39,8 @@ def lamp(project, tmp_path):
     """A learned lamp with the open candidate c1; returns the file that repairs the lamp."""
     (tmp_path / "lamp.py").write_text(LAMP)
     (tmp_path / "mapper.py").write_text("def abstract(raw): return raw\n")
-    project.load_adapter(tmp_path / "lamp.py", {"repaired": str(tmp_path / "repaired")})
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "lamp.py", {"repaired": str(tmp_path / "repaired")})
+    project.set_output_mapper(tmp_path / "mapper.py")
     assert wait_job(JobRegistry(project).start(walks_per_state=5))["status"] == "done"
     (found,) = call_tools(project, [("check_model", {"kind": "never", "target": "^peek / lit$"})])
     assert found.structured_content["witness"]["candidate"] == "c1"

@@ -133,8 +133,8 @@ class LiveSession:
 
 # the parts of the state each tool may change; every other tool, and every call that ends in an error, changes none
 CHANGES = {
-    "load_adapter": {"adapter", "versions", "groups", "inputs", "scenarios"},
-    "set_mapper": {"mapper"},
+    "set_input_adapter": {"adapter", "versions", "groups", "inputs", "scenarios"},
+    "set_output_mapper": {"mapper"},
     "input_partitioning": {"groups", "inputs"},
     "propose_scenarios": {"scenarios"},
     "set_budget": {"limits"},

@@ -1,6 +1,6 @@
 """Run MCP tool calls against an Otchri project, in one in-process session.
 
-    .venv/bin/python demo/drive.py demo/redis/project demo/redis/calls/r2.json
+    .venv/bin/python demo/drive.py PROJECT_DIR CALLS.json
 
 CALLS.json is a list of [tool, args]. In the arguments, `$JOB` is the job, or the batch, started by the last
 `start_learning` call, and `$DEMO` is the demo directory (the parent of the calls folder), so a call file can name the

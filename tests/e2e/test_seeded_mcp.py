@@ -82,8 +82,8 @@ def test_seeded_mealy_learns_the_reference(project, tmp_path, algorithm, seed, s
 
     async def run():
         async with mcp_workflow(project, f"generated Mealy, {algorithm=}, {seed=}, {states=}") as tool:
-            await tool("load_adapter", path=str(FIXTURES / "mealy_adapter.py"), config=config)
-            await tool("set_mapper", path=str(mapper))
+            await tool("set_input_adapter", path=str(FIXTURES / "mealy_adapter.py"), config=config)
+            await tool("set_output_mapper", path=str(mapper))
             await tool("propose_scenarios", scenarios=[{"inputs": list(word)} for word in words])
             job = await tool("start_learning", algorithm=algorithm, limits={"max_states": states},
                              oracle={"kind": "combined", "seed": seed, "walks_per_state": 3,
@@ -115,8 +115,8 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
         partitions = [{}, {}]
         async with mcp_workflow(project, f"seeded request sequence, {algorithm=}, {seed=}") as tool:
             for version in (1, 0):
-                await tool("load_adapter", path=str(adapter), config={"version": version}, validate=False)
-            await tool("set_mapper", path=str(mappers[mapper]))
+                await tool("set_input_adapter", path=str(adapter), config={"version": version}, validate=False)
+            await tool("set_output_mapper", path=str(mappers[mapper]))
             before = (await tool("project_summary", section="budget"))["budget"]["used"]
 
             for operation in operations:
@@ -131,10 +131,10 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                         partitions[active] = {}
                     case "adapter":
                         active = 1 - active
-                        await tool("load_adapter", path=str(adapter), config={"version": active}, validate=False)
+                        await tool("set_input_adapter", path=str(adapter), config={"version": active}, validate=False)
                     case "mapper":
                         mapper = 1 - mapper
-                        await tool("set_mapper", path=str(mappers[mapper]))
+                        await tool("set_output_mapper", path=str(mappers[mapper]))
                     case "run":
                         word = rng.choices(sorted(CONCRETE), k=rng.randint(2, 5))
                         state, outputs = "closed", []

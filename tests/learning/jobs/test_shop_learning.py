@@ -42,12 +42,12 @@ def test_mapper_reabstracts_stored_traces(shop_project, tmp_path):
     # Remap the same two traces and verify that filtering volatile fields removes conflicts without replaying them.
     shop_project.run_word(["login", "add_item", "checkout"])
     shop_project.run_word(["login", "add_item", "checkout"])
-    naive = shop_project.set_mapper(_mapper(tmp_path, "naive", NAIVE))
+    naive = shop_project.set_output_mapper(_mapper(tmp_path, "naive", NAIVE))
     assert naive["traces"] == 2 and naive["distinct_outputs"] == 6  # every response unique
     assert naive["conflicts"] == 1  # two identical runs disagree at their first step
     stopped = _wait(JobRegistry(shop_project).start(**FAST))  # learning stops on them before its first query
     assert "1 conflict(s)" in stopped["refinement_report"]["before_first_query"]
-    good = shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
+    good = shop_project.set_output_mapper(_mapper(tmp_path, "good", GOOD))
     assert good["distinct_outputs"] == 3 and good["conflicts"] == 0
     kinds = [e["kind"] for e in shop_project.store.events()]
     assert kinds.count("mapper") == 2 and "adapter" in kinds
@@ -56,7 +56,7 @@ def test_mapper_reabstracts_stored_traces(shop_project, tmp_path):
 def test_bad_mapper_reports_error(shop_project, tmp_path):
     # Install a mapper that reads a missing field and check that re-abstraction reports the KeyError.
     shop_project.run_word(["login"])
-    res = shop_project.set_mapper(_mapper(tmp_path, "bad", "def abstract(raw):\n    return raw['nope']\n"))
+    res = shop_project.set_output_mapper(_mapper(tmp_path, "bad", "def abstract(raw):\n    return raw['nope']\n"))
     assert "KeyError" in res["error"]
 
 
@@ -64,7 +64,7 @@ def test_refinement_loop(shop_project, tmp_path):
     # Refine two noisy mappers, then verify the final model reuses traces, exposes both demo bugs, and is logged.
     jobs = JobRegistry(shop_project)
 
-    shop_project.set_mapper(_mapper(tmp_path, "naive", NAIVE))
+    shop_project.set_output_mapper(_mapper(tmp_path, "naive", NAIVE))
     st = _wait(jobs.start(max_outputs=25, **FAST))
     assert st["status"] == "needs_refinement"
     rep = st["refinement_report"]
@@ -74,14 +74,14 @@ def test_refinement_loop(shop_project, tmp_path):
     diffs = rep["raw_diff"] if rep["kind"] == "conflict" else [d for ex in rep["examples"] for d in ex["raw_diff"]]
     assert {d["path"] for d in diffs} & {"body.request_id", "body.server_time", "body.token"}
 
-    shop_project.set_mapper(_mapper(tmp_path, "wordy", WORDY))
+    shop_project.set_output_mapper(_mapper(tmp_path, "wordy", WORDY))
     st = _wait(jobs.start(**FAST))
     assert st["status"] == "needs_refinement"
     rep = st["refinement_report"]
     assert rep["kind"] == "conflict"
     assert any(d["path"] == "body.error.message" for d in rep["raw_diff"])
 
-    shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
+    shop_project.set_output_mapper(_mapper(tmp_path, "good", GOOD))
     shop_project.add_scenarios(SHOP_SCENARIOS)  # the deep bug is found from the scenarios, not by a huge budget
     job = jobs.start(**FAST)
     st = _wait(job)
@@ -103,7 +103,7 @@ def test_refinement_loop(shop_project, tmp_path):
 
 def test_state_budget(shop_project, tmp_path):
     # Learn the shop with a small state cap and verify that the report attributes the stop to the budget.
-    shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
+    shop_project.set_output_mapper(_mapper(tmp_path, "good", GOOD))
     # seed 2: with some seeds the stop comes so early that 3 of 13 real outputs were seen once, and the leak rule
     # calls that outputs_too_fine (see Open bugs in AGENTS.md)
     st = _wait(JobRegistry(shop_project).start(max_states=3, seed=2))
@@ -114,7 +114,7 @@ def test_state_budget(shop_project, tmp_path):
 
 def test_one_job_at_a_time_and_stop(shop_project, tmp_path):
     # Start a long job, reject a concurrent job, and verify that cancellation ends the first job.
-    shop_project.set_mapper(_mapper(tmp_path, "good", GOOD))
+    shop_project.set_output_mapper(_mapper(tmp_path, "good", GOOD))
     jobs = JobRegistry(shop_project)
     job = jobs.start(walks_per_state=500, walk_len=20)
     with pytest.raises(ValueError, match="is running"):

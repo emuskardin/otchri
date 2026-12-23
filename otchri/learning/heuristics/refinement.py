@@ -235,8 +235,8 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
                                  "different abstract outputs. Either the mapper drops something that matters here, "
                                  "the adapter's concretization differs between runs in a way it does not declare "
                                  "as a parameter, or reset() does not fully restore the initial state.")
-        report["next"] = ("Fix the mapper (set_mapper), the adapter (load_adapter, declaring what varies as "
-                          "@action params), or reset; then start_learning again. Stored traces are re-abstracted, "
+        report["next"] = ("Fix the mapper (set_output_mapper), the adapter (set_input_adapter, declaring what varies "
+                          "as @action params), or reset; then start_learning again. Stored traces are re-abstracted, "
                           "so nothing is re-queried.")
     return report
 
@@ -264,8 +264,8 @@ def terminal_report(project: Project, detail: dict[str, Any]) -> dict[str, Any]:
                         f"Run {run_id} saw {observed!r} after it. Learning would have assumed {detail['terminal']!r} "
                         "there without asking."),
         "next": ("Take the symbol out of TERMINAL, or make the mapper tell the absorbing case apart from the others "
-                 "(e.g. 'connection closed' from 'no reply yet'); then set_mapper and start_learning again. Stored "
-                 "traces are re-abstracted, so nothing is re-queried."),
+                 "(e.g. 'connection closed' from 'no reply yet'); then set_output_mapper and start_learning again. "
+                 "Stored traces are re-abstracted, so nothing is re-queried."),
     }
 
 
@@ -355,7 +355,7 @@ def variety_report(view: View, kind: str, detail: dict[str, Any],
             "splitting states. Unbounded counters (cart size, history length) do the same: map them to classes "
             "(0 / 1 / many) or drop them.")
         report["next"] = ("Use probe(kind='volatility') on a short word to see which fields change between "
-                          "identical runs, then fix the mapper (set_mapper) and start_learning again.")
+                          "identical runs, then fix the mapper (set_output_mapper) and start_learning again.")
     elif kind == "output_variety":
         report["cause"] = "output_budget"
         report["explanation"] = (
@@ -364,8 +364,8 @@ def variety_report(view: View, kind: str, detail: dict[str, Any],
             "Either the feature has this many outputs, or a symbol carries a count that grows as inputs repeat.")
         report["next"] = (
             "Read the symbols with observations(top=None). If one carries a count, map it to a few classes in the "
-            "mapper (set_mapper): a larger budget only lets it grow. If they are a fixed set, start_learning again "
-            f"with limits={{'max_outputs': ...}} above {len(counts)}. Stored traces are reused.")
+            "mapper (set_output_mapper): a larger budget only lets it grow. If they are a fixed set, start_learning "
+            f"again with limits={{'max_outputs': ...}} above {len(counts)}. Stored traces are reused.")
     elif chains:
         top = chains[0]
         report["cause"] = "unbounded_state"
@@ -382,7 +382,8 @@ def variety_report(view: View, kind: str, detail: dict[str, Any],
             "Run diagnose_growth(job_id) to confirm the counter on the system and see which raw field counts. A "
             "counter or stack has two fixes: drop the inputs that drive it, or bound it. Use "
             "start_learning(checks={'bounds': [...]}) when individual inputs determine the count. Otherwise track "
-            "the count in the adapter and skip the input past a small bound, then load_adapter and start_learning.")
+            "the count in the adapter and skip the input past a small bound, then set_input_adapter and "
+            "start_learning.")
     else:
         report["cause"] = "budget"
         report["explanation"] = (f"The outputs look stable and no input segment drives a long chain of distinct "

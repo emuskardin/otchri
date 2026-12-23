@@ -18,11 +18,11 @@ SEED = 3  # of the target: its two machines differ and answer `low` somewhere
 
 # the calls that take several steps, on the project that `prepare` saves; `ids` has its adapters, candidates and job
 CALLS = {
-    "load": lambda path, ids: ("load_adapter", {"path": path("wider.py")}),
-    "load again": lambda path, ids: ("load_adapter", {"path": path("other.py")}),
-    "same_as": lambda path, ids: ("load_adapter", {"path": path("same.py"), "same_as": ids["base.py"], "sample": 3,
+    "load": lambda path, ids: ("set_input_adapter", {"path": path("wider.py")}),
+    "load again": lambda path, ids: ("set_input_adapter", {"path": path("other.py")}),
+    "same_as": lambda path, ids: ("set_input_adapter", {"path": path("same.py"), "same_as": ids["base.py"], "sample": 3,
                                                    "validate": False}),
-    "set_mapper": lambda path, ids: ("set_mapper", {"path": path("upper.py")}),
+    "set_output_mapper": lambda path, ids: ("set_output_mapper", {"path": path("upper.py")}),
     "split": lambda path, ids: ("input_partitioning", {"split": "send[two]"}),
     "merge": lambda path, ids: ("input_partitioning", {"merge": ["send[one]", "send[two]"]}),
     "replay": lambda path, ids: ("run_word", {"candidate": ids["violation"]}),
@@ -38,7 +38,7 @@ CALLS = {
     "fuzz": lambda path, ids: ("fuzz_values", {"job_id": ids["job"], "values": {"kind": ["z"]}, "mutations": [],
                                                "max_runs": 4}),
 }
-STORED_ONLY = {"set_mapper", "split", "merge"}  # these read the stored runs and leave the target alone
+STORED_ONLY = {"set_output_mapper", "split", "merge"}  # these read the stored runs and leave the target alone
 # each fault, and how a reply names it
 FAULTS = {
     "adapter raises": "tripped", "adapter exits": "exited", "adapter hangs": "did not answer",
@@ -60,9 +60,9 @@ async def prepare(folder):
 
     ids = {}
     async with LiveSession(folder / "project", timeout=TIMEOUT) as live:
-        await live.get("set_mapper", path=path("plain.py"))
+        await live.get("set_output_mapper", path=path("plain.py"))
         for file in ("other.py", "base.py"):
-            ids[file] = (await live.get("load_adapter", path=path(file)))["adapter_id"]
+            ids[file] = (await live.get("set_input_adapter", path=path(file)))["adapter_id"]
             await live.get("input_partitioning", split="send",
                            groups={"one": {"kind": ["a"]}, "two": {"kind": ["b", "c"]}})
             job = await live.get("start_learning", alphabet=["left", "right", "send[one]"],

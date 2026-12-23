@@ -66,7 +66,7 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     # a version with one more class keeps the groups; the new class gets a group of its own
     source = VAULT.replace('"wrong": "0000"}', '"wrong": "0000", "short": "12"}')
     (tmp_path / "vault2.py").write_text(source)
-    loaded = vault.load_adapter(tmp_path / "vault2.py", same_as=vault.adapter_id)
+    loaded = vault.set_input_adapter(tmp_path / "vault2.py", same_as=vault.adapter_id)
     assert loaded["input_partitioning"]["new_groups"] == {"open": ["open[short]"]}
     assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_partitioning"]["inputs"])
     assert sorted(loaded["inputs"]) == loaded["input_partitioning"]["inputs"]
@@ -165,7 +165,7 @@ def test_full_split_reports_merge_candidates(vault):
 
 def test_tools_over_mcp(vault, tmp_path):
     # Exercise MCP parameter probing, splitting, execution, and merging and verify the returned input symbols.
-    load = ("load_adapter", {"path": str(tmp_path / "vault.py"), "validate": False})
+    load = ("set_input_adapter", {"path": str(tmp_path / "vault.py"), "validate": False})
     read_groups = ("input_partitioning", {})
     probe, _, split, active, grouped, repeated, runs, merged, coarse, reloaded, both = call_tools(vault, [
         ("probe", {"kind": "params", "input": "open", "prefixes": [["close"]], "suffixes": [["take"]]}),
@@ -206,7 +206,7 @@ def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
     assert words == [["open[right]", "take"], ["open[wrong]", "take"]]  # coarse step: its first class
     # a new adapter version with the same classes keeps the split
     (tmp_path / "vault2.py").write_text(VAULT + "\n# v2\n")
-    (loaded,) = call_tools(vault, [("load_adapter", {"path": str(tmp_path / "vault2.py"), "validate": False})])
+    (loaded,) = call_tools(vault, [("set_input_adapter", {"path": str(tmp_path / "vault2.py"), "validate": False})])
     assert "open[right_spaced]" in loaded.structured_content["inputs"] == vault.inputs()
 
 

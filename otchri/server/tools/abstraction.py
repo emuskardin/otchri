@@ -11,15 +11,20 @@ from otchri.server.context import DEFAULT_VALIDATE_RAW_LIMIT, RawLimit, Tools, c
 
 
 def with_hint(summary: dict[str, Any]) -> dict[str, Any]:
-    """Say what stored conflicts mean for learning.
+    """Say what stored conflicts and terminal violations mean for learning.
 
     :param summary: A view summary.
-    :return: The summary, with ``next`` when the stored traces conflict.
+    :return: The summary, with ``next`` when the stored traces conflict or go on after a terminal output.
     """
     if summary.get("conflicts"):
         summary["next"] = ("The stored traces already conflict: learning an alphabet with these inputs stops before "
                            "its first query. start_learning reports the first conflict's cause without querying, or "
                            "refine the inputs (probe, input_partitioning) or the mapper now.")
+    elif summary.get("terminal", {}).get("violations"):
+        summary["next"] = ("A stored trace goes on after an output that the mapper declares terminal "
+                           "(terminal.first_violations): learning an alphabet with these inputs stops before its "
+                           "first query. Take the output out of TERMINAL, or make the mapper tell the two cases "
+                           "apart, then set_output_mapper again.")
     return summary
 
 
@@ -60,8 +65,9 @@ def register(t: Tools) -> None:
     """
     project = t.project
 
-    @t.tool("Load and version a Python adapter with its config (see guide('adapter')). Returns its ID and the "
-            "current learning inputs. With `validate` (default), runs each concrete input from reset: `observed` "
+    @t.tool("Set the input adapter: the Python file that turns each abstract input into real actions (see "
+            "guide('adapter')). Loads and versions it with its config, and returns its ID and the current learning "
+            "inputs. With `validate` (default), runs each concrete input from reset: `observed` "
             "gives each distinct raw observation once with the inputs that returned it (input: run_id), `failed` "
             "the inputs that failed and why, `not_run` the inputs the budget left out. Loading an unchanged file "
             "keeps its ID and also re-validates. "
@@ -72,9 +78,9 @@ def register(t: Tools) -> None:
             "groups of `same_as`, or of the adapter it replaces; a class they do not cover gets a group of its "
             "own, and the `input_partitioning` field lists groups added or dropped. `raw_limit` caps the characters "
             "shown per validation observation (null: all; 0: none).", target=True)
-    def load_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
-                     sample: int = 20, validate: bool = True,
-                     raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
+    def set_input_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
+                          sample: int = 20, validate: bool = True,
+                          raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
         """Install a versioned adapter, optionally verify trace inheritance, and validate its inputs.
 
         :param path: Adapter source file.
@@ -86,9 +92,9 @@ def register(t: Tools) -> None:
         :return: Adapter identity, inputs, any inheritance result, and the validation report.
         """
         before = project.store.adapter(project.adapter_id) if project.adapter_id else None
-        res = project.load_adapter(path, config, same_as=same_as, sample=sample)
+        res = project.set_input_adapter(path, config, same_as=same_as, sample=sample)
         inputs = res["inputs"]
-        # the agent has seen these descriptions: this session's load_adapter returned them for the previous version
+        # the agent has seen these descriptions: this session's set_input_adapter returned them for the previous version
         if before is not None and t.shown_inputs.get(before["id"]) == inputs:
             res["inputs"] = sorted(inputs)
             res["inputs_unchanged"] = True
@@ -99,16 +105,17 @@ def register(t: Tools) -> None:
         t.shown_inputs[res["adapter_id"]] = inputs
         return res
 
-    @t.tool("Install a mapper file (abstract(raw) -> str, see guide('mapper')). Every stored trace is re-abstracted "
-            "immediately, without querying the system: returns distinct outputs (each with the number of steps, "
-            "not traces, that gave it), symbols per input and conflicts under the new mapper.", target=True)
-    def set_mapper(path: str) -> dict[str, Any]:
+    @t.tool("Set the output mapper: the Python file whose abstract(raw) -> str turns each raw output into a symbol "
+            "(see guide('mapper')). Every stored trace is re-abstracted immediately, without querying the system: "
+            "returns distinct outputs (each with the number of steps, not traces, that gave it), symbols per input, "
+            "conflicts and terminal violations under the new mapper.", target=True)
+    def set_output_mapper(path: str) -> dict[str, Any]:
         """Install a mapper and reinterpret eligible stored traces.
 
         :param path: Python mapper file.
         :return: The new observation summary or mapper error.
         """
-        return with_hint(project.set_mapper(path))
+        return with_hint(project.set_output_mapper(path))
 
     @t.tool("List the current inputs and parameter groups with no arguments, or change the groups. "
             "`split=input` splits an action into named groups. `groups` is an object keyed by group name "

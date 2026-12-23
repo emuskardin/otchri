@@ -152,12 +152,12 @@ def test_reusable_prefix_keeps_traces_up_to_the_bound(project, counter_traces):
     previous_id = project.adapter_id
     original = {trace.run_id: trace for trace in project.store.traces(previous_id, mapper=project.mapper_id)}
 
-    plain = project.load_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)["same_as"]
+    plain = project.set_input_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)["same_as"]
     assert plain["ok"] is False
     assert plain["old_run"] == deep_run_id
     assert plain["step"] == 2
 
-    loaded = project.load_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)
+    loaded = project.set_input_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)
     reuse = loaded["same_as"]
 
     assert reuse["ok"], reuse
@@ -220,11 +220,11 @@ def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(pro
 def test_a_cut_is_passed_down_to_later_versions(project, counter_traces):
     # A later revision inherits the same truncated run even without a prefix hook of its own.
     deep_run_id, _ = counter_traces
-    bounded = project.load_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=project.adapter_id)
+    bounded = project.set_input_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=project.adapter_id)
     assert bounded["same_as"]["cut_by_reusable_prefix"] == 1
     bounded_id = bounded["adapter_id"]
 
-    later = project.load_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=bounded_id)
+    later = project.set_input_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=bounded_id)
 
     assert later["same_as"]["ok"], later
     traces = {trace.run_id: trace for trace in project.store.traces(later["adapter_id"], mapper=project.mapper_id)}

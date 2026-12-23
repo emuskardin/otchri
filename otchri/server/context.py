@@ -90,7 +90,7 @@ class Tools:
     server: MCPServer
     project: Project
     jobs: JobRegistry
-    shown_inputs: dict[str, dict[str, str]] = field(default_factory=dict)  # descriptions load_adapter returned
+    shown_inputs: dict[str, dict[str, str]] = field(default_factory=dict)  # descriptions set_input_adapter returned
 
     def tool(self, description: str, *, target: bool = False):
         """Register a tool that logs its calls and turns expected errors into tool errors.

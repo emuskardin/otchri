@@ -9,10 +9,14 @@ example of a small target with no finding, and of a model that is learned for ma
 
 This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
 directed step by step in chat: the session wrote [the adapter](cat_adapter.py) and [the mapper](cat_mapper.py) as files
-and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time ([calls/](calls)). The
-other demos give the agent only Otchri; here the same tool calls can be run again without an agent. [task.md](task.md)
-is the task in the form the other demos use. It was written afterwards from the adapter, the mappers and the call files;
-no agent was given it, and it has not been run.
+and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at a time. The other demos give the
+agent only Otchri; here the same tool calls can be run again without an agent. [task.md](task.md) is the task in the
+form the other demos use. It was written afterwards from the adapter, the mappers and the call files; no agent was
+given it, and it has not been run.
+
+The call files and their outputs (`calls/`) are no longer in the repository. They are in the git history (`git show
+6fc36a4:demo/cat/calls/`), with the tool names of that time: `load_adapter` is now `set_input_adapter`, and
+`set_mapper` is now `set_output_mapper`.
 
 `cat` runs as a child process of the adapter inside bubblewrap: no network, no host files (a read-only `/usr` and a
 private `/tmp`), an empty environment, and no file arguments. The flags come from the adapter's config,
@@ -31,23 +35,18 @@ has been quiet for 30 ms. The mapper turns each step into the escaped output, wh
 the reader is gone, the state of stdin and the exit code. Line numbers (`-n`, `-b`) are masked as `#`, so the counter
 stays finite state; their digits were checked on raw runs (`calls/c9.out`), not in the model.
 
-To run it again (needs `bwrap`; GNU `cat` is the system's):
+To run it again (needs `bwrap`; GNU `cat` is the system's), write the tool calls into a JSON file as
+[drive.py](../drive.py) describes, and run it from the repository root. The Otchri project goes to `demo/cat/project/`
+(ignored by git):
 
 ```bash
 uv sync --all-extras
-.venv/bin/python demo/drive.py demo/cat/project demo/cat/calls/c5.json   # load the adapter and the mapper
-.venv/bin/python demo/drive.py demo/cat/project demo/cat/calls/c6.json   # the first table below, as one batch
+.venv/bin/python demo/drive.py demo/cat/project CALLS.json
 ```
 
-Run again from this folder on 2026-12-23, the pair gave the state counts of the first table below.
-
-`c6.json` names the six inputs of the first alphabet. The call as recorded left it out, because the adapter then had
-exactly those six inputs; `drop_reader` came later, and without the alphabet the batch learns seven inputs and larger
-models.
-
-The run writes the Otchri project to `demo/cat/project/` (ignored by git). `drive.py` replaces `$DEMO` in the call files
-by this folder. A job lives only as long as the session, so each file starts its jobs and waits for them. Verify mode
-(`start_learning(verify=job)`) needs `load_adapter` with the same file and config the job used.
+Run again from this folder on 2026-12-23, the call files gave the state counts of the first table below. A job lives
+only as long as the session, so a file has to start its jobs and wait for them. Verify mode
+(`start_learning(verify=job)`) needs `set_input_adapter` with the same file and config the job used.
 
 Call files that check, replay or retract (`check_model`, `run_word(candidate=...)`, `record_finding`) name jobs
 (`job_...`) and candidates (`c7`) of the original project, whose trace store is not committed. They show what was asked;
@@ -88,7 +87,6 @@ Two candidates came out of the models, both retracted as documented behaviour: `
 |---|---|
 | `cat_adapter.py`, `cat_mapper.py` | the adapter and the mapper |
 | `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
-| `calls/` | the call files `c*.json` in the order they ran, and the outputs `c*.out` that were kept (the paths in them are shortened) |
 | `learned_models/` | the 13 models above, each as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`: `stdin_<flags>` for the stdin-only alphabet, `reader_<flags>` with `drop_reader`. Written from the project's event log with [export_models.py](../export_models.py) |
 
 The Otchri project of the run (traces, jobs and candidates) is not committed.

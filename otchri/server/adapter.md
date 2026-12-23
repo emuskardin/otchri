@@ -7,7 +7,7 @@ Rules:
   stored traces.
 - Behave like a real client: keep the credentials/ids you were given and keep using them (e.g. still
   send the old token after logout); that is how state bugs become observable.
-- Target settings (base URL, credentials) go in `config`, passed to load_adapter, read via self.config.
+- Target settings (base URL, credentials) go in `config`, passed to set_input_adapter, read via self.config.
 - When an input takes a value that may matter (a quantity, a role, a file content, a payload), declare
   its classes with @action(params=...) instead of hard-coding one value: Otchri draws a class per
   step, stores it, and reports a conflict when classes behave differently, which you resolve with

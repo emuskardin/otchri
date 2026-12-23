@@ -95,7 +95,7 @@ def register(t: Tools) -> None:
                 "count": job.stored_conflicts,
                 "next": "The stored traces already conflict under this mapper and input groups, so the job "
                         "replays the conflicting runs and stops with a conflict report instead of learning. "
-                        "observations() lists the conflicts; change the mapper (set_mapper) "
+                        "observations() lists the conflicts; change the mapper (set_output_mapper) "
                         "or the input groups (input_partitioning) first, unless you want that replay."}
         return out
 

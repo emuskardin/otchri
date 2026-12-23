@@ -486,7 +486,7 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
                 else:
                     log(f"  ✗ {name}: {err}", RED, duration=1.2)
                 continue
-            if name == "load_adapter":
+            if name in ("set_input_adapter", "load_adapter"):  # the second is its name in earlier recordings
                 adapter_n += 1
                 n = len(res["inputs"]) if isinstance(res, dict) else "?"
                 inputs = sorted(res["inputs"]) if isinstance(res, dict) else []
@@ -502,7 +502,7 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
                 log("probe  same word, repeated", BLUE, True, phase="which fields change between identical runs?")
                 if paths:
                     log(f"  volatile: {', '.join(paths[:4])}{'…' if len(paths) > 4 else ''}", MUTED)
-            elif name == "set_mapper":
+            elif name in ("set_output_mapper", "set_mapper"):
                 mapper_n += 1
                 if isinstance(res, dict) and "distinct_outputs" in res:
                     c = res.get("conflicts", 0)

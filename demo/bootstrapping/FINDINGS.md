@@ -21,7 +21,7 @@ more bugs (12 to 15), all fixed.
 | [4](#4-a-dismissal-could-not-be-undone-as-advised) | A dismissal could not be undone the way the error said | `evidence` | yes |
 | [5](#5-a-replay-that-missed-looked-like-a-reproduction) | A replay that missed looked like a reproduction | `evidence` | yes |
 | [6](#6-set_budget-removed-the-limits-it-was-not-given) | `set_budget` removed the limits it was not given | `budget` | yes |
-| [7](#7-load_adapter-failed-after-switching-the-adapter) | `load_adapter` failed after switching the adapter | `versions`, `groups` | yes |
+| [7](#7-set_input_adapter-failed-after-switching-the-adapter) | `set_input_adapter` failed after switching the adapter | `versions`, `groups` | yes |
 | [8](#8-a-split-or-merge-was-reported-as-failed-but-applied) | A split or merge was reported as failed, but applied | `context` | yes |
 | [9](#9-a-sleeping-machine-used-up-the-time-limit) | A sleeping machine used up `time_limit_s` | the run itself | yes |
 | [10](#10-a-batch-is-gone-after-a-restart) | A batch is gone after a restart | `jobs` | message only |
@@ -108,7 +108,7 @@ it".
 - **Cause:** a limit left out arrived as null, and null removes a limit. Reading the budget removed every limit.
 - **Fix:** a limit left out stays, null removes it, and a negative one is refused.
 
-### 7. `load_adapter` failed after switching the adapter
+### 7. `set_input_adapter` failed after switching the adapter
 
 `load_zero` loads a revision with `same_as` and `sample=0`.
 
@@ -131,7 +131,7 @@ Direct calls showed the same for a used-up budget, with and without `same_as`, a
 | `mapper_bad` | `mapper:fails \| a bad split view-fails c1=open` | the same |
 | `merge` | `error: ... KeyError \| a bad merged view-fails c1=open` | `groups \| a bad merged view-fails c1=open` |
 
-- **Fix:** the result has the new inputs, and the mapper's error in `view`, as for `set_mapper`.
+- **Fix:** the result has the new inputs, and the mapper's error in `view`, as for `set_output_mapper`.
 
 ### 9. A sleeping machine used up the time limit
 

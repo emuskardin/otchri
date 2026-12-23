@@ -95,7 +95,7 @@ B6.
 
 ## What happens at each level
 
-**Coarse.** The first job stops before it learns anything, because the traces `load_adapter` stored while validating
+**Coarse.** The first job stops before it learns anything, because the traces `set_input_adapter` stored while validating
 already conflict. `edit` gives `ok` for a short or long text and `error` for an empty one. The job replays both runs
 six times each, with their own text, and both repeat their outputs. The report has `cause: input`,
 `parameter_classes_differ: text short / empty`. `probe(kind='params', input='edit')` groups the classes into
@@ -120,7 +120,7 @@ approve_bob edit[short_long] publish`. B2 is in the model too (`submit / error` 
 right answer there, so it cannot be told apart. The coarse level has no output that could show B3.
 
 **Middle.** The first mapper, [middle_first.py](mappers/middle_first.py), keeps the error message, which reads like
-an error kind. `set_mapper` already reports thousands of distinct outputs and conflicting stored traces. The job
+an error kind. `set_output_mapper` already reports thousands of distinct outputs and conflicting stored traces. The job
 replays the first conflict (`edit[empty]`) six times from reset and reports `cause: nondeterministic, lean:
 modelling`: `body.error.message` is new in every run. [middle.py](mappers/middle.py) keeps the error code instead,
 and learning again gives 6 states (the coarse 5 plus rejected). B1 is found again. The B2 property is violated by
@@ -206,7 +206,7 @@ three levels, 4 for revisions and 9 for coauthors, half of it the verify job.
   class, or read `other_class` against the value's real length.
 - The `output_budget` report at the revisions level does not show the counter itself: its examples compare the two
   symbols of an input whose raw observations differ least (`ok in_review long` and `ok in_review short`), and only
-  the symbol list it points to (`observations`, also `set_mapper`) shows `ahead_1`, `ahead_2`, `ahead_3`. Before
+  the symbol list it points to (`observations`, also `set_output_mapper`) shows `ahead_1`, `ahead_2`, `ahead_3`. Before
   2026-12-16 it said `outputs_too_fine` and suggested `probe(kind='volatility')`, which finds nothing, since the
   revision numbers are the same on every run. The counter check of a learning job
   (`unbounded_state`) never runs here: the output limit stops the job first. With `max_outputs` 200 that happens

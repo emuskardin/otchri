@@ -193,12 +193,12 @@ Jobs of earlier sessions are restored from the event log.
 | group | tools |
 |---|---|
 | Guide | `guide` (workflow, adapter, mapper); prompt `otchri_learn` |
-| Abstraction | `load_adapter` (versioned, validates every input; `same_as` reuses evidence), `set_mapper`, `input_partitioning` (split or merge parameter classes), `probe`, `propose_scenarios` |
+| Abstraction | `set_input_adapter` (versioned, validates every input; `same_as` reuses evidence), `set_output_mapper`, `input_partitioning` (split or merge parameter classes), `probe`, `propose_scenarios` |
 | Evidence and project | `run_word` (also replays candidates), `runs`, `observations`, `set_budget`, `record_finding` (finding, note, question, retracted), `project_summary` |
 | Learning | `start_learning` (KV or L#, one adapter or a batch over `adapters`, verify mode), `job_status`, `stop_job`, `diagnose_growth` |
 | Models | `get_hypothesis`, `query_model` (predict, path, distinguish), `check_model` (never, requires, absent_after, suspicious, same_state, equivalent), `fuzz_values` |
 
-Every tool except `run_word`, `probe`, `load_adapter`, learning jobs, live `diagnose_growth` and `fuzz_values`
+Every tool except `run_word`, `probe`, `set_input_adapter`, learning jobs, live `diagnose_growth` and `fuzz_values`
 answers without querying the system.
 
 ## Testing and evaluation

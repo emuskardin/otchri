@@ -60,7 +60,7 @@ def test_traces_persist_and_adapter_restarts(tmp_path, shop_url):
     from conftest import SHOP_ADAPTER
 
     p = Project(tmp_path / "p")
-    aid = p.load_adapter(SHOP_ADAPTER, {"base_url": shop_url})["adapter_id"]
+    aid = p.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})["adapter_id"]
     p.run_word(["login", "orders"])
     p.close()
     p2 = Project(tmp_path / "p")  # new server process: adapter comes back from the snapshot
@@ -92,7 +92,7 @@ def test_adapter_failure_is_recorded(project, shop_url, tmp_path):
         "    @action()\n    def ok(self):\n        return 1\n"
         "    @action()\n    def broken(self):\n        raise ValueError('nope')\n"
     )
-    project.load_adapter(bad)
+    project.set_input_adapter(bad)
     res = project.run_word(["ok", "broken", "ok"])
     assert res["status"] == "error"
     assert res["error"].startswith("step 1 (broken): ValueError: nope")

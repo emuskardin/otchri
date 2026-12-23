@@ -166,8 +166,8 @@ def test_scenario_replays_a_concrete_class_and_feature_view_ignores_other_inputs
     # Verify a scenario replays the chosen class and a narrower feature excludes that scenario.
     (tmp_path / "vault.py").write_text(VAULT)
     (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "vault.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "vault.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     project.run_word(["open(code=right)", "take"])
     project.add_scenarios([{"inputs": ["open(code=wrong)"]}])
     status = wait_job(JobRegistry(project).start(alphabet=["open"], oracle="scenarios"))
@@ -214,8 +214,8 @@ def _load_worker_dependent(project, tmp_path, monkeypatch):
                 return 'other' if self.worker else 'main'
     """))
     (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.load_adapter(tmp_path / "workers.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "workers.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})
 
 
@@ -289,12 +289,12 @@ def test_a_mapper_failure_keeps_the_run_for_a_fixed_mapper(project, tmp_path):
     # Fail mapping after a successful target response and verify a corrected mapper can reuse the raw run.
     load_conn(project, tmp_path, terminal=False)
     (tmp_path / "strict.py").write_text(CONN_MAPPER.replace("raw['msg']", "{'HELLO': 'HELLO'}[raw['msg']]"))
-    project.set_mapper(tmp_path / "strict.py")  # fails on everything but HELLO
+    project.set_output_mapper(tmp_path / "strict.py")  # fails on everything but HELLO
     st = wait_job(JobRegistry(project).start(walks_per_state=5))
     assert st["status"] == "failed" and "abstract() failed" in st["error"]
     runs = project.store.list_runs(limit=1)
     assert runs[0]["status"] == "complete"  # the system answered: only the mapper failed
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     assert runs[0]["run_id"] in [r.trace.run_id for r in project.view().runs]
 
 
@@ -302,8 +302,8 @@ def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
     # Repeat a coarse input with one fixed class and verify class differences are excluded from volatility.
     (tmp_path / "vault.py").write_text(VAULT)
     (tmp_path / "mapper.py").write_text(MAPPER)
-    project.load_adapter(tmp_path / "vault.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "vault.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     report = volatility(project, ["open", "take"], repeats=10)
     assert all(step["volatile"] == {} for step in report["steps"])
     assert report["mapper_stable"]
@@ -315,7 +315,7 @@ def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
 def test_volatility_reports_a_failing_run(project, tmp_path):
     # Force an action to fail during volatility probing and verify the report includes the error and all run IDs.
     (tmp_path / "vault.py").write_text(VAULT.replace("return {\"ok\": self.open_}", "raise KeyError('x')"))
-    project.load_adapter(tmp_path / "vault.py")
+    project.set_input_adapter(tmp_path / "vault.py")
     report = volatility(project, ["take"])
     assert "KeyError" in report["error"] and len(report["run_ids"]) == 3
 
@@ -417,9 +417,9 @@ def _load_door(project, tmp_path):
     """Load the door adapter; returns the file whose existence changes the target."""
     changed = tmp_path / "changed"
     (tmp_path / "door.py").write_text(DOOR.format(changed=str(changed)))
-    project.load_adapter(tmp_path / "door.py")
+    project.set_input_adapter(tmp_path / "door.py")
     (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw['msg']\n")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     return changed
 
 
@@ -460,7 +460,7 @@ def test_a_new_adapter_version_learns_a_changed_target_in_one_job(project, tmp_p
     stopped = wait_job(jobs.start(walks_per_state=5, seed=2))
     assert stopped["refinement_report"]["cause"] == "not_reproduced"
     assert "without same_as" in stopped["refinement_report"]["next"]
-    project.load_adapter(tmp_path / "door.py", {"deployment": 2})
+    project.set_input_adapter(tmp_path / "door.py", {"deployment": 2})
     relearned = wait_job(jobs.start(walks_per_state=5))
     assert relearned["status"] == "done" and relearned["hypothesis_states"] == 1
 

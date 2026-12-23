@@ -11,9 +11,13 @@ sharpen` cuts at 55, not at 127 as documented. It is already reported upstream a
 
 This demo is not a `record.sh` recording. It was run in an interactive Claude Code session that had a shell and was
 directed step by step in chat: the session wrote [the adapter](gimp_adapter.py), two mappers and [a reference
-adapter](ref_adapter.py) as files and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls at
-a time ([calls/](calls)). [task.md](task.md) is the task in the form the other demos use. It was written afterwards from
-the adapter, the mappers and the call files; no agent was given it, and it has not been run.
+adapter](ref_adapter.py) as files and called the Otchri tools through [drive.py](../drive.py), one JSON file of calls
+at a time. [task.md](task.md) is the task in the form the other demos use. It was written afterwards from the adapter,
+the mappers and the call files; no agent was given it, and it has not been run.
+
+The call files and their outputs (`calls/`) are no longer in the repository. They are in the git history (`git show
+6fc36a4:demo/gimp/calls/`), with the tool names of that time: `load_adapter` is now `set_input_adapter`, and
+`set_mapper` is now `set_output_mapper`.
 
 `gimp-console -i -d -f -b -` (Script-Fu on stdin; no data, no fonts) runs inside bubblewrap: no network, no host files
 (a read-only `/usr`, a private tmpfs `/tmp` that is also `HOME`), an empty environment. No input opens or saves a file.
@@ -33,21 +37,18 @@ the adapter, the mappers and the call files; no agent was given it, and it has n
   below is `check_model(kind='equivalent')`: both models give the same output on every word over the shared inputs. The
   reference is a reading of the documentation, so this says GIMP does what that reading says, not more.
 
-To run it again (needs `bwrap` and `gimp-console` 2.10; the reference needs neither):
+To run it again (needs `bwrap` and `gimp-console` 2.10; the reference needs neither), write the tool calls into a JSON
+file as [drive.py](../drive.py) describes, and run it from the repository root. The Otchri project goes to
+`demo/gimp/project/` (ignored by git):
 
 ```bash
 uv sync --all-extras
-.venv/bin/python demo/drive.py demo/gimp/project demo/gimp/calls/g1.json   # learn and verify on GIMP: 10 states
+.venv/bin/python demo/drive.py demo/gimp/project CALLS.json
 ```
 
 Run again from this folder on 2026-12-23, `g1.json` learned 10 states and verified them (about 12 minutes on a loaded
 machine). The reference is learned the same way with `ref_adapter.py` (the learning step of `g3.json`; no GIMP needed),
 and the two models are compared with `check_model(kind='equivalent')` on the two job ids.
-
-The run writes the Otchri project to `demo/gimp/project/` (ignored by git). `drive.py` replaces `$DEMO` in the call
-files by this folder. Call files that check, replay or retract (`check_model`, `run_word(candidate=...)`,
-`record_finding`) name jobs (`job_...`) and candidates (`c7`) of the original project, whose trace store is not
-committed. They show what was asked; to run one on your own project, replace the ids by those of your run.
 
 ## Findings
 
@@ -110,7 +111,7 @@ should. The model above bounds the count in the adapter (`max_feathers`, default
 does nothing and the output says `blocked`, which also counts feathers on an empty selection (a property of this
 adapter, not of GIMP).
 
-The first model, which passed all its tests and was wrong, is kept in `calls/f1.out` as an example of why the
+The first model, which passed all its tests and was wrong, is in `calls/f1.out` as an example of why the
 abstraction has to show what the next input needs.
 
 ### Finding: `gimp-selection-sharpen` cuts at 55, not at 127
@@ -125,8 +126,8 @@ report says only "a wrong value").
 **Known upstream.** [GIMP issue 8593](https://gitlab.gnome.org/GNOME/gimp/-/issues/8593), "`Select > Sharpen` "grows"
 the selection": feather then sharpen no longer restores the selection; it worked until 2.8 and is reported on 2.10.32
 and 2.99. The page could not be fetched during the run (HTTP 406), so its status is not known; the text was supplied by
-hand. Its steps, run on 2.10.38 through Script-Fu ([calls/f8_repro_8593.scm](calls/f8_repro_8593.scm), run it with
-`gimp-console -i -d -f -b - < demo/gimp/calls/f8_repro_8593.scm`): a 400 x 40 image, rectangle 0,0,200,40, feather 100,
+hand. Its steps, run on 2.10.38 through Script-Fu (`calls/f8_repro_8593.scm`, run with
+`gimp-console -i -d -f -b - < f8_repro_8593.scm`): a 400 x 40 image, rectangle 0,0,200,40, feather 100,
 sharpen.
 
 | after feather 100, row y = 20 | x = 199 | 200 | 222 | 223 |
@@ -158,7 +159,6 @@ retracted as expected; the `feather` one is the adapter's own bound.
 | `gimp_selection_mapper.py`, `gimp_values_mapper.py` | the two mappers |
 | `ref_adapter.py` | the reference adapter, no GIMP |
 | `task.md` | the task in the form of the other demos, reconstructed after the runs; not the text the session was given, and not run |
-| `calls/` | the call files and their outputs (paths shortened): `g*` set algebra, grow and shrink, `b*` border, `f*` feather and sharpen, `*_ref` on the reference. `f8_repro_8593.scm` is the Script-Fu reproduction |
 | `learned_models/` | each model as text (per state: how it is reached, its moves and its self-loops) and as Graphviz `.dot`; `*_reference` are the reference models. `selection_basic_grow_shrink` (10 states), `selection_combine_modes` (114), `selection_combined_grow_shrink` (196), `selection_border_grow_shrink` (14), `selection_border_add` (126) and `selection_feather_sharpen_max3` (22). Written from the project's event log with [export_models.py](../export_models.py) |
 
 The Otchri project of the run (traces, jobs and candidates) is not committed.

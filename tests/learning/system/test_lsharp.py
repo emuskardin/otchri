@@ -77,7 +77,7 @@ def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(proje
         source = source.replace('"DATA" if self.greeted', '"DATA2" if self.greeted')
     revised = tmp_path / "revised.py"
     revised.write_text(source)
-    result = project.load_adapter(revised, same_as=old if inherit else None)
+    result = project.set_input_adapter(revised, same_as=old if inherit else None)
     if inherit:
         assert result["same_as"]["ok"] is (not changed)
     assert (parent in {r.trace.run_id for r in project.view().runs}) is (inherit and not changed)

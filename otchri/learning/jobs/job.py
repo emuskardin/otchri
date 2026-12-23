@@ -545,7 +545,7 @@ class LearningJob(JobProgress):
                 if stop.detail.get("stored"):
                     self.report["before_first_query"] = (
                         f"The stored traces already had {stop.detail['stored']} conflict(s) under this mapper and "
-                        "input groups (set_mapper and input_partitioning list them as `conflicts`). The learner "
+                        "input groups (set_output_mapper and input_partitioning list them as `conflicts`). The learner "
                         "stopped before sending a membership or equivalence query. Change the abstraction as `next` "
                         "says to re-abstract the stored traces.")
         if stop.kind == "terminal_violation":

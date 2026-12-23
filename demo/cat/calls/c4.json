@@ -1,3 +1,0 @@
-[["start_learning", {"alphabet": ["line","blank","partial","eof"], "algorithm": "kv", "limits": {"max_states": 20}, "oracle": {"walks_per_state": 30}}],
- ["_wait", {"timeout": 300}],
- ["get_hypothesis", {}]]

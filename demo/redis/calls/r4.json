@@ -1,6 +1,0 @@
-[["load_adapter", {"path": "$DEMO/redis_adapter.py", "config": {}}],
- ["set_mapper", {"path": "$DEMO/redis_mapper.py"}],
- ["run_word", {"candidate": "c1"}],
- ["run_word", {"candidate": "c2"}],
- ["record_finding", {"kind": "retracted", "candidate_id": ["c1", "c2"], "detail": "Replayed on Redis 7 in the container: both reproduced. They are documented behaviour of transactions, not bugs: a command that Redis refuses while it is being queued (here SET without arguments) marks the transaction as failed, so EXEC answers EXECABORT and runs nothing; EXEC (or DISCARD) then ends the transaction, so the next DEL is answered at once, not queued."}],
- ["project_summary", {}]]

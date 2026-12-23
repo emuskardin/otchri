@@ -26,7 +26,7 @@ SAME_AS_SAMPLE = 20  # stored traces of the old version replayed on the new one 
 FINDING_KINDS = ("finding", "note", "question", "retracted")
 # what to do when stored traces are older than a change of the target; said wherever a run contradicts older ones
 TARGET_CHANGED = ("If the target changed since (a fix, an update), its stored traces are outdated, and each job sets "
-                  "aside only one: load the adapter as a new version instead (load_adapter with a changed file or "
+                  "aside only one: load the adapter as a new version instead (set_input_adapter with a changed file or "
                   "config, without same_as) and learn on that.")
 log = logging.getLogger("otchri")
 
@@ -366,8 +366,8 @@ class Project:
         """
         return self.store.get_meta("current_adapter")
 
-    def load_adapter(self, path: str | Path, config: dict[str, Any] | None = None, *, same_as: str | None = None,
-                     sample: int = SAME_AS_SAMPLE) -> dict[str, Any]:
+    def set_input_adapter(self, path: str | Path, config: dict[str, Any] | None = None, *, same_as: str | None = None,
+                          sample: int = SAME_AS_SAMPLE) -> dict[str, Any]:
         """Snapshot and start an adapter, optionally checking reuse of earlier traces.
 
         :param path: Adapter source path.
@@ -555,7 +555,7 @@ class Project:
         """
         return self.store.get_meta("current_mapper")
 
-    def set_mapper(self, path: str | Path) -> dict[str, Any]:
+    def set_output_mapper(self, path: str | Path) -> dict[str, Any]:
         """Activate a mapper and re-abstract eligible stored observations.
 
         :param path: Mapper source path.
@@ -773,7 +773,7 @@ class Project:
             if self.mapper_id:
                 try:
                     out["view"] = self.view().summary(terminal=self.terminal_outputs())
-                except (AdapterError, AdapterTimeout) as exc:  # as in set_mapper: the groups are saved
+                except (AdapterError, AdapterTimeout) as exc:  # as in set_output_mapper: the groups are saved
                     out["view"] = {"mapper_id": self.mapper_id, "error": str(exc)}
             log.info("inputs (%s): %s", reason, ", ".join(sorted(inputs)))
             return out
@@ -1064,7 +1064,7 @@ class Project:
         """
         aid = self.adapter_id
         if aid is None:
-            raise NoAdapter("no adapter loaded: write one and call load_adapter first")
+            raise NoAdapter("no adapter loaded: write one and call set_input_adapter first")
         return aid
 
     def _require_mapper(self) -> str:
@@ -1074,7 +1074,7 @@ class Project:
         """
         mid = self.mapper_id
         if mid is None:
-            raise NoMapper("no mapper set: write abstract(raw) -> str in a file and call set_mapper")
+            raise NoMapper("no mapper set: write abstract(raw) -> str in a file and call set_output_mapper")
         return mid
 
     def _ensure_mapper(self) -> MapperHost:

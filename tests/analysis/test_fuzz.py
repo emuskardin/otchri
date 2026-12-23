@@ -54,8 +54,8 @@ def accounts(project, tmp_path):
     """The accounts system learned with `buy` split by quantity class: three states."""
     (tmp_path / "accounts.py").write_text(ACCOUNTS)
     (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw['r']\n")
-    project.load_adapter(tmp_path / "accounts.py")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_input_adapter(tmp_path / "accounts.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     project.set_partition(project.input_abstraction().split("buy", None), reason="test")
     job = JobRegistry(project).start(walks_per_state=20, walk_len=6)
     status = wait_job(job)
@@ -209,8 +209,8 @@ def labels(project, tmp_path):
     """))
     mapper = tmp_path / "identity.py"
     mapper.write_text("def abstract(raw):\n    return raw\n")
-    project.load_adapter(adapter)
-    project.set_mapper(mapper)
+    project.set_input_adapter(adapter)
+    project.set_output_mapper(mapper)
     project.set_partition(project.input_abstraction().split("pick", None), reason="test")
     transitions = [
         (state, symbol, output, dest)
@@ -339,7 +339,7 @@ def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):
             (group,) = other.structured_content["other_class"]
             other_replayed = await client.call_tool("run_word", {"candidate": group["candidate"]})
             (tmp_path / "other.py").write_text("def abstract(raw):\n    return 'x'\n")
-            project.set_mapper(tmp_path / "other.py")
+            project.set_output_mapper(tmp_path / "other.py")
             refused = await client.call_tool("fuzz_values", {"job_id": job.id})
             return ok, replayed, other_replayed, refused
 
@@ -354,7 +354,7 @@ def test_fuzz_tool_checks_the_jobs_mapper(accounts, tmp_path):
     assert "(one): behaves like negative, buy(qty=one~int32_overflow" in other_replayed.structured_content["title"]
     assert other_replayed.structured_content["title"].endswith(": bad, where the class value gives ok")
     assert refused.is_error and f"mapper: {job.id} used" in refused.content[0].text
-    assert "set_mapper(path=" in refused.content[0].text
+    assert "set_output_mapper(path=" in refused.content[0].text
 
 
 @pytest.fixture
@@ -371,7 +371,7 @@ def echo(project, tmp_path):
             def push(self, value):
                 return {"value": value}
     """))
-    project.load_adapter(adapter)
+    project.set_input_adapter(adapter)
     return project
 
 
@@ -379,7 +379,7 @@ def test_fuzz_applies_the_jobs_bounds_to_targets_and_suffixes(echo, tmp_path):
     # At a cap of one, fuzz from reset and skip the cap-blocked suffix and the test from the full state.
     mapper = tmp_path / "mapper.py"
     mapper.write_text("def abstract(raw): return 'ok'\n")
-    echo.set_mapper(mapper)
+    echo.set_output_mapper(mapper)
     echo.add_scenarios([{"inputs": ["push", "push"]}])
     job = JobRegistry(echo).start(oracle="scenarios", bounds=[{"up": ["push"], "max": 1}])
     assert wait_job(job)["hypothesis_states"] == 2
@@ -401,7 +401,7 @@ def test_fuzz_preserves_the_report_when_the_mapper_rejects_a_value(echo, tmp_pat
                       "    if raw['value'] == 'broken':\n"
                       "        raise ValueError('unsupported value')\n"
                       "    return 'ok'\n")
-    echo.set_mapper(mapper)
+    echo.set_output_mapper(mapper)
     job = JobRegistry(echo).start(walks_per_state=0)
     assert wait_job(job)["status"] == "done"
 
@@ -436,9 +436,9 @@ def test_a_failure_of_the_adapters_own_code_is_no_candidate(project, tmp_path):
                     raise ConnectionError("the target dropped the connection")
                 return {"n": step + 1}
     """))
-    project.load_adapter(adapter)
+    project.set_input_adapter(adapter)
     (tmp_path / "mapper.py").write_text("def abstract(raw): return 'ok'\n")
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
     job = JobRegistry(project).start(walks_per_state=0)
     assert wait_job(job)["status"] == "done"
 
@@ -456,8 +456,8 @@ def test_a_failure_of_the_adapters_own_code_is_no_candidate(project, tmp_path):
 def test_a_reset_that_fails_while_fuzzing_makes_no_candidate(project, tmp_path):
     # Learn a target, let its worker die at every reset and fuzz it: no input was sent, so nothing could be replayed.
     target = Target(random.Random(0), tmp_path, max_states=3)
-    project.load_adapter(tmp_path / "base.py")
-    project.set_mapper(tmp_path / "plain.py")
+    project.set_input_adapter(tmp_path / "base.py")
+    project.set_output_mapper(tmp_path / "plain.py")
     project.set_partition(project.input_abstraction().split("send", None), reason="one class per input")
     assert wait_job(JobRegistry(project).start(walks_per_state=5))["status"] == "done"
     target.switch("adapter", "exits 0")

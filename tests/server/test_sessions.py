@@ -103,14 +103,14 @@ def test_a_batch_stops_at_a_job_that_needs_refinement(project, tmp_path):
 def test_results_are_short(project, tmp_path):
     load_conn(project, tmp_path)
     first, ran, raw, start, status, verbose, detailed, reload = call_tools(project, [
-        ("load_adapter", {"path": str(tmp_path / "conn.py")}),  # the session has seen the input descriptions
+        ("set_input_adapter", {"path": str(tmp_path / "conn.py")}),  # the session has seen the input descriptions
         ("run_word", {"inputs": ["hello", "data"]}),
         ("run_word", {"inputs": ["hello"], "raw": True}),
         ("start_learning", {"oracle": {"walks_per_state": 10}}),
         ("job_status", {"wait_s": 60}),
         ("job_status", {"verbose": True}),
         ("job_status", {"include_phases": True}),
-        ("load_adapter", {"path": str(tmp_path / "conn.py")}),
+        ("set_input_adapter", {"path": str(tmp_path / "conn.py")}),
     ])
     assert [s["output"] for s in ran.structured_content["steps"]] == ["HELLO", "DATA"]
     assert "raw" not in ran.structured_content["steps"][0]

@@ -1,6 +1,0 @@
-[["load_adapter", {"path": "$DEMO/redis_adapter.py", "config": {}}],
- ["set_mapper", {"path": "$DEMO/redis_mapper.py"}],
- ["run_word", {"candidate": "c3"}],
- ["record_finding", {"kind": "retracted", "candidate_id": ["c3"], "detail": "My property was wrong, not Redis. The witness is watch_a other_set_a watch_a multi exec: a second WATCH of a key that is already watched and already changed does not clear the change, so EXEC answers a nil array. A watch lasts until EXEC, DISCARD or UNWATCH, and WATCH is not a fresh trigger each time. Replayed on Redis: reproduced."}],
- ["check_model", {"kind": "requires", "job_id": "job_42656ba9", "target": "^exec / nil array", "requires": "^((set_a|other_set_a) / ok|other_del_a / int 1)", "reset": "^(exec / (array|nil array|error EXECABORT)|discard / ok)"}],
- ["project_summary", {}]]

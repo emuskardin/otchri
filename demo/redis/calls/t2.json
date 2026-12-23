@@ -1,6 +1,0 @@
-[["load_adapter", {"path": "$DEMO/redis_adapter.py", "config": {}}],
- ["set_mapper", {"path": "$DEMO/redis_mapper.py"}],
- ["start_learning", {"algorithm": "kv", "alphabet": ["set_a", "get_a", "watch_a", "multi", "exec", "discard", "other_set_a", "other_del_a"], "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 40, "workers": 4}}],
- ["_wait", {"timeout": 1500}],
- ["start_learning", {"verify": "$JOB", "limits": {"max_states": 150, "max_outputs": 40}, "oracle": {"walks_per_state": 150, "workers": 4}}],
- ["_wait", {"timeout": 1500}]]

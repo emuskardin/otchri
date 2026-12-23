@@ -76,22 +76,22 @@ def test_the_view_picks_up_new_runs_and_drops_discarded_ones(project, tmp_path):
 def test_the_view_needs_a_mapper(project, tmp_path):
     # Open an adapter without a mapper and verify that installing one makes an empty evidence view available.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))
-    project.load_adapter(tmp_path / "conn.py")
+    project.set_input_adapter(tmp_path / "conn.py")
     with pytest.raises(NoMapper):
         project.view()
-    assert project.set_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))["traces"] == 0
+    assert project.set_output_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))["traces"] == 0
 
 
 def test_a_mapper_without_an_adapter_reports_no_traces(project, tmp_path):
     # Install a mapper before loading an adapter and verify that it reports zero traces.
-    summary = project.set_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))
+    summary = project.set_output_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))
     assert summary == {"mapper_id": project.mapper_id, "traces": 0}
 
 
 def test_a_failed_reset_is_recorded(project, tmp_path):
     # Force a reset failure and verify that the run record contains the error and zero steps.
     broken = tmp_path / "broken"
-    project.load_adapter(_write(tmp_path, "flaky.py", FLAKY), {"broken": str(broken)})
+    project.set_input_adapter(_write(tmp_path, "flaky.py", FLAKY), {"broken": str(broken)})
     broken.touch()
     res = project.run_word(["ping"])
     assert res["status"] == "error" and res["steps"] == []
@@ -107,7 +107,7 @@ def test_reopened_adapter_retries_setup_before_executing(tmp_path):
     root = tmp_path / "project"
     first = Project(root)
     try:
-        first.load_adapter(adapter, {"broken": str(marker)})
+        first.set_input_adapter(adapter, {"broken": str(marker)})
     finally:
         first.close()
     marker.touch()
@@ -207,9 +207,9 @@ def test_same_as_errors(project, tmp_path):
     project.run_word(["hello", "data"])
     other = _write(tmp_path, "conn2.py", CONN.format(reopens=True))
     with pytest.raises(ValueError, match="no adapter ad_nope.*nothing was loaded"):
-        project.load_adapter(other, same_as="ad_nope")
+        project.set_input_adapter(other, same_as="ad_nope")
     assert [a["id"] for a in project.adapters()] == [old] and project.adapter_id == old
-    same = project.load_adapter(tmp_path / "conn.py", same_as=old)["same_as"]
+    same = project.set_input_adapter(tmp_path / "conn.py", same_as=old)["same_as"]
     assert same["ok"] and same["inherited_traces"] == 0 and "same version" in same["note"]
 
 
@@ -220,7 +220,7 @@ def test_a_new_version_that_fails_inherits_nothing(project, tmp_path):
     project.run_word(["hello", "data"])
     data = 'return {"msg": "DATA"'
     failing = CONN.format(reopens=False).replace(data, 'raise OSError("gone")\n        ' + data)
-    res = project.load_adapter(_write(tmp_path, "conn2.py", failing), same_as=old)["same_as"]
+    res = project.set_input_adapter(_write(tmp_path, "conn2.py", failing), same_as=old)["same_as"]
     assert not res["ok"] and res["inherited_traces"] == 0
     assert res["reason"] == "the new version failed: step 1 (data): OSError: gone"
     versions = {a["id"]: a for a in project.adapters()}

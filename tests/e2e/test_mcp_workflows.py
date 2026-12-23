@@ -31,8 +31,8 @@ def test_refine_stored_evidence_and_learn(project, tmp_path):
 
     async def run():
         async with mcp_workflow(project, "stored conflict to learned model") as tool:
-            await tool("load_adapter", path=adapter)
-            await tool("set_mapper", path=mapper)
+            await tool("set_input_adapter", path=adapter)
+            await tool("set_output_mapper", path=mapper)
             initial = await tool("start_learning")
             stopped = await tool.wait(initial["job_id"])
             assert stopped["status"] == "needs_refinement"
@@ -46,7 +46,7 @@ def test_refine_stored_evidence_and_learn(project, tmp_path):
             split = await tool("input_partitioning", split="open", groups=groups)
             opened = next(f"open[{name}]" for name, combos in groups.items() if {"code": "right"} in combos)
             assert opened in split["inputs"] and split["view"]["conflicts"] == 0
-            remapped = await tool("set_mapper", path=str(updated))
+            remapped = await tool("set_output_mapper", path=str(updated))
             assert set(remapped["outputs"]) == {"accepted", "denied"}
             assert await tool("project_summary", section="budget") == before
 
@@ -73,8 +73,8 @@ def test_verify_refutes_from_store_with_no_live_budget(project, tmp_path):
 
     async def run():
         async with mcp_workflow(project, "cached counterexample under exhausted budget") as tool:
-            await tool("load_adapter", path=adapter)
-            await tool("set_mapper", path=mapper)
+            await tool("set_input_adapter", path=adapter)
+            await tool("set_output_mapper", path=mapper)
             await tool("input_partitioning", split="open", groups=GOOD_BAD)
             alphabet = ["open[good]", "take"]
             oracle = {"kind": "random_w", "walks_per_state": 0}
@@ -105,8 +105,8 @@ def test_replay_keeps_its_context_after_reopening(project, tmp_path):
 
     async def run():
         async with mcp_workflow(project, "save a model witness and replace the active abstraction") as tool:
-            original = await tool("load_adapter", path=adapter)
-            mapping = await tool("set_mapper", path=mapper)
+            original = await tool("set_input_adapter", path=adapter)
+            mapping = await tool("set_output_mapper", path=mapper)
             await tool("input_partitioning", split="open", groups=GOOD_BAD)
             word = ["open[good]", "take"]
             await tool("propose_scenarios", scenarios=[{"inputs": word}])
@@ -115,8 +115,8 @@ def test_replay_keeps_its_context_after_reopening(project, tmp_path):
             violation = await tool("check_model", job_id=learned["job_id"], kind="never", target=r"^take / ok$")
             candidate = violation["witness"]["candidate"]
 
-            active = await tool("load_adapter", path=str(revised))
-            active_mapper = await tool("set_mapper", path=str(updated))
+            active = await tool("set_input_adapter", path=str(revised))
+            active_mapper = await tool("set_output_mapper", path=str(updated))
             await tool("input_partitioning", merge=["open[good]", "open[bad]"])
 
         project.close()

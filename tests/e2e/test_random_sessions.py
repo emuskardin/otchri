@@ -106,7 +106,7 @@ class Session:
             wanted = before["limits"] | arguments
             assert self.now["limits"] == {name: value for name, value in wanted.items() if value is not None}
 
-    def after_load_adapter(self, arguments, reply, before, used):
+    def after_set_input_adapter(self, arguments, reply, before, used):
         """A file that loads is current afterwards, whatever else fails, with the groups it had before."""
         file = arguments["path"].rsplit("/", 1)[-1]
         parent = arguments.get("same_as")
@@ -117,7 +117,7 @@ class Session:
             assert self.now["adapter"] == aid and self.live.files[aid] == file
             assert self.now["groups"] == self.groups.get(aid, self.now["groups"])  # none noted: loaded by a batch
 
-    def after_set_mapper(self, arguments, reply, before, used):
+    def after_set_output_mapper(self, arguments, reply, before, used):
         """A mapper file that loads is current afterwards, even when it fails on stored observations."""
         file = arguments["path"].rsplit("/", 1)[-1]
         assert reply.ok == (file in MAPPERS), reply.text
@@ -231,16 +231,16 @@ def word_of(session, rng, longest):
     return [*word, "unknown"] if rng.random() < 0.05 else word
 
 
-def load_adapter(session, rng):
+def set_input_adapter(session, rng):
     arguments = {"path": session.path(some(rng, ADAPTERS, "broken_adapter.py")), "validate": rng.random() < 0.5}
     if rng.random() < 0.5:
         arguments |= {"same_as": some(rng, list(session.now["versions"]), "ad_unknown"),
                       "sample": rng.choice([0, 1, 2, 20])}
-    return "load_adapter", arguments
+    return "set_input_adapter", arguments
 
 
-def set_mapper(session, rng):
-    return "set_mapper", {"path": session.path(some(rng, list(MAPPERS), "broken_mapper.py"))}
+def set_output_mapper(session, rng):
+    return "set_output_mapper", {"path": session.path(some(rng, list(MAPPERS), "broken_mapper.py"))}
 
 
 def input_partitioning(session, rng):
@@ -351,15 +351,16 @@ def switch(session, rng):
 
 
 OPERATIONS = {  # how often each is drawn, and how
-    "load_adapter": (4, load_adapter), "set_mapper": (3, set_mapper), "input_partitioning": (3, input_partitioning),
+    "set_input_adapter": (4, set_input_adapter), "set_output_mapper": (3, set_output_mapper),
+    "input_partitioning": (3, input_partitioning),
     "run_word": (4, run_word), "replay": (8, replay), "set_budget": (4, set_budget),
     "record_finding": (16, record_finding), "propose_scenarios": (1, propose_scenarios),
     "start_learning": (4, start_learning), "check_model": (6, check_model), "probe": (1, probe),
     "fuzz_values": (1, fuzz_values), "read": (4, read), "switch": (5, switch),
     "restart": (2, lambda session, rng: ("restart", {})),
     # the setup of most sessions, so that they start with a model and its candidates
-    "load base": (0, lambda session, rng: ("load_adapter", {"path": session.path("base.py")})),
-    "map plain": (0, lambda session, rng: ("set_mapper", {"path": session.path("plain.py")})),
+    "load base": (0, lambda session, rng: ("set_input_adapter", {"path": session.path("base.py")})),
+    "map plain": (0, lambda session, rng: ("set_output_mapper", {"path": session.path("plain.py")})),
     "split send": (0, lambda session, rng: ("input_partitioning", {"split": "send"})),
     "learn all": (0, lambda session, rng: ("start_learning", {"oracle": {"walks_per_state": 2}})),
     "check low": (0, lambda session, rng: ("check_model", {"kind": "never", "target": " / low$"})),

@@ -498,7 +498,7 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
         report["next"] = (
             f"Either drop the nesting (leave {inputs} or {sorted(set(pop))} out of the alphabet), or bound "
             f"the depth. {_bound_option(seg, pop)}The adapter can track the depth and skip inputs that "
-            "would exceed the chosen limit. Then load_adapter and start_learning again.")
+            "would exceed the chosen limit. Then set_input_adapter and start_learning again.")
     elif growing:
         what = ", ".join(f["field"] for f in fields["fields"][:3]) or "a value the raw observations do not show"
         report["cause"] = "counter"
@@ -510,7 +510,7 @@ def diagnose(model: dict[str, Any], run: Callable[[list[str]], tuple[list[str], 
             f"Either drop the behaviour that counts (leave {inputs} out of the alphabet, or change how the adapter "
             f"concretizes them so repeating them changes nothing), or bound it. {_bound_option(seg, pop)}"
             f"A count of observed values ({what}) can be bounded in the adapter. Track the count, skip inputs "
-            "that would exceed the chosen limit, then load_adapter and start_learning again.")
+            "that would exceed the chosen limit, then set_input_adapter and start_learning again.")
     elif error:
         report["cause"] = "inconclusive"
         report["explanation"] = f"The check of {seg} ended before the planned repetitions finished: {error}."

@@ -334,7 +334,7 @@ def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, An
                 "next": ("Restart learning. The current adapter has stopped reusing that run. Use runs(run_id) to "
                          "inspect the original and review the adapter change before reusing earlier traces. "
                          + TARGET_CHANGED
-                         if excluded else "Recheck the adapter's inheritance with load_adapter and same_as."),
+                         if excluded else "Recheck the adapter's inheritance with set_input_adapter and same_as."),
             }
         project.discard_runs([odd_id], NOT_REPRODUCED)
         out["cause"] = "not_reproduced"
@@ -372,15 +372,16 @@ def _diagnose(project: Project, runs: list[dict[str, Any]], report: dict[str, An
         out["lean"] = "modelling"
         out["explanation"] = head + ("The same raw observation produced different symbols at the conflict. "
                                      "Check the mapper for state, randomness or I/O.")
-        out["next"] = "Make the mapper deterministic (no state, randomness or I/O), set_mapper, and restart learning."
+        out["next"] = ("Make the mapper deterministic (no state, randomness or I/O), set_output_mapper, and restart "
+                       "learning.")
     elif diff["all_new_in_every_run"]:
         out["lean"] = "modelling"
         out["explanation"] = head + (f"At step {diff['step']} every differing value is new in every run (see "
                                      "first_raw_difference): ids, timestamps or counters, which a mapper should not "
                                      "keep.")
-        out["next"] = ("Drop or normalize those fields in the mapper (set_mapper; stored traces are re-abstracted). If "
-                       "they are values the adapter chose, declare them as @action params or choose them "
-                       "deterministically. Then restart learning.")
+        out["next"] = ("Drop or normalize those fields in the mapper (set_output_mapper; stored traces are "
+                       "re-abstracted). If they are values the adapter chose, declare them as @action params or "
+                       "choose them deterministically. Then restart learning.")
     else:
         out["lean"] = "system"
         out["explanation"] = head + (f"The runs fall into {len(outcomes)} recurring outcomes, first differing at step "

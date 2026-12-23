@@ -34,7 +34,7 @@ OK_BAD = {"ok": {"qty": ["one"]}, "bad": {"qty": ["zero", "negative"]}}
 
 def _load(project, tmp_path, name, source):
     (tmp_path / name).write_text(source)
-    return project.load_adapter(tmp_path / name)
+    return project.set_input_adapter(tmp_path / name)
 
 
 def test_loading_an_adapter_again_restores_its_own_groups(project, tmp_path):
@@ -60,7 +60,7 @@ def test_groups_change_under_a_mapper_that_fails_is_reported_as_done(project, tm
     _load(project, tmp_path, "shop.py", SHOP)
     project.run_word(["look"])
     (tmp_path / "mapper.py").write_text("def abstract(raw): return raw['missing']\n")
-    assert "error" in project.set_mapper(tmp_path / "mapper.py")
+    assert "error" in project.set_output_mapper(tmp_path / "mapper.py")
     (split,) = call_tools(project, [("input_partitioning", {"split": "put", "groups": OK_BAD})])
     assert not split.is_error and "KeyError" in split.structured_content["view"]["error"]
     assert sorted(split.structured_content["inputs"]) == sorted(project.inputs()) == ["look", "put[bad]", "put[ok]"]
@@ -76,7 +76,7 @@ def test_a_mapper_that_times_out_is_reported_after_the_change_took_effect(projec
         raise AdapterTimeout("adapter did not answer 'map'")
 
     monkeypatch.setattr(MapperHost, "map", no_answer)
-    mapped, split = call_tools(project, [("set_mapper", {"path": str(tmp_path / "mapper.py")}),
+    mapped, split = call_tools(project, [("set_output_mapper", {"path": str(tmp_path / "mapper.py")}),
                                          ("input_partitioning", {"split": "put", "groups": OK_BAD})])
     assert not mapped.is_error and "did not answer" in mapped.structured_content["error"]
     assert project.mapper_id == mapped.structured_content["mapper_id"]

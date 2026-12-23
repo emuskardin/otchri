@@ -68,9 +68,9 @@ def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_pa
     alphabet = ["edit[short]", "edit[long]", "submit", "approve_bob", "publish"]
     suffix = ["submit", "approve_bob", "publish"]
     loaded, _, _, _, learned, predicted, path, fuzzed = call_tools(project, [
-        ("load_adapter", {"path": str(adapter), "config": {"target": str(TARGET)}}),
+        ("set_input_adapter", {"path": str(adapter), "config": {"target": str(TARGET)}}),
         ("input_partitioning", {"split": "edit"}),
-        ("set_mapper", {"path": str(mapper)}),
+        ("set_output_mapper", {"path": str(mapper)}),
         ("start_learning", {"alphabet": alphabet, "oracle": {"walks_per_state": 12}}),
         ("job_status", {"wait_s": 30}),
         ("query_model", {"kind": "predict", "inputs": ["edit[long]", *suffix]}),

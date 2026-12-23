@@ -98,11 +98,11 @@ class Case:
                 assert used["used"]["queries"] <= used["limits"]["max_queries"]
                 await session.get("set_budget", max_queries=None)
             case "mapper":  # another level of outputs, and back
-                await session.get("set_mapper", path=self.path(self.rng.choice(list(MAPPERS))))
-                await session.get("set_mapper", path=self.path(self.mapper))
+                await session.get("set_output_mapper", path=self.path(self.rng.choice(list(MAPPERS))))
+                await session.get("set_output_mapper", path=self.path(self.mapper))
             case "revision" if file == "base.py":
                 old = (await session.get("project_summary"))["current_adapter"]
-                loaded = await session.get("load_adapter", path=self.path("same.py"), same_as=old,
+                loaded = await session.get("set_input_adapter", path=self.path("same.py"), same_as=old,
                                            validate=self.rng.random() < 0.5)
                 assert loaded["same_as"]["ok"], loaded["same_as"]
 
@@ -261,7 +261,7 @@ async def check_comparison(case, job_id, reference, file):
     """Learn a second adapter and compare the two models as the reference machines compare: one that serves the other
     machine, or one that serves the same machine with an input more or less."""
     second = case.rng.choice(["other.py", "other.py", "wider.py" if file == "base.py" else "base.py"])
-    await case.session.get("load_adapter", path=case.path(second))
+    await case.session.get("set_input_adapter", path=case.path(second))
     other_id, _, other = await case.learn(second)
     result = await case.session.get("check_model", kind="equivalent", job_id=job_id, other_job=other_id)
     words = judge_comparison(result, reference, other)
@@ -281,8 +281,8 @@ async def scenario(seed, folder):
     case = Case(seed, folder)
     async with case.session as session:
         file = case.rng.choice(["base.py", "wider.py"])
-        await session.get("load_adapter", path=case.path(file), validate=case.rng.random() < 0.5)
-        await session.get("set_mapper", path=case.path(case.mapper))
+        await session.get("set_input_adapter", path=case.path(file), validate=case.rng.random() < 0.5)
+        await session.get("set_output_mapper", path=case.path(case.mapper))
         await case.split()
         for _ in range(case.rng.randint(0, 3)):
             await case.disturb(file)

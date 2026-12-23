@@ -64,7 +64,7 @@ class AdapterBatch:
                 return "stopped"
             try:
                 with p.target_access(self.id):
-                    loaded = p.load_adapter(spec["path"], spec.get("config"), same_as=spec.get("same_as"))
+                    loaded = p.set_input_adapter(spec["path"], spec.get("config"), same_as=spec.get("same_as"))
                     item["adapter_id"] = loaded["adapter_id"]
                     if "same_as" in loaded:
                         item["same_as"] = {k: v for k, v in loaded["same_as"].items() if k in ("ok", "reason")}

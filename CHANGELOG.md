@@ -5,6 +5,26 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
 ## 2026-12-23
 
+- change: the version is 0.2.0 (`pyproject.toml`, `otchri/__init__.py`, `server.json`), since the two renamed tools
+  below break clients of 0.1.0. Not uploaded yet.
+- change: the tool `load_adapter` is named `set_input_adapter`, and `set_mapper` is named `set_output_mapper`. The two
+  do the same job on the two sides of the abstraction, and the names now say which side. The `Project` methods, error
+  messages, `next` hints, guide, tests and demos follow. Arguments, results and stored projects are unchanged; there is
+  no alias for the old names. `demo/replay.py` still reads recordings with either name. Entries below use the old names.
+- change: "Before learning" in docs/learning-workflow.md has one path: set the adapter, set the mapper, try words, fix
+  what shows, choose the options, start. A table says where each sign shows and what fixes it, and a stopping condition
+  says when to start learning. The diagram ends at `start_learning`; the way back from a job is in the overview only.
+  The old diagram had a branch for raw observations, which is no choice: learning needs a mapper, and setting the
+  adapter already shows the raw outputs.
+  - `guide('workflow')` gives the same signs and stopping condition.
+  - `tests/server/test_before_learning.py` produces each sign through the tools and checks the reply the table names.
+  - Found by running it: a `reset` that leaves state behind can pass `probe(kind='volatility')`, since every repeat
+    starts from the same leftover state. The table says to look for a conflict after a run that changed the state.
+- fix: `set_output_mapper` and `input_partitioning` say in `next` that a stored trace goes on after a terminal output.
+  They did so only for conflicts, although both stop a job before its first query.
+- remove: the `calls/` folders of `demo/cat`, `demo/emacs`, `demo/gimp` and `demo/redis`, with the call files, their
+  outputs and the predictions written before the Redis runs. The READMEs say how to read them from the git history and
+  how to run the demos with your own call file.
 - add: four demos from interactive Claude Code sessions with a shell, each with a README, a `task.md`, the adapter and
   mapper, call files with their outputs and the learned models: `demo/cat` (GNU cat 9.4 as a filter, 13 models),
   `demo/emacs` (Emacs 29.4: the `C-x` prefix and incremental search), `demo/gimp` (the selection of one image in GIMP

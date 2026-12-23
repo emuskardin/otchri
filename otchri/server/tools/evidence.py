@@ -84,7 +84,8 @@ def register(t: Tools) -> None:
         return run
 
     @t.tool("Stored traces as seen through the current mapper: distinct outputs (the `top` most frequent, null: "
-            "all; each with the number of steps, not traces, that gave it), symbols per input, conflicts.")
+            "all; each with the number of steps, not traces, that gave it), symbols per input, conflicts, terminal "
+            "violations.")
     def observations(top: int | None = 30) -> dict[str, Any]:
         """Summarize evidence under the current abstraction.
 

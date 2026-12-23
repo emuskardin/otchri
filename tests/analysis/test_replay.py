@@ -36,7 +36,7 @@ def paint(project, tmp_path):
     adapter.write_text(PAINT)
     finish = tmp_path / "finish"
     finish.write_text("")
-    project.load_adapter(adapter, {"finish": str(finish)})
+    project.set_input_adapter(adapter, {"finish": str(finish)})
     project.set_partition(RED, reason="select red")
     _mapper(project, tmp_path, "original")
     return adapter, finish
@@ -45,7 +45,7 @@ def paint(project, tmp_path):
 def _mapper(project, tmp_path, prefix):
     path = tmp_path / f"{prefix}.py"
     path.write_text(f"def abstract(raw): return {prefix + ':'!r} + raw['color']\n")
-    project.set_mapper(path)
+    project.set_output_mapper(path)
 
 
 def _learn(project, **options):
@@ -100,7 +100,7 @@ def test_comparison_replays_each_adapter_with_its_own_abstraction(project, tmp_p
     adapter, _ = paint
     finish = tmp_path / "second-finish"
     finish.write_text(" gloss")
-    project.load_adapter(adapter, {"finish": str(finish)})
+    project.set_input_adapter(adapter, {"finish": str(finish)})
     project.set_partition(BLUE, reason="select blue")
     _mapper(project, tmp_path, "second")
     second = _learn(project)
@@ -129,7 +129,7 @@ def test_comparison_of_different_bounds_keeps_the_context_without_a_candidate(pr
     project.add_scenarios([{"inputs": WORD * 2}])
     first = _learn(project, oracle="scenarios", bounds=[{"up": WORD, "max": 1}])
     adapter.write_text(PAINT + "\n# Same actions and outputs.\n")
-    project.load_adapter(adapter, {"finish": str(finish)})
+    project.set_input_adapter(adapter, {"finish": str(finish)})
     second = _learn(project, oracle="scenarios")
 
     result = _tool(project, model, "check_model", kind="equivalent", job_id=first.id, other_job=second.id)

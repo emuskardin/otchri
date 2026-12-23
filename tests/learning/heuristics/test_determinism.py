@@ -47,9 +47,9 @@ EVERYTHING = "import json\ndef abstract(raw):\n    return json.dumps(raw, sort_k
 
 def _setup(project, tmp_path, script, mapper, source=SCRIPTED):
     (tmp_path / "scripted.py").write_text(source.format(script=script))
-    project.load_adapter(tmp_path / "scripted.py")
+    project.set_input_adapter(tmp_path / "scripted.py")
     (tmp_path / "mapper.py").write_text(mapper)
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
 
 
 def _seed_conflict(project, script, tmp_path, mapper=MSG, inputs=("go",)):
@@ -193,7 +193,7 @@ def test_conflict_uses_original_symbols_for_an_impure_mapper(project, tmp_path):
     mapper = tmp_path / "impure.py"
     mapper.write_text("calls = 0\ndef abstract(raw):\n    global calls\n    calls += 1\n"
                       "    return 'B' if calls == 2 else 'A'\n")
-    project.set_mapper(mapper)
+    project.set_output_mapper(mapper)
     a, b = [project.run_word(["hello"])["run_id"] for _ in range(2)]
 
     report = wait_job(JobRegistry(project).start())["refinement_report"]
@@ -218,7 +218,7 @@ def test_inherited_disagreement_withdraws_only_the_inherited_trace(project, tmp_
     matching = project.run_word(["hello"])["run_id"]
     revision = tmp_path / "revised.py"
     revision.write_text(CONN.format(reopens=False).replace('"DATA" if', '"CHANGED" if'))
-    inherited = project.load_adapter(revision, same_as=parent, sample=1)["same_as"]
+    inherited = project.set_input_adapter(revision, same_as=parent, sample=1)["same_as"]
     assert inherited["ok"] and inherited["inherited_traces"] == 2
     project.run_word(["hello", "data"])
 
@@ -247,9 +247,9 @@ def _load_param(project, tmp_path):
             def go(self, n):
                 return {"msg": "big" if n > 10 else "small"}
     """))
-    project.load_adapter(tmp_path / "param.py")
+    project.set_input_adapter(tmp_path / "param.py")
     (tmp_path / "mapper.py").write_text(MSG)
-    project.set_mapper(tmp_path / "mapper.py")
+    project.set_output_mapper(tmp_path / "mapper.py")
 
 
 def _learn_after(project, words):
