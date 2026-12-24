@@ -259,6 +259,14 @@ together with the scenarios.
 | None found | `verified` |
 | None found, and no live query counted | `not_tested`: the stored traces can be older than a change of the target |
 
+Otchri first loads the adapter version the model was learned with, from its saved source, and it stays loaded. When that
+is another one than before, `adapter_loaded` in the reply says so, for a batch when it has ended. The mapper and the input
+groups must still be those of the model's experiment. `verify=[...]` takes several experiments and runs
+them as a batch, those of one adapter version together. When one of them cannot be verified, for example because its
+input groups changed or `oracle.kind` needs scenarios and none fits its inputs, nothing starts. The batch goes on after a
+refuted model, and ends early only when an experiment is stopped (by a call, or because the budget is used up) or does
+not start.
+
 A verify experiment uses the saved model's alphabet and bounds, so omit `checks.bounds`; a different bound needs a new
 learning experiment. `limits.max_states` and `limits.max_outputs` are those of the saved model's experiment unless you
 give others. Leave out `oracle.seed` as well. A learning experiment then uses seed 1, so that a repeated
@@ -361,7 +369,8 @@ existed keep `verified`.
 
 The models are learned. This stage finds the bugs, which is what the models are for. It is complete rather than fast:
 every place where a check finds something is counted, sent with its own word, and judged by itself. Nothing is sampled,
-merged or judged along with another one.
+merged or judged along with another one. The one exception is counted too: a comparison does not list places behind an
+earlier difference that only repeat answers.
 
 ```mermaid
 flowchart TD
@@ -412,7 +421,7 @@ model first, with more and longer walks. Fuzzed values are a sample too: nobody 
 | Tool | Finds |
 |---|---|
 | `check_model` | Every state and input where a property is broken (`never`, `requires`, `absent_after`). Also every state in which an input reports an error and changes the state all the same, or leaves a different state when repeated (`suspicious`), and everything that differs after two histories that should end in the same state (`same_state`) |
-| `compare_models` | Every input that two implementations answer differently, in every combination of their states |
+| `compare_models` | Every input that two implementations answer differently, in every combination of their states. Those that only repeat answers after an earlier difference are counted, not listed |
 | `fuzz_values` | Values outside the declared classes that no class's prediction matches, or that behave like another class |
 
 These need a model. `get_hypothesis` and `query_model` read one without a query. A model whose experiment did not finish
@@ -436,7 +445,10 @@ same states, while a third is in another state, is left out.
 
 - First come the differences between implementations that had answered alike until then.
 - After them come those with `after_a_difference`: the word contains an earlier difference. They are often a consequence
-  of it, but another bug can hide there, so they are to judge as well.
+  of it, but another bug can hide there, so they are to judge as well. Only those are listed that show a new answer (one
+  implementation, in one state, to one input), since nearly every combination of states differs once the
+  implementations have gone different ways. `only_repeat_answers` counts the rest: each of their answers is in a listed
+  place, but not that combination. A place that cannot be sent does not count as showing its answers.
 - An input that not all models have is not compared, and is named in `inputs_not_compared`.
 - Models learned with different mappers are named in `different_mappers`, since two symbols can be two names for one
   answer.

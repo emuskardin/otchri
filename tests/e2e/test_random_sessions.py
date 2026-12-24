@@ -272,9 +272,20 @@ class Session:
         return category is None and categories.get(same_as) is not None and not set(followed) & set(ids)
 
     def after_start_learning(self, arguments, reply, before, used):
-        """Only an experiment that asked the system verifies a model."""
-        if "verify" in arguments and reply.ok and reply.data["status"] in ("verified", "not_tested"):
-            assert (reply.data["status"] == "verified") == (reply.data["system_queries"] > 0), reply.text
+        """Only an experiment that asked the system verifies a model, on the adapter version the model is from."""
+        if "verify" not in arguments or not reply.ok:
+            return
+        versions = {row["experiment_id"]: row["adapter_id"] for row in self.now["experiments"]}
+        if isinstance(arguments["verify"], str):
+            if reply.data["status"] in ("verified", "not_tested"):
+                assert (reply.data["status"] == "verified") == (reply.data["system_queries"] > 0), reply.text
+            assert versions[reply.data["experiment_id"]] == versions[arguments["verify"]] == self.now["adapter"]
+            return
+        assert ("adapter_loaded" in reply.data) == (self.now["adapter"] != before["adapter"]), reply.text
+        assert {row["verify"] for row in reply.data["experiments"]} == set(arguments["verify"])
+        ran = [row for row in reply.data["experiments"] if "experiment_id" in row]
+        assert all(versions[row["experiment_id"]] == versions[row["verify"]] for row in ran), reply.text
+        assert "error" in reply.data or len(ran) == len(reply.data["experiments"])
 
 
 # -- the operations: each draws a tool and its arguments from what the session has now -----------------------------
@@ -364,9 +375,12 @@ def experiment_of(session, rng):
 def start_learning(session, rng):
     inputs = session.now["inputs"] or ["left"]
     arguments = {"algorithm": rng.choice(["kv", "lsharp"]), "oracle": {"walks_per_state": rng.randint(0, 2)}}
-    match rng.randint(0, 5):
+    match rng.randint(0, 6):
         case 0:
             arguments |= {"verify": experiment_of(session, random.Random(0)).get("experiment_id", "experiment_unknown")}
+        case 6:
+            known = [experiment["experiment_id"] for experiment in session.now["experiments"]]
+            arguments |= {"verify": [some(rng, known, "experiment_unknown") for _ in range(rng.randint(1, 3))]}
         case 1:
             arguments |= {"adapters": [{"path": session.path(rng.choice(ADAPTERS))} for _ in range(2)]}
         case 2:

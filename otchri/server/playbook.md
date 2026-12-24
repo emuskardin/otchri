@@ -62,7 +62,10 @@ suspected bug, with its ID and category. `project_summary(section='suspected_bug
    `likely_final`, say that its equivalence check was cut short. Otherwise give it more time or narrow the
    feature. After `done`, check the model with a larger equivalence-test budget:
    `start_learning(verify=experiment_id, oracle={walks_per_state: ...})` tests it without learning again and ends
-   `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. Leave `seed` out:
+   `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. For several models
+   pass all their IDs in one call, `verify=[...]`: they run one after another, and one that is refuted does not stop the
+   others. Each model runs on the adapter version it was learned with, and the last one stays loaded: `adapter_loaded`
+   names it and the call that loads the one from before. Leave `seed` out:
    verify then draws tests that no experiment has run. `not_tested` means that stored traces answered every test, so
    nothing was checked on the system: use more or longer walks. Verify again whenever the target may have changed. A
    finished experiment lists `next_tools`. Verification uses the saved model's bounds. Review `merge_candidates` for
@@ -183,7 +186,9 @@ checks list every place where something looks wrong, and a bug can hide in any o
 
    The first differences come first. A place with `after_a_difference` comes only after the implementations have
    answered differently earlier in the word. It is often a consequence: then give it `same_as` the earlier difference.
-   But look at each, since another bug can hide behind the first one. If there are too many to look at, compare two
+   But look at each, since another bug can hide behind the first one. Only the later places that show a new answer (one
+   implementation, in one state, to one input) are listed. `only_repeat_answers` counts the others: every answer in them
+   is in a listed place, but not that combination of answers. If there are too many to look at, compare two
    implementations at a time, or learn a smaller alphabet, rather than skipping some. A difference that is
    `not_confirmed` because of the bounds needs experiments with the same bounds. Equivalent models can have different
    state layouts.

@@ -9,7 +9,7 @@ import anyio
 from mcp.server.mcpserver import Context
 
 from otchri.learning.checks.hypothesis import DEFAULT_COUNTER_ROUNDS
-from otchri.learning.experiments.batch import AdapterBatch
+from otchri.learning.experiments.batch import Batch
 from otchri.learning.experiments.experiment import DEFAULT_MAX_OUTPUTS, DEFAULT_MAX_STATES, Experiment
 from otchri.learning.experiments.progress import DEFAULT_LIKELY_FINAL_FACTOR, DEFAULT_LIKELY_FINAL_MIN_TESTS
 from otchri.learning.experiments.registry import differences
@@ -28,19 +28,19 @@ OPTIONS = {"oracle": {"kind": "oracle", "walks_per_state": "walks_per_state", "w
                       "terminal_audit_every": "terminal_audit_every"}}
 
 
-def current(monitored: Experiment | AdapterBatch) -> Experiment | None:
+def current(monitored: Experiment | Batch) -> Experiment | None:
     """:return: The experiment that runs now: of a batch, the active one, if one has started."""
-    return monitored.current() if isinstance(monitored, AdapterBatch) else monitored
+    return monitored.current() if isinstance(monitored, Batch) else monitored
 
 
-def started(monitored: Experiment | AdapterBatch) -> list[Experiment]:
+def started(monitored: Experiment | Batch) -> list[Experiment]:
     """:return: The experiment, or every experiment that a batch has started."""
-    if isinstance(monitored, AdapterBatch):
+    if isinstance(monitored, Batch):
         return [item["experiment"] for item in monitored.items if "experiment" in item]
     return [monitored]
 
 
-async def wait_for_news(monitored: Experiment | AdapterBatch, wait_s: float, ctx: Context | None) -> None:
+async def wait_for_news(monitored: Experiment | Batch, wait_s: float, ctx: Context | None) -> None:
     """Wait until an experiment ends, warns, or confirms a new property violation, and report progress meanwhile.
 
     :param monitored: Experiment or batch.
@@ -101,7 +101,10 @@ def register(t: Tools) -> None:
             f"{DEFAULT_TERMINAL_AUDIT_EVERY}): one in this many queries cut at a terminal output runs to the end. "
             "`adapters=[{path, config, same_as}]` learns a batch in sequence. "
             "`verify=experiment_id` runs experiment setup and checks that experiment's saved model with its saved "
-            "bounds and, unless given, its `max_states` and `max_outputs`. Leave `checks.bounds` out when verifying, "
+            "bounds and, unless given, its `max_states` and `max_outputs`. It first loads the adapter version the "
+            "model was learned with, which stays current; `adapter_loaded` in the result says when that is another one "
+            "than before. `verify=[experiment_id, ...]` verifies several models in one "
+            "batch, those of one adapter version together. Leave `checks.bounds` out when verifying, "
             "and `seed` too: verify then draws tests no experiment has run. A passing check ends `verified`, or "
             "`not_tested` when stored traces answered every test and none reached the system. A counterexample ends "
             "`refuted` and is available for the next experiment. "
@@ -110,7 +113,7 @@ def register(t: Tools) -> None:
     def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
                        oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,
                        checks: dict[str, Any] | None = None, adapters: list[dict[str, Any]] | None = None,
-                       verify: str | None = None) -> dict[str, Any]:
+                       verify: str | list[str] | None = None) -> dict[str, Any]:
         """Start a background learning experiment, an adapter batch, or a check of a finished model.
 
         :param alphabet: Feature inputs to learn.
@@ -119,7 +122,7 @@ def register(t: Tools) -> None:
         :param limits: Caps on states, distinct outputs and time.
         :param checks: Properties, bounds, and the counter check.
         :param adapters: Optional adapters to learn in sequence.
-        :param verify: A finished experiment whose model to test instead of learning one.
+        :param verify: A finished experiment whose model to test instead of learning one, or several.
         :return: A brief status with the experiment or batch ID.
         """
         kw: dict[str, Any] = {"algorithm": algorithm, "alphabet": alphabet}
@@ -131,12 +134,17 @@ def register(t: Tools) -> None:
             kw |= {OPTIONS[name][k]: v for k, v in given.items()}
         if verify is not None:
             if adapters is not None:
-                raise ValueError("verify checks one experiment's model: leave adapters out")
+                raise ValueError("verify loads the adapter version of each model: leave adapters out")
+            if isinstance(verify, list):
+                return experiments.verify_batch(verify, **kw).brief()
             kw["verify"] = verify
         if adapters is not None:
             return experiments.start_batch(adapters, **kw).brief()
+        before = project.adapter_id
         experiment = experiments.start(**kw)
         out = experiment.brief() | {"oracle": experiment.params["oracle"]}
+        if verify is not None and (loaded := project.loaded_instead_of(before)):
+            out["adapter_loaded"] = loaded
         if experiment.stored_conflicts:
             out["stored_conflicts"] = {
                 "count": experiment.stored_conflicts,

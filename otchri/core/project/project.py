@@ -112,6 +112,67 @@ class Project:
                 out["same_as"] = self._reuse_traces(aid, same_as, sample)
             return out
 
+    def load_adapter(self, aid: str) -> None:
+        """Make a saved adapter version the current one again, from its saved source and with its input groups.
+
+        :param aid: Adapter version.
+        :return: None. When it does not start, the current one stays.
+        """
+        with self.target.access():
+            if aid == self.adapter_id:
+                return
+            saved = self.store.adapter(aid)
+            if saved is None:
+                raise ValueError(f"no adapter {aid}: project_summary(section='adapters') shows the versions")
+            self._start_version(aid, saved["source"], saved["config"], Path(saved["origin"]), None)
+            log.info("adapter %s loaded again", aid)
+
+    def return_to_adapter(self, aid: str) -> None:
+        """Make the adapter version from before the current one again. It is not started, so this works while its target
+        is down: its next use starts it, as after a restart of the server.
+
+        :param aid: Adapter version that was current before.
+        :return: None.
+        """
+        with self.target.access(), self._lock:
+            if aid == self.adapter_id:
+                return
+            saved = self.store.adapter(aid)
+            self.hosts.stop_adapter()
+            self.store.set_meta("current_adapter", aid)
+            self.store.log_event("adapter", {"adapter_id": aid, "path": saved["origin"], "source": saved["source"],
+                                             "inputs": saved["inputs"]})
+            log.info("adapter %s is current again", aid)
+
+    def loaded_instead_of(self, before: str) -> str | None:
+        """Say that another adapter version is current than before a call that loads one on its own.
+
+        :param before: Adapter version that was current then.
+        :return: Which one is loaded now, and how to load the other one; None when it is the same.
+        """
+        now = self.adapter_id
+        if now == before:
+            return None
+        name = Path(self.store.adapter(now)["origin"]).name
+        return f"{now} ({name}) is loaded now and stays current. {self.call_to_load(before)} loads {before} again"
+
+    def call_to_load(self, aid: str) -> str:
+        """Spell the tool call that loads an adapter version again. An agent often edits one file from version to
+        version, so the call names the copy in the project when the file no longer holds this version.
+
+        :param aid: Adapter version.
+        :return: The call.
+        """
+        saved = self.store.adapter(aid)
+        path = Path(saved["origin"])
+        try:
+            unchanged = adapter_id(path.read_text(), saved["config"]) == aid
+        except (OSError, UnicodeDecodeError):  # moved, deleted, or something else by now
+            unchanged = False
+        if not unchanged:
+            path = (self.root / "adapters" / f"{aid}.py").resolve()
+        return f"set_input_adapter(path={str(path)!r}, config={saved['config']})"
+
     def _start_version(self, aid: str, source: str, config: dict[str, Any], origin: Path, same_as: str | None
                        ) -> tuple[dict[str, Any], InputAbstraction]:
         """Start an adapter version, save it and make it the current one.
@@ -297,16 +358,18 @@ class Project:
             log.info("inputs (%s): %s", reason, ", ".join(sorted(inputs)))
             return out
 
-    def scenarios(self, *, for_learning: bool = False) -> list[dict[str, Any]]:
-        """Spell the saved scenarios in the active input groups.
+    def scenarios(self, *, for_learning: bool = False, adapter_id: str | None = None) -> list[dict[str, Any]]:
+        """Spell the saved scenarios in the input groups of an adapter version.
 
         :param for_learning: Whether to include a test word that preserves concrete class choices.
+        :param adapter_id: Adapter version, which need not be loaded; default the current one.
         :return: Scenario words and their rationales.
         """
         stored = self.store.get_meta("scenarios", [])
         if not stored:  # scenarios are only added once there is an adapter
             return []
-        return proposed.in_groups(stored, self.input_abstraction(), for_learning=for_learning)
+        groups = self.groups.abstraction(adapter_id or require_adapter(self.store))
+        return proposed.in_groups(stored, groups, for_learning=for_learning)
 
     def add_scenarios(self, scenarios: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Resolve input words and save their concrete choices for future experiments.

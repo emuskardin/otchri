@@ -7,7 +7,8 @@ import pytest
 from aalpy.utils import generate_random_mealy_machine
 from conftest import mealy
 
-from otchri.analysis.comparison import Difference, distinguish, find_differences
+from otchri.analysis.comparison import Difference, _with_new_answers, distinguish, find_differences
+from otchri.analysis.confirming.confirm import Found
 from otchri.analysis.model import model_to_dict
 
 # a two-state toggle, and a variant whose second "on" fails
@@ -106,6 +107,38 @@ def test_no_difference_between_two_models_is_left_out(seed):
                 if difference.first and alike:
                     listed_first.add(before)
         assert listed == differ and listed_first == first
+
+
+def place(word, unsendable=None):
+    """:return: The place of a difference, with only what the choice of places reads."""
+    return Found("comparison", " ".join(word), [], {}, {"word": word}, unsendable=unsendable)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_every_answer_that_differs_is_listed(seed):
+    # Compare three random machines: every first difference is listed, and the later ones that are left out show only
+    # answers that listed places show. Each later one that is listed shows a new answer.
+    random.seed(seed)
+    machines = {name: generate_random_mealy_machine(random.randint(3, 6), ["x", "y"], ["0", "1"]) for name in "abc"}
+    found = [(one, place(one.word)) for one in
+             find_differences({name: model_to_dict(machine) for name, machine in machines.items()})]
+    listed = [one.place["word"] for one in _with_new_answers(found)]
+    shown = set()
+    for difference, _ in found:
+        if difference.word in listed:
+            assert difference.first or difference.shows - shown
+            shown |= difference.shows
+        else:
+            assert not difference.first and difference.shows <= shown
+    assert shown == set().union(*(difference.shows for difference, _ in found))
+
+
+def test_a_place_that_cannot_be_sent_shows_no_answer():
+    # Two later differences with the same answers: the second repeats the first, unless the first cannot be sent.
+    shows = frozenset({("a", "s1", "x"), ("b", "s2", "x")})
+    one, other = (Difference(word, {"a": "0", "b": "1"}, False, shows) for word in (["y", "x"], ["y", "y", "x"]))
+    assert len(_with_new_answers([(one, place(one.word)), (other, place(other.word))])) == 1
+    assert len(_with_new_answers([(one, place(one.word, "blocked")), (other, place(other.word))])) == 2
 
 
 def test_only_shared_inputs_are_compared():

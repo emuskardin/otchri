@@ -1,9 +1,12 @@
 """What makes a new session cheap: experiments, labels and findings outlive the session, a batch learns one feature on
 several adapters in one call, and tool results stay short."""
 
+from pathlib import Path
+
 import anyio
 from conftest import CONN, call_tools, load_conn, wait_experiment
 
+from otchri.adapter.host import AdapterError
 from otchri.learning.experiments.registry import ExperimentRegistry
 
 
@@ -94,6 +97,131 @@ def test_a_batch_learns_one_feature_on_each_adapter(project, tmp_path):
     (diff,) = call_tools(project, [("compare_models", {"experiment_ids": ids})])
     assert not diff.structured_content["equivalent"]
     assert len(summary.structured_content["experiments"]) == 2
+
+
+def learn_two_adapters(project, tmp_path):
+    """:return: The experiments that learned the connection server and a changed copy of it, which stays loaded."""
+    load_conn(project, tmp_path)
+    (tmp_path / "conn2.py").write_text(CONN.format(reopens=False).replace('"DATA"', '"DATA2"'))
+    adapters = [{"path": str(tmp_path / "conn.py")}, {"path": str(tmp_path / "conn2.py")}]
+    _, status = call_tools(project, [("start_learning", {"oracle": {"walks_per_state": 10}, "adapters": adapters}),
+                                     ("experiment_status", {"wait_s": 120})])
+    return [row["experiment_id"] for row in status.structured_content["experiments"]]
+
+
+def test_verifying_loads_the_adapter_of_the_model(project, tmp_path):
+    # Verify the model of the adapter that is not loaded, after its file was changed: the saved version is loaded, the
+    # model holds on it, and it stays current.
+    # The reply names it, and how to load the one from before; a second verification changes nothing and says nothing.
+    first, _ = learn_two_adapters(project, tmp_path)
+    before = project.adapter_id
+    (tmp_path / "conn.py").write_text("broken")
+    verify = ("start_learning", {"verify": first, "oracle": {"walks_per_state": 10}})
+    start, status, again, _ = call_tools(project, [verify, ("experiment_status", {"wait_s": 120}),
+                                                   verify, ("experiment_status", {"wait_s": 120})])
+    assert status.structured_content["status"] == "verified"
+    assert Path(project.store.adapter(project.adapter_id)["origin"]).name == "conn.py"
+    loaded = start.structured_content["adapter_loaded"]
+    assert loaded.startswith(f"{project.adapter_id} (conn.py) is loaded") and project.call_to_load(before) in loaded
+    assert "adapter_loaded" not in again.structured_content
+
+
+def test_a_verification_that_cannot_start_leaves_the_adapter(project, tmp_path, monkeypatch):
+    # Fail after the adapter of the model was loaded, while the adapter from before cannot start any more: the error is
+    # the one of the verification, and the adapter from before is current. It runs again once its target is back.
+    first, _ = learn_two_adapters(project, tmp_path)
+    before, start_version, loaded = project.adapter_id, project._start_version, []
+
+    def only_the_other_starts(aid, *args):
+        if aid == before:
+            raise AdapterError("connection refused")
+        loaded.append(aid)
+        return start_version(aid, *args)
+
+    def fail(*args, **kw):
+        raise ValueError("the experiment did not start")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(project, "_start_version", only_the_other_starts)
+        patched.setattr(ExperimentRegistry, "_start", fail)
+        (refused,) = call_tools(project, [("start_learning", {"verify": first})])
+    assert loaded and refused.is_error and "the experiment did not start" in refused.content[0].text
+    assert project.adapter_id == before
+    assert project.query_sul(["hello", "data"])["steps"][1]["raw"] == {"msg": "DATA2"}
+
+
+def test_several_models_are_verified_in_one_call(project, tmp_path):
+    # Verify four experiments of two adapter versions, given in turns: all are verified, those of one adapter together.
+    first, second = learn_two_adapters(project, tmp_path)
+    again, other = learn_two_adapters(project, tmp_path)
+    _, status = call_tools(project, [
+        ("start_learning", {"verify": [first, second, again, other], "oracle": {"walks_per_state": 10}}),
+        ("experiment_status", {"wait_s": 120})])
+    batch = status.structured_content
+    assert batch["status"] == "done" and "next" not in batch
+    assert [row["verify"] for row in batch["experiments"]] == [first, again, second, other]
+    assert [row["status"] for row in batch["experiments"]] == ["verified"] * 4
+    assert "adapter_loaded" not in batch  # it ends on the adapter that was loaded before
+
+
+def test_a_refuted_model_does_not_stop_the_others(project, tmp_path):
+    # Learn one server without any test, so that its model misses a state, and another one with tests. The first model
+    # is refuted, and the second is verified after it. The result names the refuted one, and says to load its adapter
+    # before learning again.
+    load_conn(project, tmp_path, terminal=False)
+    untested = ExperimentRegistry(project).start(walks_per_state=0)
+    assert wait_experiment(untested)["status"] == "done"
+    (tmp_path / "conn2.py").write_text(CONN.format(reopens=False).replace('"DATA"', '"DATA2"'))
+    project.set_input_adapter(tmp_path / "conn2.py")
+    tested = ExperimentRegistry(project).start(walks_per_state=20)
+    assert wait_experiment(tested)["status"] == "done"
+    _, status = call_tools(project, [
+        ("start_learning", {"verify": [untested.id, tested.id], "oracle": {"walks_per_state": 20}}),
+        ("experiment_status", {"wait_s": 120})])
+    batch = status.structured_content
+    assert batch["status"] == "done" and [row["status"] for row in batch["experiments"]] == ["refuted", "verified"]
+    assert untested.id in batch["next"] and tested.id not in batch["next"]
+    assert batch["experiments"][0]["next_tools"][0].startswith("set_input_adapter(path=")
+
+
+def test_the_hint_to_load_an_adapter_names_a_file_that_still_holds_it(project, tmp_path):
+    # Edit the file of a loaded adapter: the call that loads the first version again names its copy in the project, and
+    # does load it. Without the edit it names the file.
+    load_conn(project, tmp_path)
+    first, file = project.adapter_id, tmp_path / "conn.py"
+    assert project.call_to_load(first) == f"set_input_adapter(path={str(file)!r}, config={{}})"
+    file.write_text(CONN.format(reopens=True))
+    project.set_input_adapter(file)
+    assert project.adapter_id != first
+    path = project.call_to_load(first).removeprefix("set_input_adapter(path='").removesuffix("', config={})")
+    assert project.set_input_adapter(path)["adapter_id"] == first
+
+
+def test_a_list_with_a_model_that_no_scenario_fits_starts_nothing(project, tmp_path):
+    # Ask for the scenarios oracle on two models, when the only scenario uses an input that the second one lacks.
+    load_conn(project, tmp_path)
+    experiments = []
+    for alphabet in (["hello", "bye"], ["hello", "data"]):
+        experiments.append(ExperimentRegistry(project).start(alphabet=alphabet, walks_per_state=5))
+        assert wait_experiment(experiments[-1])["status"] == "done"
+    _, refused, summary = call_tools(project, [
+        ("propose_scenarios", {"scenarios": [{"inputs": ["hello", "bye", "hello"]}]}),
+        ("start_learning", {"verify": [one.id for one in experiments], "oracle": {"kind": "scenarios"}}),
+        ("project_summary", {})])
+    assert refused.is_error and f"needs scenarios over the inputs of {experiments[1].id}" in refused.content[0].text
+    assert len(summary.structured_content["experiments"]) == 2
+
+
+def test_a_list_with_a_model_that_cannot_be_verified_starts_nothing(project, tmp_path):
+    # One unknown experiment, an empty list, and a mapper that changed since: each is refused before anything runs.
+    first, second = learn_two_adapters(project, tmp_path)
+    (tmp_path / "other.py").write_text("def abstract(raw):\n    return str(raw).lower()\n")
+    unknown, empty, _, mapped = call_tools(project, [
+        ("start_learning", {"verify": [first, "experiment_unknown"]}), ("start_learning", {"verify": []}),
+        ("set_output_mapper", {"path": str(tmp_path / "other.py")}), ("start_learning", {"verify": [first, second]})])
+    assert "no experiment experiment_unknown" in unknown.content[0].text
+    assert "at least one finished experiment" in empty.content[0].text
+    assert "set_output_mapper" in mapped.content[0].text and "set_input_adapter" not in mapped.content[0].text
 
 
 def test_a_batch_stops_at_an_experiment_that_needs_refinement(project, tmp_path):

@@ -5,6 +5,21 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
 ## 2026-12-24
 
+- change: `start_learning(verify=...)` loads the adapter version the model was learned with, from its saved source. It was
+  refused while another version was loaded: in the transactions demo, 15 of 15 calls. That version stays current. If the
+  verification cannot start, the adapter from before is current again, also when its target is down. `adapter_loaded` in
+  the result says which version is loaded now, when it is another one than before (`learning/experiments/registry.py`).
+- add: `start_learning(verify=[...])` verifies several models in one batch, those of one adapter version together. A
+  refuted model does not stop the others. When one of them cannot be verified, for example because `oracle.kind` needs
+  scenarios and none fits its inputs, nothing starts (`learning/experiments/batch.py`).
+- change: `compare_models` lists a difference that comes after an earlier one only when it shows an answer (one
+  implementation, in one state, to one input) that no listed place shows, and counts the others in
+  `only_repeat_answers`. In the transactions demo, five comparisons of four targets had 5,994 places to judge, 5,432 of
+  them after an earlier difference; now 1,072 are listed, with all 562 first differences (`analysis/comparison.py`).
+- fix: `next_tools` of a refuted model said to learn again without saying to load the adapter version of that model when
+  another one is current.
+- fix: the call that an error or hint gives to load an adapter version again loaded another version when the file had
+  been edited since. It now names the copy of that version in the project (`core/project/project.py`).
 - add: `deciding_class` in the report of a conflict between parameter classes. The two queries of a long conflict can
   differ in the classes of many steps, and an agent split inputs by guess. Once both queries repeat their outputs, a few
   more queries find one step whose class alone changes the outputs, and `next` says to split that input and how to probe

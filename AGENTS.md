@@ -59,6 +59,9 @@ These are settled. Do not reopen them without the maintainer.
   - A suspected bug is something the system did, never only what a model predicts.
   - A check is complete on the model: it finds every place (a state and an input), sends each with its own word, and
     counts what it does not list. No sampling, no one example for several places, no cap that is not counted.
+  - One exception, decided on 2026-12-24: of the differences that come after an earlier one, `compare_models` lists
+    only those with an answer (one implementation, in one state, to one input) that no listed place shows. It counts the
+    others in `only_repeat_answers`. First differences are all listed.
   - One place is one suspected bug. Grouping is for reading, and a judgment holds only for the IDs it names. Similar
     earlier ones are shown as a hint.
   - The specification decides, not a majority of implementations. The agent judges; Otchri never does.
@@ -168,7 +171,7 @@ Each layer imports only from the layers above it.
 | `core/suspected_bugs.py` | The one list of suspected bugs: one per behaviour (word, outputs, adapter version, mapper, groups), its category and reason |
 | `core/fields.py` | Leaves optional fields out of a record instead of writing null |
 | `core/earlier_findings.py` | Reads the two lists of projects from before 0.2.0 once |
-| `learning/experiments/` | `registry` (start and restore experiments), `experiment` (one KV or L# run), `record` (its events, models and costs, saved and restored), `progress` (status and notes), `workers` (start the workers, use them only when independent), `stop_reports` (why it ended early), `batch` (one feature on several adapters) |
+| `learning/experiments/` | `registry` (start and restore experiments), `experiment` (one KV or L# run), `record` (its events, models and costs, saved and restored), `progress` (status and notes), `workers` (start the workers, use them only when independent), `stop_reports` (why it ended early), `batch` (one feature on several adapters, or several models verified) |
 | `learning/system/` | `sul` (AALpy's `SUL` on the project: queries answered from the tree or by live queries; counterexamples replayed with other classes), `oracles` (AALpy's oracles, configured for an experiment), `parallel` (AALpy's check that the workers are independent) |
 | `learning/checks/` | `pipeline` (which check runs when), `evidence` (abstraction check, on query), `hypothesis` (state budget, pump chains), `final_model` (stored traces, properties), `verdicts` (final status) |
 | `learning/growth/` | Is the model counting: `growth` (pump chains in a hypothesis), `counter_check` (confirm on the system that one counts), `counting_fields` (which raw fields count), `word_runner` (words from stored traces or the system) |
@@ -177,7 +180,7 @@ Each layer imports only from the layers above it.
 | `analysis/properties.py` | Safety properties (`never`, `requires`, `absent_after`) checked on the model times a monitor, with a vacuity check |
 | `analysis/structure.py` | `suspicious` (errors that change the state) and `same_state` (do two histories meet) |
 | `analysis/fuzzing/` | Value fuzzing from every learned state: `fuzz` (one call of `fuzz_values`), `plan` (lists the tests), `run` (sends them), `report` (groups and saves what they show) |
-| `analysis/comparison.py` | Every difference between any number of models, first ones before those that follow a difference |
+| `analysis/comparison.py` | Every difference between any number of models, first ones before those that follow a difference, and which of the later ones show a new answer |
 | `analysis/checks.py` | Runs a check of `check_model`, and says which queries show each place it finds |
 | `analysis/confirming/` | From a place in a model to a suspected bug: `predictor` (turns a word into the query that shows whether a model is right about it), `confirm` (sends the words that the checks found, saves those the system answers as predicted, and pages them), `sending` (sends the queries of a suspected bug, also a saved one again), `observed` (saves what queries showed already: property violations while learning, nondeterminism, fuzz results) |
 | `server/app.py`, `context.py` | The server (it refuses unknown arguments), shared tool context, call logging, ownership of the target |
@@ -214,7 +217,7 @@ Experiments of earlier sessions are restored from the event log.
 | Guide | `guide` (workflow, adapter, mapper); prompt `otchri_learn` |
 | Abstraction | `set_input_adapter` (versioned, validates every input; `same_as` reuses evidence), `set_output_mapper`, `input_partitioning` (split or merge parameter classes), `probe`, `propose_scenarios` |
 | Evidence and project | `query_sul` (also sends a suspected bug again), `queries`, `observations`, `set_budget`, `judge_suspected_bug`, `project_summary` |
-| Learning | `start_learning` (KV or L#, one adapter or a batch over `adapters`, verify mode), `experiment_status`, `stop_experiment`, `diagnose_growth` |
+| Learning | `start_learning` (KV or L#, one adapter or a batch over `adapters`, verify mode for one model or several), `experiment_status`, `stop_experiment`, `diagnose_growth` |
 | Models | `get_hypothesis`, `query_model` (predict, path, distinguish), `check_model` (never, requires, absent_after, suspicious, same_state), `compare_models`, `fuzz_values` |
 
 These query the system: `query_sul`, `probe`, `set_input_adapter`, learning experiments, live `diagnose_growth`,
@@ -235,7 +238,7 @@ These query the system: `query_sul`, `probe`, `set_input_adapter`, learning expe
 
   | test | what one case does | default | `--exhaustive` |
   |---|---|---|---|
-  | `test_random_models.py` | learns a machine after a random history; compares the model, the queries, and that every violation of a property and every difference from a second machine, equal or not, is found and confirmed | 50 seeds | 2,000 |
+  | `test_random_models.py` | learns a machine after a random history; compares the model, the queries, and that every violation of a property and every difference from a second machine, equal or not, is found and confirmed, or counted when it only repeats answers | 50 seeds | 2,000 |
   | `test_random_sessions.py` | 40 random calls, faults and restarts; checks after each one what Otchri promises | 50 seeds | 2,000 |
   | `test_forced_failures.py` | breaks the adapter, mapper or budget inside one call: an error must have changed nothing, any other reply must name the failure, and the call must work afterwards | 3 steps per call | every step |
 
@@ -276,11 +279,6 @@ Bugs and friction not fixed yet. When one is fixed, move it to [CHANGELOG.md](CH
   outputs repeat. `test_state_budget` pins `seed=2` around it (`learning/refinement/reports.py`).
 - bug: `demo/replay.py` shows property checks only from recordings that used the tool `check_property`. It draws nothing
   for `check_model`, `compare_models` or `judge_suspected_bug`, so a new recording has no bugs in its video.
-- friction from the transactions demo, run again on 2026-12-24 (20 models on four adapters, 231 calls):
-  - `start_learning(verify=...)` is refused when another adapter version is loaded. The agent asked for 15 verifications at
-    once, and all 15 were refused. The guide does not say to load each adapter first and verify its models together.
-  - `compare_models` on four targets found about 6,000 places with a handful of causes. The agent had about 180 of them sent
-    and judged, and left the rest open.
 - friction from the blind DocFlow run of 2026-12-17 (Sonnet 2, commit `075a595`, all six bugs found in 80 calls, 4 minutes
   and 6 experiments). Most costly first:
   - The adapter guide does not say to send a class value as it is; only step 7 of the workflow does, under fuzzing. An

@@ -320,7 +320,9 @@ class ExperimentProgress(ExperimentRecord):
         if self.status in FINISHED and self.model:
             out |= self._after_learning(out)
         if self.status == "refuted":
-            out["next_tools"] = [f"start_learning(): the counterexample is stored, so learning again corrects "
+            loaded = self.params["adapter_id"] == self.project.adapter_id
+            first = "" if loaded else f"{self.project.call_to_load(self.params['adapter_id'])}, then "
+            out["next_tools"] = [f"{first}start_learning(): the counterexample is stored, so learning again corrects "
                                  f"the model of {self.params['verify']}. {TARGET_CHANGED}"]
         if self.error:
             out["error"] = self.error

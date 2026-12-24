@@ -327,8 +327,9 @@ def differences(one, other, start=None, other_start=None):
 
 
 def judge_comparison(result, groups, reference, other):
-    """Compare a comparison of two models with the reference machines: the inputs they share, the verdict, and every
-    difference, each with a word that the references answer as it says, the first differences in front.
+    """Compare a comparison of two models with the reference machines: the inputs they share, the verdict, and the
+    differences, each with a word that the references answer as it says, the first differences in front. Every first
+    difference is listed. The later ones that are not are counted, and show only answers that listed ones show.
 
     :param result: What compare_models returned for the two models.
     :param groups: The groups it listed, over all calls.
@@ -354,8 +355,12 @@ def judge_comparison(result, groups, reference, other):
             if "after_a_difference" not in place:
                 assert outputs[0][:-1] == outputs[1][:-1]
                 found_first.append(where)
-    assert len(found) == len(set(found)) and set(found) == every, "every difference once"
+    assert len(found) == len(set(found)) and set(found) <= every, "every difference once"
     assert set(found_first) == first
+    left_out = every - set(found)
+    assert result.get("only_repeat_answers", 0) == len(left_out), "a difference is not counted"
+    shown = {(a, letter) for a, _, letter in found}, {(b, letter) for _, b, letter in found}
+    assert all((a, letter) in shown[0] and (b, letter) in shown[1] for a, b, letter in left_out)
 
 
 async def check_comparison(case, experiment_id, reference, file):
@@ -368,6 +373,9 @@ async def check_comparison(case, experiment_id, reference, file):
     result, groups = await session.judge_all("compare_models", experiment_ids=[experiment_id, other_id], limit=15)
     judge_comparison(result, groups, reference, other)
     assert result["equivalent"] or second == "other.py"
+    batch = await session.get("start_learning", verify=[experiment_id, other_id], oracle={"walks_per_state": 2})
+    assert batch["status"] == "done" and {row["verify"] for row in batch["experiments"]} == {experiment_id, other_id}
+    assert all(row["status"] in ("verified", "not_tested") for row in batch["experiments"]), batch
     places = [place for group in groups for place in group["places"]]
     if places:  # the machines do differ, so every difference is confirmed on both
         place = case.rng.choice(places)
@@ -422,6 +430,7 @@ REPLY = {"equivalent": False, "implementations": {"a": "", "b": ""}, "shared_inp
     pytest.param({"equivalent": True}, [], id="misses-the-difference"),
     pytest.param({}, [], id="no-word"),
     pytest.param({}, [GROUP, GROUP], id="twice"),
+    pytest.param({"only_repeat_answers": 1}, [GROUP], id="counts-one-too-many"),
     pytest.param({}, [GROUP | {"places": [PLACE | {"after_a_difference": True}]}], id="not-marked-as-first"),
     pytest.param({}, [GROUP | {"answers": {"low": ["b"], "high": ["a"]}}], id="wrong-output"),
 ])

@@ -44,6 +44,16 @@ class Hosts:
                 self._adapter = host
             return self._adapter
 
+    def stop_adapter(self) -> None:
+        """Stop the current adapter's worker. The next use of the current adapter starts one again.
+
+        :return: None.
+        """
+        with self._lock:
+            if self._adapter is not None:
+                self._adapter.close()
+                self._adapter = None
+
     def mapper(self) -> MapperHost:
         """:return: The current mapper's worker, started when it does not run."""
         with self._lock:
@@ -128,10 +138,7 @@ class Hosts:
         if meta is None:
             raise ValueError(f"no adapter {aid}: project_summary(section='adapters') shows the versions")
         path = self._snapshot("adapters", aid, meta["source"])
-        with self._lock:
-            if self._adapter is not None:
-                self._adapter.close()
-                self._adapter = None
+        self.stop_adapter()
         host = self._new_adapter(path, meta["config"])
         self._other = (aid, host)
         try:

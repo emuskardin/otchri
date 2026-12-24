@@ -11,11 +11,11 @@ from typing import Any
 from otchri.analysis.model import labels_for_snapshot
 from otchri.analysis.properties import parse as parse_properties
 from otchri.core.bounds import Bounds
-from otchri.core.inputs import InputAbstraction, unknown_inputs
+from otchri.core.inputs import InputAbstraction, Scenario, unknown_inputs
 from otchri.core.project.current import require_mapper
 from otchri.core.project.project import Project
 from otchri.learning.checks.hypothesis import DEFAULT_COUNTER_ROUNDS
-from otchri.learning.experiments.batch import AdapterBatch
+from otchri.learning.experiments.batch import AdapterBatch, Batch, VerifyBatch
 from otchri.learning.experiments.experiment import ALGORITHMS, DEFAULT_MAX_OUTPUTS, DEFAULT_MAX_STATES, Experiment
 from otchri.learning.experiments.progress import DEFAULT_LIKELY_FINAL_FACTOR, DEFAULT_LIKELY_FINAL_MIN_TESTS
 from otchri.learning.growth import counter_check
@@ -26,7 +26,8 @@ DEFAULT_SEED = 1
 log = logging.getLogger("otchri")
 
 
-def differences(project: Project, experiment: Experiment, *, adapter: bool = True) -> list[str]:
+def differences(project: Project, experiment: Experiment, *, adapter: bool = True,
+                version: str | None = None) -> list[str]:
     """What the project answers differently now than for an experiment, each with the call that restores it.
 
     Input groups count only for the experiment's own inputs: a query maps each of them to the same classes, or not.
@@ -34,24 +35,26 @@ def differences(project: Project, experiment: Experiment, *, adapter: bool = Tru
     :param project: The project.
     :param experiment: The experiment.
     :param adapter: Whether the adapter version must be the experiment's too.
+    :param version: Adapter version to answer with, which need not be loaded; default the current one.
     :return: One line per difference; empty when the project answers as it did.
     """
     out = []
+    version = version or project.adapter_id
     p = experiment.params
-    if adapter and p["adapter_id"] != project.adapter_id:
-        info = project.store.adapter(p["adapter_id"]) or {}
-        out.append(f"adapter: {experiment.id} used {p['adapter_id']}; set_input_adapter(path={info.get('origin')!r}, "
-                   f"config={info.get('config') or {}}) loads it again")
+    if adapter and p["adapter_id"] != version:
+        out.append(f"adapter: {experiment.id} used {p['adapter_id']}; {project.call_to_load(p['adapter_id'])} loads it "
+                   "again")
     if p["mapper_id"] != project.mapper_id:
         out.append(f"mapper: {experiment.id} used {p['mapper_id']}; set_output_mapper(path="
                    f"{project.store.mapper_origin(p['mapper_id'])!r}) installs it again")
-    if project.adapter_id is not None and "input_partition" in p:  # older experiments did not keep their groups
-        now = project.input_abstraction()
+    if version is not None and "input_partition" in p:  # older experiments did not keep their groups
+        now = project.groups.abstraction(version)
         then = InputAbstraction(now.docs, now.params, p["input_partition"])
         changed = [sym for sym in p["alphabet"] if _classes(then, sym) != _classes(now, sym)]
         if changed:
+            first = "" if version == project.adapter_id else f"after {project.call_to_load(version)}, "
             out.append(f"input groups: {experiment.id}'s inputs {changed} stand for other classes now (current inputs: "
-                       f"{sorted(now.symbols())}); input_partitioning(split=...) or (merge=...) restores them")
+                       f"{sorted(now.symbols())}); {first}input_partitioning(split=...) or (merge=...) restores them")
     return out
 
 
@@ -62,6 +65,18 @@ def _classes(ab: InputAbstraction, symbol: str) -> list[tuple] | None:
     except ValueError:
         return None
     return sorted(tuple(sorted(c.items())) for c in combos)
+
+
+def _scenarios_over(project: Project, alphabet: list[str], version: str | None = None) -> list[Scenario]:
+    """The proposed scenarios that an experiment can run.
+
+    :param project: The project.
+    :param alphabet: The inputs of the experiment.
+    :param version: Its adapter version, which need not be loaded; default the current one.
+    :return: Those that use only these inputs.
+    """
+    return [scenario["test"] for scenario in project.scenarios(for_learning=True, adapter_id=version)
+            if all(symbol in alphabet for symbol in scenario["inputs"])]
 
 
 class ExperimentRegistry:
@@ -75,7 +90,7 @@ class ExperimentRegistry:
         """
         self.project = project
         self.experiments: dict[str, Experiment] = {}
-        self.batches: dict[str, AdapterBatch] = {}
+        self.batches: dict[str, Batch] = {}
         self.latest: str | None = None  # the experiment or batch started last
         self._restore()
 
@@ -100,17 +115,34 @@ class ExperimentRegistry:
                 experiment.labels = labels_for_snapshot(experiment.latest_model, experiment._model_event, evs)
 
     def start(self, **kw: Any) -> Experiment:
-        """Start learning on the current adapter.
+        """Start learning on the current adapter, or verify a model on the adapter version it was learned with.
 
         :param kw: Options accepted by _start.
         :return: The started background experiment.
         """
-        if kw.get("verify") is not None:  # the model has these sizes already: a default could be too small for it
-            saved = self.get(kw["verify"]).params
-            kw = {name: saved[name] for name in ("max_states", "max_outputs") if name in saved} | kw
         _check_params(**kw)
+        start = self._start if kw.get("verify") is None else self._start_verifying
         with self.project.target.access():
-            return self._start(owns_target=True, **kw)
+            return start(owns_target=True, **kw)
+
+    def _start_verifying(self, *, verify: str, **kw: Any) -> Experiment:
+        """Load the adapter version of a finished experiment, which stays current, and verify the model on it.
+
+        :param verify: The experiment whose model to check.
+        :param kw: Other options accepted by _start.
+        :return: The started background experiment. When it does not start, the adapter is the one from before.
+        """
+        self._check_can_verify(verify, **kw)
+        saved = self.get(verify).params
+        # the model has these sizes already: a default could be too small for it
+        limits = {name: saved[name] for name in ("max_states", "max_outputs") if name in saved}
+        before = self.project.adapter_id
+        self.project.load_adapter(saved["adapter_id"])
+        try:
+            return self._start(verify=verify, **limits | kw)
+        except BaseException:
+            self.project.return_to_adapter(before)
+            raise
 
     def start_batch(self, adapters: list[dict[str, Any]], **kw: Any) -> AdapterBatch:
         """Learn the same feature on several adapters in order.
@@ -129,15 +161,40 @@ class ExperimentRegistry:
         _check_params(**kw)
         with self.project.target.access():
             require_mapper(self.project.store)
-            batch = AdapterBatch(self.project, self._start, adapters, kw)
-            self.project.target.claim(batch.id, batch.stop)
-            try:
-                batch.thread.start()
-            except BaseException:
-                self.project.target.release(batch.id)
-                raise
-            self.batches[batch.id] = batch
-            self.latest = batch.id
+            return self._launch(AdapterBatch(self.project, self._start, adapters, kw))
+
+    def verify_batch(self, experiment_ids: list[str], **kw: Any) -> VerifyBatch:
+        """Verify the models of several finished experiments, those of one adapter version together.
+
+        :param experiment_ids: The experiments. When one of them cannot be verified, nothing is started.
+        :param kw: Options shared by every child experiment.
+        :return: The started background batch.
+        """
+        if not experiment_ids:
+            raise ValueError("verify must name at least one finished experiment")
+        _check_params(**kw)
+        with self.project.target.access():
+            by_adapter: dict[str, list[str]] = {}
+            for experiment_id in dict.fromkeys(experiment_ids):
+                self._check_can_verify(experiment_id, **kw)
+                by_adapter.setdefault(self.get(experiment_id).params["adapter_id"], []).append(experiment_id)
+            ordered = [experiment_id for same_adapter in by_adapter.values() for experiment_id in same_adapter]
+            return self._launch(VerifyBatch(self.project, self._start_verifying, ordered, kw))
+
+    def _launch[B: Batch](self, batch: B) -> B:
+        """Reserve the target for a batch and start it.
+
+        :param batch: The batch.
+        :return: The started batch.
+        """
+        self.project.target.claim(batch.id, batch.stop)
+        try:
+            batch.thread.start()
+        except BaseException:
+            self.project.target.release(batch.id)
+            raise
+        self.batches[batch.id] = batch
+        self.latest = batch.id
         return batch
 
     def _start(self, *, algorithm: str = "kv", oracle: str = "auto", alphabet: list[str] | None = None,
@@ -180,9 +237,8 @@ class ExperimentRegistry:
         require_mapper(self.project.store)
         checked = None
         if verify is not None:
-            checked = self._checked_model(verify, alphabet)
-            alphabet = self.get(verify).params["alphabet"]
-            bounds = self._saved_bounds(verify, bounds)
+            source = self.get(verify)
+            checked, alphabet, bounds = source.model, source.params["alphabet"], source.params.get("bounds") or []
         inputs = self.project.inputs()
         alphabet = list(alphabet) if alphabet else sorted(inputs)
         unknown = [a for a in alphabet if a not in inputs]
@@ -191,8 +247,7 @@ class ExperimentRegistry:
         # validated before the experiment starts
         prefix_length = Bounds(bounds, alphabet).prefix_length if bounds else None
         view = self.project.view(alphabet, prefix_length=prefix_length)
-        scenarios = [s["test"] for s in self.project.scenarios(for_learning=True)
-                     if all(a in alphabet for a in s["inputs"])]
+        scenarios = _scenarios_over(self.project, alphabet)
         if oracle == "auto":
             oracle = "combined" if scenarios else "random_w"
         if oracle != "random_w" and not scenarios:
@@ -240,38 +295,39 @@ class ExperimentRegistry:
         used = [experiment.params.get("seed") for experiment in self.experiments.values()]
         return next(seed for seed in count(1) if seed not in used)
 
-    def _saved_bounds(self, experiment_id: str, bounds: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-        """The bounds of the experiment that a verify experiment checks.
+    def _check_can_verify(self, experiment_id: str, *, alphabet: list[str] | None = None,
+                          bounds: list[dict[str, Any]] | None = None, oracle: str = "auto", **_: Any) -> None:
+        """Refuse to verify an experiment without a finished model, with other inputs or bounds than its own, with an
+        oracle that needs scenarios when none fits its inputs, or when the mapper or the input groups of its adapter
+        version have changed since.
 
-        :param experiment_id: The experiment whose model to check.
-        :param bounds: The bounds asked for, if any: they must be the experiment's.
-        :return: Its bounds.
-        """
-        params = self.get(experiment_id).params
-        alphabet, saved = params["alphabet"], params.get("bounds") or []
-        if bounds is not None and Bounds(bounds, alphabet).specs != Bounds(saved, alphabet).specs:
-            raise ValueError(f"verify uses {experiment_id}'s saved bounds: leave checks.bounds out")
-        return saved
-
-    def _checked_model(self, experiment_id: str, alphabet: list[str] | None) -> dict[str, Any]:
-        """The finished model a verify experiment checks, once the project answers as it did for that experiment.
-
-        :param experiment_id: The experiment whose model to check.
+        :param experiment_id: The experiment whose model to check. Its adapter version need not be loaded.
         :param alphabet: The alphabet asked for, if any: it must be the experiment's.
-        :return: The model.
+        :param bounds: The bounds asked for, if any: they must be the experiment's.
+        :param oracle: The equivalence test strategy asked for.
+        :param _: Options that hold for any experiment.
+        :return: None. Raises ValueError saying what is wrong.
         """
         experiment = self.get(experiment_id)
+        saved = experiment.params
         if not experiment.verification_ready:
             raise ValueError(f"{experiment_id} has no finished model (status {experiment.status})")
-        if alphabet and sorted(alphabet) != sorted(experiment.params["alphabet"]):
-            raise ValueError(f"verify checks {experiment_id} on its own alphabet {experiment.params['alphabet']}: "
+        if alphabet and sorted(alphabet) != sorted(saved["alphabet"]):
+            raise ValueError(f"verify checks {experiment_id} on its own alphabet {saved['alphabet']}: "
                              "leave alphabet out")
-        changed = differences(self.project, experiment)
+        if bounds is not None:
+            wanted, own = (Bounds(given, saved["alphabet"]).specs for given in (bounds, saved.get("bounds") or []))
+            if wanted != own:
+                raise ValueError(f"verify uses {experiment_id}'s saved bounds: leave checks.bounds out")
+        changed = differences(self.project, experiment, version=saved["adapter_id"])
         if changed:
             raise ValueError(f"verify needs the project to answer as it did for {experiment_id}: " + "; ".join(changed))
-        return experiment.model
+        if oracle not in ("auto", "random_w") and not _scenarios_over(self.project, saved["alphabet"],
+                                                                      saved["adapter_id"]):
+            raise ValueError(f"oracle {oracle!r} needs scenarios over the inputs of {experiment_id}, "
+                             f"{saved['alphabet']}: propose_scenarios first, or leave oracle.kind out")
 
-    def get_batch(self, batch_id: str) -> AdapterBatch:
+    def get_batch(self, batch_id: str) -> Batch:
         """Look up a batch by ID.
 
         :param batch_id: ID of a batch in this registry.

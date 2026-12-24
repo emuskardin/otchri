@@ -8,13 +8,14 @@ It also goes on behind differences. What follows one is often its consequence, s
 different things by then, but another bug can hide there. So the differences come in two parts: first those between
 implementations that had answered alike until then, and after them those that come only after an earlier difference.
 
-``compare`` confirms every difference on the implementations, see ``otchri.analysis.confirming.confirm``.
+``compare`` lists all of the first, and of the later ones those that show an answer no listed place shows. It counts the
+rest. ``compare`` also confirms every difference on the implementations, see ``otchri.analysis.confirming.confirm``.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
 
@@ -42,6 +43,8 @@ class Difference:
     word: list[str]
     answers: dict[str, str]  # the output to the last input, by model name
     first: bool  # models that differ here have answered alike until then
+    # whose answer it shows, in which state and to which input: (model name, state ID, input)
+    shows: frozenset[tuple[str, str, str]] = field(default=frozenset(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,7 @@ class _Disagreement:
 
     word: list[str]
     answers: dict[str, str]
+    shows: frozenset[tuple[str, str, str]]  # see Difference
     first: set[_Pair]  # the pairs that had answered alike until then
     later: set[_Pair]  # the pairs that had differed before
 
@@ -106,7 +110,9 @@ def _disagreements(names: list[str], start: tuple[MealyState, ...], inputs: list
             if len(set(outputs)) > 1:
                 first, later = _differing_pairs(here, letter, outputs)
                 word = [*_backtrack(came_from, here), letter]
-                found.append(_Disagreement(word, dict(zip(names, outputs, strict=True)), first, later))
+                shows = frozenset((name, state.state_id, letter)
+                                  for name, state in zip(names, here.states, strict=True))
+                found.append(_Disagreement(word, dict(zip(names, outputs, strict=True)), shows, first, later))
             following = _Reached(tuple(state.transitions[letter] for state in here.states),
                                  _numbered(list(zip(here.histories, outputs, strict=True))))
             if following not in came_from:
@@ -144,7 +150,7 @@ def _without_repeats(disagreements: list[_Disagreement]) -> list[Difference]:
     listed, rest, shown = [], [], set()
     for one in disagreements:
         if one.first - shown:
-            listed.append(Difference(one.word, one.answers, first=True))
+            listed.append(Difference(one.word, one.answers, first=True, shows=one.shows))
             shown |= one.first
         else:
             rest.append(one)
@@ -156,7 +162,7 @@ def _without_repeats(disagreements: list[_Disagreement]) -> list[Difference]:
     for one in rest:
         pairs = one.first | one.later
         if pairs - shown:
-            listed.append(Difference(one.word, one.answers, first=False))
+            listed.append(Difference(one.word, one.answers, first=False, shows=one.shows))
             shown |= pairs
     return listed
 
@@ -211,12 +217,13 @@ def compare(project: Project, learned: dict[str, Learned], limit: int) -> dict[s
     :param project: The project.
     :param learned: The models by experiment ID.
     :param limit: Most differences to confirm and to list.
-    :return: Whether the models are equivalent on their shared inputs, and the differences to judge, see
-        ``confirm_places``.
+    :return: Whether the models are equivalent on their shared inputs, the differences to judge, see
+        ``confirm_places``, and how many ``only_repeat_answers``, see ``_with_new_answers``.
     """
     models = {experiment_id: one.model for experiment_id, one in learned.items()}
     predictors = {experiment_id: Predictor(project, one.params, one.model) for experiment_id, one in learned.items()}
-    places = [_place(learned, predictors, difference) for difference in find_differences(models)]
+    differences = find_differences(models)
+    places = _with_new_answers([(difference, _place(learned, predictors, difference)) for difference in differences])
     shared = shared_inputs(models)
     result = {"equivalent": not places,
               "implementations": {experiment_id: one.implementation for experiment_id, one in learned.items()},
@@ -224,7 +231,28 @@ def compare(project: Project, learned: dict[str, Learned], limit: int) -> dict[s
     not_shared = {letter for model in models.values() for letter in model["inputs"]} - set(shared)
     if not_shared:
         result["inputs_not_compared"] = sorted(not_shared)
+    if len(places) < len(differences):
+        result["only_repeat_answers"] = len(differences) - len(places)
     return result | confirm_places(project, places, limit)
+
+
+def _with_new_answers(differences: list[tuple[Difference, Found]]) -> list[Found]:
+    """Leave out the later differences that show nothing new.
+
+    Once implementations have answered differently, they are in states that need not correspond, and nearly every
+    combination of these states differs in something. An answer is one implementation, in one state, to one input. A
+    later difference is listed when it shows an answer that no listed place shows.
+
+    :param differences: Every difference with its place, the first ones in front.
+    :return: The places of all first differences, and of the later ones with a new answer.
+    """
+    listed, shown = [], set()
+    for difference, place in differences:
+        if difference.first or difference.shows - shown:
+            listed.append(place)
+            if not place.unsendable:  # what cannot be sent shows nothing
+                shown |= difference.shows
+    return listed
 
 
 def _place(learned: dict[str, Learned], predictors: dict[str, Predictor], difference: Difference) -> Found:

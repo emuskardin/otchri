@@ -214,6 +214,8 @@ def register(t: Tools) -> None:
             "place has its `word` and a `suspected_bug`, a `model_error` or `not_confirmed`, as in check_model. The "
             "first differences come first. A place with `after_a_difference` comes only after the implementations have "
             "answered differently earlier in the word: often a consequence of that, but another bug can hide there. "
+            "Of these, only those are listed that show an answer (of one implementation, in one state, to one input) "
+            "that no listed place shows; `only_repeat_answers` counts the others. "
             "A call sends and lists at most `limit` places; `to_judge` counts all without a category. Judge them with "
             "judge_suspected_bug and repeat the call until `to_judge` is 0.")
     def compare_models(experiment_ids: list[str], limit: int = 20) -> dict[str, Any]:

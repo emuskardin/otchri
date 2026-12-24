@@ -39,6 +39,10 @@ CALLS = {
                                                    "oracle": {"walks_per_state": 5, "seed": 5}}),
     "verify": lambda path,
          ids: ("start_learning", {"verify": ids["experiment"], "oracle": {"walks_per_state": 3, "seed": 7}}),
+    "verify on another": lambda path, ids: ("start_learning", {"verify": ids["experiments"][0],
+                                                               "oracle": {"walks_per_state": 3, "seed": 7}}),
+    "verify both": lambda path, ids: ("start_learning", {"verify": ids["experiments"],
+                                                         "oracle": {"walks_per_state": 3, "seed": 7}}),
     "batch": lambda path, ids: ("start_learning", {
         "alphabet": ["left"], "oracle": {"walks_per_state": 0},
         "adapters": [{"path": path("wider.py")}, {"path": path("base.py")}]}),
@@ -137,7 +141,7 @@ async def scenario(prepared, ids, every_step, case, folder):
                 again = await live.call(tool, **arguments)
                 assert again.ok, again.text
                 # once every test of a verify is stored, the same verify sends nothing, and must say so
-                nothing_sent = call == "verify" and again.data["system_queries"] == 0
+                nothing_sent = call in ("verify", "verify on another") and again.data["system_queries"] == 0
                 assert again.data.get("status") == ("not_tested" if nothing_sent else outcome), again.text
             now = await live.state()
             # experiments and fuzz errors that the fault ended stay on record
