@@ -28,7 +28,7 @@ As in the original, learn one model per feature set rather than one model of eve
 - branches: create_f0, change_f0, delete_f0, add_f0, commit, create_branch, checkout_branch, checkout_master
 
 For each feature set, learn the command line interface, then the GitPython adapter with the same alphabet and
-mapper, and compare the two models with compare_models. Replay each difference on both interfaces with run_word and
+mapper, and compare the two models with compare_models. Replay each difference on both interfaces with query_sul and
 explain it. Write your files in {WORK} and always pass absolute paths to otchri.
 Finish with a short report: per feature set, the size of both models and each confirmed difference with its input
 sequence and the outputs of both interfaces.

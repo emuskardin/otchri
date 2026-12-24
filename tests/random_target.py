@@ -124,6 +124,22 @@ class Machine:
         :return: The machine over those inputs alone."""
         return Machine(self.initial, {state: {name: row[name] for name in inputs} for state, row in self.table.items()})
 
+    def states(self):
+        """:return: Each state with the first one that behaves the same: a learned model has one state for both."""
+        first = {}
+        for state in self.table:
+            first[state] = next((other for other in first if first[other] == other
+                                 and difference(self, self, start=state, other_start=other) is None), state)
+        return first
+
+    def after(self, word):
+        """:param word: Input letters.
+        :return: The state a word from the initial state ends in."""
+        state = self.initial
+        for letter in word:
+            state = self.table[state][letter][0]
+        return state
+
     def shortest(self, wanted):
         """Search the machine breadth first.
 

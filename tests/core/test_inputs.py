@@ -47,7 +47,7 @@ def test_spelling_errors():
         ab.resolve("fly(qty=one)")
     with pytest.raises(ValueError, match="'size' has no class"):
         ab.resolve("put(size=one)")
-    with pytest.raises(ValueError, match=r"'one~long' is a fuzzed value, not a class; run_word\(candidate="):
+    with pytest.raises(ValueError, match=r"'one~long' is a fuzzed value, not a class; query_sul\(suspected_bug="):
         ab.resolve("put(qty=one~long)")
     with pytest.raises(ValueError, match="no parameter classes to split"):
         ab.split("look", None)
@@ -192,3 +192,9 @@ def test_a_class_in_brackets_before_a_split_names_the_concrete_spelling():
     # Before put is split, put[zero] is not an input: the error spells the concrete input with that class.
     with pytest.raises(ValueError, match=r"unknown input 'put\[zero\]'.*spell it put\(qty=zero\)"):
         _ab().resolve("put[zero]")
+
+
+def test_a_value_with_a_line_break_is_refused_as_a_class():
+    # The value is no declared class: the error names the parameter and its classes, not an unknown input.
+    with pytest.raises(ValueError, match="'qty' has no class .*'one', 'many', 'zero', 'negative'"):
+        _ab().resolve("put(qty=two\nlines)")

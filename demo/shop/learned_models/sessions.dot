@@ -1,0 +1,8 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="add_item / 401 unauthenticated\nlogin[wrong_pw] / 401 invalid_credentials\nlogout / 401 unauthenticated\norders / 401 unauthenticated"];
+  s0 -> s1 [label="login[valid] / 200 signed_in"];
+  s1 -> s1 [label="add_item / 201 cart\nlogin[valid] / 200 signed_in\nlogin[wrong_pw] / 401 invalid_credentials\nlogout / 200 signed_out\norders / 200 orders:none"];
+}

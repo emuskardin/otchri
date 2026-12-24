@@ -1,6 +1,7 @@
 """Random sequences of MCP calls, switches on the target and restarts, with what Otchri promises checked after each."""
 
 import random
+import re
 
 from live_session import CHANGES, LiveSession, changed
 from random_target import MAPPERS, Target
@@ -9,6 +10,7 @@ from seeds import run_seeds
 TIMEOUT = 5  # seconds a worker may take to answer
 LENGTH = 40  # calls in a session, after its setup
 ADAPTERS = ("base.py", "same.py", "other.py", "wider.py", "narrow.py")
+CATEGORIES = ("bug", "underspecification", "intended", "abstraction_error", "unclear")
 BUDGET = {"max_queries": "queries", "max_steps": "steps", "max_wall_s": "wall_s"}
 
 
@@ -23,8 +25,9 @@ class Session:
         self.live = LiveSession(folder / "project", timeout=TIMEOUT)
         self.mappers: dict[str, str] = {}  # mapper ID -> file name
         self.groups: dict[str, dict] = {}  # adapter ID -> its groups when it was last current
-        self.links: dict[str, set[str]] = {}  # entry ID -> candidates it was recorded from
-        self.shown: set[str] = set()  # candidates that a run has shown
+        self.judged: dict[str, tuple[str, str]] = {}  # suspected bug ID -> its category and reason
+        self.same_as: dict[str, str] = {}  # suspected bug ID -> the one whose judgment it follows
+        self.checked: set[str] = set()  # suspected bugs known to be what the machine does
         self.faults: set[str] = set()  # `adapter` and `mapper` while they fail
 
     def path(self, file):
@@ -80,24 +83,91 @@ class Session:
             follow(arguments, reply, before, used)
         if now["adapter"]:
             self.groups[now["adapter"]] = now["groups"]
-        self.check_decisions()
+        self.check_suspected_bugs()
 
-    def check_decisions(self):
-        """Findings rest on runs, and the status of a candidate follows the entries recorded from it."""
-        kinds = {entry["id"]: entry["kind"] for entry in self.now["findings"]}
-        for entry, candidates in self.links.items():
-            assert kinds[entry] != "finding" or not candidates or candidates & self.shown, f"no run has shown {entry}"
-        for candidate in self.now["candidates"]:
-            cid, status = candidate["id"], candidate["status"]
-            entries = [entry for entry, linked in self.links.items() if cid in linked]
-            standing = [entry for entry in entries if kinds[entry] != "retracted"]
-            assert (status == "recorded") == bool(standing), f"{cid} is {status}, its standing entries: {standing}"
-            if standing:
-                assert candidate["finding"] in standing
-            elif entries:
-                assert status == "dismissed", f"{cid} is {status}, and every entry from it is retracted"
-            assert status != "reproduced" or cid in self.shown
-            assert status not in ("open", "not_reproduced") or cid not in self.shown
+    def check_suspected_bugs(self):
+        """The machine does what a suspected bug says, and only a judgment gives it a category."""
+        for bug in self.now["suspected_bugs"]:
+            bug_id = bug["id"]
+            if bug_id not in self.checked:
+                for query in self.live.project.suspected_bugs.get(bug_id)["queries"]:
+                    given = [step or {} for step in query.get("values") or [None] * len(query["steps"])]
+                    steps = [(action, combo | value)
+                             for (action, combo), value in zip(query["steps"], given, strict=True)]
+                    possible = self.possible(query["adapter_id"], query["mapper_id"], steps, len(query["outputs"]))
+                    assert query["outputs"] in possible, f"the machine never does {query}"
+                self.checked.add(bug_id)
+            original = bug_id
+            while original in self.same_as:
+                original = self.same_as[original]
+            assert (bug["category"], bug.get("reason")) == self.judged.get(original, (None, None)), bug
+            assert bug.get("same_as") == self.same_as.get(bug_id)
+
+    def possible(self, adapter_id, mapper_id, steps, length):
+        """What an adapter version can answer to concrete steps, with the target changed and not.
+
+        :param adapter_id: Adapter version.
+        :param mapper_id: Mapper version.
+        :param steps: Action and class or value by parameter, per step.
+        :param length: Steps that were answered.
+        :return: The mapped outputs of both machines.
+        """
+        classes, mapping = self.target.classes, MAPPERS[self.mappers[mapper_id]][1]
+        letters = [classes.get(given["kind"], classes["a"]) if action == "send" else action for action, given in steps]
+        return [[mapping.get(output) for output in machine.outputs(letters[:length])]
+                for machine in self.target.machines]
+
+    def after_check_model(self, arguments, reply, before, used):
+        """A verdict says what the system showed of the violations in the model."""
+        if not reply.ok:
+            return
+        places = self.check_places(arguments, reply)
+        if arguments["kind"] == "never":
+            saved = sum("suspected_bug" in place for place in places) + sum(reply.data.get("judged", {}).values())
+            outdated = reply.data.get("not_seen_last_time", [])  # the system did not do these when they were last sent
+            marked = {bug["id"] for bug in self.now["suspected_bugs"] if bug.get("not_seen_last_time")}
+            assert set(outdated) <= marked
+            assert not marked & {place.get("suspected_bug") for place in places} - set(outdated)
+            shown = saved > len(outdated)
+            assert reply.data["holds"] == (True if "found" not in reply.data else False if shown else None)
+
+    def after_compare_models(self, arguments, reply, before, used):
+        """Models are equivalent when no difference is to judge or judged."""
+        if reply.ok:
+            self.check_places(arguments, reply)
+            assert reply.data["equivalent"] == (not reply.data["to_judge"] and "judged" not in reply.data)
+            assert all(len(group["answers"]) > 1 for group in reply.data["found"])
+
+    def check_places(self, arguments, reply):
+        """What a check lists is to judge, listed once, and counted.
+
+        :param arguments: The arguments of the call.
+        :param reply: The reply.
+        :return: The listed places.
+        """
+        places = [place for group in reply.data.get("found", []) for place in group["places"]]
+        if "to_judge" in reply.data:
+            assert len(places) == min(reply.data["to_judge"], arguments["limit"])
+        categories = {bug["id"]: bug["category"] for bug in self.now["suspected_bugs"]}
+        listed = [place["suspected_bug"] for place in places if "suspected_bug" in place]
+        assert len(set(listed)) == len(listed) and all(categories[bug_id] is None for bug_id in listed)
+        self.check_outcomes(places)
+        return places
+
+    def check_outcomes(self, outcomes):
+        """What a check found is a suspected bug, an error of the model, or could not be sent for a reason."""
+        experiments = {experiment["experiment_id"]: experiment for experiment in self.now["experiments"]}
+        for outcome in outcomes:
+            (kind,) = {"suspected_bug", "model_error", "not_confirmed"} & outcome.keys()
+            if kind == "model_error":  # the machine gives the observed outputs, and not the predicted ones
+                error = outcome["model_error"]
+                experiment = experiments[error["experiment_id"]]
+                steps = [(action, {"kind": given.removeprefix("kind=").rstrip(")")}) for action, _, given in
+                         (step.partition("(") for step in error["sent"])]
+                possible = self.possible(experiment["adapter_id"], experiment["mapper_id"], steps, len(steps))
+                assert error["observed"] in possible and error["observed"] != error["predicted"]
+            elif kind == "not_confirmed" and not self.faults and not self.now["limits"]:
+                assert re.search("same adapter version|same raw observations", outcome["not_confirmed"]), outcome
 
     def after_set_budget(self, arguments, reply, before, used):
         """Only a limit that was given changes: null removes it, and a negative one is refused."""
@@ -130,11 +200,11 @@ class Session:
         if reply.ok:
             assert self.now["inputs"] == sorted(reply.data["inputs"])
 
-    def after_run_word(self, arguments, reply, before, used):
-        """A word gives the outputs of the machine, and a replay says whether this run showed the candidate."""
-        if "candidate" in arguments:
+    def after_query_sul(self, arguments, reply, before, used):
+        """A word gives the outputs of the machine."""
+        if "suspected_bug" in arguments:
             if reply.ok:
-                self.after_replay(arguments["candidate"], reply, before)
+                self.after_sending_again(arguments["suspected_bug"], reply, before)
             return
         word, limits = arguments["inputs"], before["limits"]
         if "unknown" in word or not before["adapter"]:
@@ -153,64 +223,58 @@ class Session:
             for step, output in zip(steps, outputs, strict=True):
                 if "output" in step:
                     assert step["output"] == mapping[output]
-                else:  # no mapper, or one that fails on this run
+                else:  # no mapper, or one that fails on this query
                     assert step["raw"]["output"] == output
 
-    def after_replay(self, cid, reply, before):
-        """A replay reports this run, keeps a decision, and moves an undecided candidate by what it saw."""
-        candidate = next(c for c in before["candidates"] if c["id"] == cid)
-        # a candidate from fuzzing can expect its run to fail
-        matched = all(run["observed"] == run["expected"] and ("error" in run) == bool(expected.get("error"))
-                      for run, expected in zip(reply.data["runs"], candidate["expect"], strict=True))
-        if matched:
-            self.shown.add(cid)
-        assert reply.data.get("matches", matched) == matched, reply.text
-        assert matched or "The system shows it" not in reply.data.get("next", ""), reply.text
-        old = candidate["status"]
-        undecided = old in ("open", "not_reproduced")
-        assert reply.data["status"] == (("reproduced" if matched else "not_reproduced") if undecided else old)
+    def after_sending_again(self, bug_id, reply, before):
+        """Sending a suspected bug again counts whether the system did it, and keeps the category."""
+        bug = next(bug for bug in before["suspected_bugs"] if bug["id"] == bug_id)
+        # a suspected bug from fuzzing can expect its query to fail
+        matches = all(query["observed"] == query["expected"] and ("error" in query) == bool(expected.get("error"))
+                      for query, expected in zip(reply.data["queries"], bug["queries"], strict=True))
+        if reply.data["matches"] is None:  # a query failed before it could show it: nothing is counted
+            assert any("error" in query and len(query["observed"]) < len(query["expected"])
+                       for query in reply.data["queries"]), reply.text
+            assert reply.data["seen"] == bug["seen"]
+            return
+        assert reply.data["matches"] == matches, reply.text
+        assert reply.data["category"] == bug["category"]
+        shown, sent = (int(word) for word in bug["seen"].split() if word.isdigit())
+        assert reply.data["seen"] == f"{shown + matches} of {sent + 1} times"
 
-    def after_record_finding(self, arguments, reply, before, used):
-        """A candidate becomes a finding exactly when a run has shown it; an update keeps what it does not give."""
-        given, eid = arguments.get("candidate_id"), arguments.get("id")
-        known = {c["id"] for c in before["candidates"]}
-        old = next((entry for entry in before["findings"] if entry["id"] == eid), None)
-        if isinstance(given, str) and given in known and eid is None and arguments.get("kind") in (None, "finding"):
-            assert reply.ok == (given in self.shown), reply.text
+    def after_judge_suspected_bug(self, arguments, reply, before, used):
+        """A judgment that makes sense is saved for every suspected bug it names, and says what is left."""
+        ids, same_as, category = arguments.get("suspected_bug"), arguments.get("same_as"), arguments.get("category")
+        if ids is not None:
+            ids = [ids] if isinstance(ids, str) else ids
+            assert reply.ok == self.makes_sense(ids, category, same_as, before), reply.text
         if not reply.ok:
             return
-        if "dismissed" in reply.data:
-            wanted = [given] if isinstance(given, str) else given
-            after = {entry["id"]: entry["kind"] for entry in self.now["findings"]}
-            retracted = [entry["id"] for entry in before["findings"]
-                         if entry["kind"] != "retracted" and after[entry["id"]] == "retracted"]
-            assert sorted(reply.data.get("retracted_findings", [])) == sorted(retracted)
-            statuses = {c["id"]: c["status"] for c in self.now["candidates"]}
-            assert set(wanted) <= set(reply.data["dismissed"])
-            assert all(statuses[cid] == "dismissed" for cid in reply.data["dismissed"])
-            return
-        entry = next(entry for entry in self.now["findings"] if entry["id"] == reply.data["id"])
-        self.links.setdefault(entry["id"], set())
-        if given is not None:
-            self.links[entry["id"]].add(given)
-        if old is not None:
-            for field in {"title", "detail", "inputs", "jobs", "runs"} - set(arguments):
-                if given is None:
-                    assert entry.get(field) == old.get(field), f"{field} was not given"
-                elif field in ("jobs", "runs"):
-                    assert set(old.get(field, ())) <= set(entry.get(field, ())), f"{field} lost evidence"
+        ids = ids or reply.data["judged"]
+        for bug_id in ids:
+            if same_as is not None:
+                self.same_as[bug_id] = same_as
+            else:
+                self.judged[bug_id] = category, arguments["reason"]
+                self.same_as.pop(bug_id, None)
+        assert reply.data["to_judge"] == sum(bug["category"] is None for bug in self.now["suspected_bugs"])
+
+    def makes_sense(self, ids, category, same_as, before):
+        """:return: Whether suspected bugs can get a category, or the judgment of another one."""
+        categories = {bug["id"]: bug["category"] for bug in before["suspected_bugs"]}
+        if not set(ids) <= categories.keys():
+            return False
+        if same_as is None:
+            return category in CATEGORIES
+        followed = [same_as]
+        while followed[-1] in self.same_as:
+            followed.append(self.same_as[followed[-1]])
+        return category is None and categories.get(same_as) is not None and not set(followed) & set(ids)
 
     def after_start_learning(self, arguments, reply, before, used):
-        """A job that finds evidence for a candidate has shown it. Only a job that asked the system verifies a model."""
+        """Only an experiment that asked the system verifies a model."""
         if "verify" in arguments and reply.ok and reply.data["status"] in ("verified", "not_tested"):
             assert (reply.data["status"] == "verified") == (reply.data["system_queries"] > 0), reply.text
-        old = {c["id"]: c["run_ids"] for c in before["candidates"]}
-        self.shown |= {c["id"] for c in self.now["candidates"] if len(c["run_ids"]) > len(old.get(c["id"], ()))}
-
-    def after_fuzz_values(self, arguments, reply, before, used):
-        """A deviation that was sent again and came back has been shown."""
-        groups = [g for name in ("deviations", "errors", "other_class") for g in (reply.data or {}).get(name, ())]
-        self.shown |= {g["candidate"] for g in groups if "candidate" in g and g["example"].get("reproduced")}
 
 
 # -- the operations: each draws a tool and its arguments from what the session has now -----------------------------
@@ -254,12 +318,12 @@ def input_partitioning(session, rng):
     return "input_partitioning", arguments
 
 
-def run_word(session, rng):
-    return "run_word", {"inputs": word_of(session, rng, 5)}
+def query_sul(session, rng):
+    return "query_sul", {"inputs": word_of(session, rng, 5)}
 
 
-def replay(session, rng):
-    return "run_word", {"candidate": some(rng, [c["id"] for c in session.now["candidates"]], "c99")}
+def send_again(session, rng):
+    return "query_sul", {"suspected_bug": some(rng, [c["id"] for c in session.now["suspected_bugs"]], "b99")}
 
 
 def set_budget(session, rng):
@@ -269,16 +333,20 @@ def set_budget(session, rng):
                                max_wall_s=rng.choice([None, None, 0, 1000]))
 
 
-def record_finding(session, rng):
-    candidates = [c["id"] for c in session.now["candidates"]]
-    kind = rng.choice(["finding", "finding", "note", "question", "retracted", "retracted", "rumour"])
-    arguments = maybe(rng, 0.5, kind=kind, id=some(rng, [f["id"] for f in session.now["findings"]], "f99"))
-    arguments |= maybe(rng, 0.3, title=f"title {rng.randint(0, 9)}", detail=f"detail {rng.randint(0, 9)}")
-    if rng.random() < 0.7:
-        arguments["candidate_id"] = some(rng, candidates, "c99")
-        if kind == "retracted" and rng.random() < 0.3 and candidates:
-            arguments["candidate_id"] = rng.sample(candidates, k=rng.randint(1, len(candidates)))
-    return "record_finding", arguments
+def judge_suspected_bug(session, rng):
+    known = [bug["id"] for bug in session.now["suspected_bugs"]]
+    arguments = {"reason": f"reason {rng.randint(0, 9)}"} | maybe(rng, 0.3, title=f"title {rng.randint(0, 9)}")
+    if rng.random() < 0.1:
+        arguments["query_id"] = rng.randint(1, 60)
+    elif known and rng.random() < 0.3:
+        arguments["suspected_bug"] = rng.sample(known, k=rng.randint(1, len(known)))
+    else:
+        arguments["suspected_bug"] = some(rng, known, "b99")
+    if rng.random() < 0.3:
+        arguments["same_as"] = some(rng, known, "b99")
+    if "same_as" not in arguments or rng.random() < 0.1:
+        arguments["category"] = some(rng, CATEGORIES, "rumour")
+    return "judge_suspected_bug", arguments
 
 
 def propose_scenarios(session, rng):
@@ -286,9 +354,11 @@ def propose_scenarios(session, rng):
     return "propose_scenarios", {"scenarios": [{"inputs": word} for word in words]}
 
 
-def job_of(session, rng):
-    """A job, the latest by default."""
-    return maybe(rng, 0.6, job_id=some(rng, [job["job_id"] for job in session.now["jobs"]], "job_unknown"))
+def experiment_of(session, rng):
+    """An experiment, the latest by default."""
+    return maybe(rng, 0.6,
+                 experiment_id=some(rng, [experiment["experiment_id"] for experiment in session.now["experiments"]],
+                                    "experiment_unknown"))
 
 
 def start_learning(session, rng):
@@ -296,7 +366,7 @@ def start_learning(session, rng):
     arguments = {"algorithm": rng.choice(["kv", "lsharp"]), "oracle": {"walks_per_state": rng.randint(0, 2)}}
     match rng.randint(0, 5):
         case 0:
-            arguments |= {"verify": job_of(session, random.Random(0)).get("job_id", "job_unknown")}
+            arguments |= {"verify": experiment_of(session, random.Random(0)).get("experiment_id", "experiment_unknown")}
         case 1:
             arguments |= {"adapters": [{"path": session.path(rng.choice(ADAPTERS))} for _ in range(2)]}
         case 2:
@@ -307,20 +377,21 @@ def start_learning(session, rng):
 
 
 def event(session, rng):
-    """A pattern for check_model: few of them, so that checks find the same candidates again."""
+    """A pattern for check_model: few of them, so that checks find the same suspected bugs again."""
     return rng.choice(["^left / ", "^right / ", " / (low|LOW)$", " / (high|HIGH|other)$"])
 
 
 def check_model(session, rng):
-    match rng.randint(0, 3):
-        case 0:
-            return "check_model", {"kind": "suspicious", "error": "high|HIGH|other"} | job_of(session, rng)
-        case 1:
-            jobs = [job["job_id"] for job in session.now["jobs"]]
-            return "check_model", {"kind": "equivalent", "other_job": some(rng, jobs, "job_unknown"),
-                                   "limit": 2} | job_of(session, rng)
-        case _:
-            return "check_model", {"kind": "never", "target": event(session, rng)} | job_of(session, rng)
+    arguments = {"limit": 2} | experiment_of(session, rng)
+    if rng.random() < 0.3:
+        return "check_model", {"kind": "suspicious", "error": "high|HIGH|other"} | arguments
+    return "check_model", {"kind": "never", "target": event(session, rng)} | arguments
+
+
+def compare_models(session, rng):
+    experiments = [experiment["experiment_id"] for experiment in session.now["experiments"]]
+    chosen = [some(rng, experiments, "experiment_unknown") for _ in range(rng.randint(2, 3))]
+    return "compare_models", {"experiment_ids": chosen, "limit": 2}
 
 
 def probe(session, rng):
@@ -330,16 +401,18 @@ def probe(session, rng):
 
 
 def fuzz_values(session, rng):
-    return "fuzz_values", {"mutations": ["empty"], "values": {"kind": ["a", "z"]}, "max_runs": 6} | job_of(session, rng)
+    return "fuzz_values", {"mutations": ["empty"], "values": {"kind": ["a", "z"]},
+                           "max_queries": 6} | experiment_of(session, rng)
 
 
 def read(session, rng):
     """A tool that only reads: it must change nothing."""
-    job = job_of(session, rng)
-    return rng.choice([("observations", {}), ("runs", {}), ("runs", {"run_id": rng.randint(1, 60)}),
-                       ("job_status", job | {"verbose": True}), ("get_hypothesis", job),
-                       ("query_model", job | {"kind": "predict", "inputs": word_of(session, rng, 4)}),
-                       ("diagnose_growth", job | {"confirm": False}), ("diagnose_growth", job), ("stop_job", job)])
+    experiment = experiment_of(session, rng)
+    return rng.choice([("observations", {}), ("queries", {}), ("queries", {"query_id": rng.randint(1, 60)}),
+                       ("experiment_status", experiment | {"verbose": True}), ("get_hypothesis", experiment),
+                       ("query_model", experiment | {"kind": "predict", "inputs": word_of(session, rng, 4)}),
+                       ("diagnose_growth", experiment | {"confirm": False}), ("diagnose_growth", experiment),
+                       ("stop_experiment", experiment)])
 
 
 def switch(session, rng):
@@ -353,17 +426,18 @@ def switch(session, rng):
 OPERATIONS = {  # how often each is drawn, and how
     "set_input_adapter": (4, set_input_adapter), "set_output_mapper": (3, set_output_mapper),
     "input_partitioning": (3, input_partitioning),
-    "run_word": (4, run_word), "replay": (8, replay), "set_budget": (4, set_budget),
-    "record_finding": (16, record_finding), "propose_scenarios": (1, propose_scenarios),
-    "start_learning": (4, start_learning), "check_model": (6, check_model), "probe": (1, probe),
+    "query_sul": (4, query_sul), "send again": (8, send_again), "set_budget": (4, set_budget),
+    "judge_suspected_bug": (12, judge_suspected_bug), "propose_scenarios": (1, propose_scenarios),
+    "start_learning": (4, start_learning), "check_model": (6, check_model), "compare_models": (4, compare_models),
+    "probe": (1, probe),
     "fuzz_values": (1, fuzz_values), "read": (4, read), "switch": (5, switch),
     "restart": (2, lambda session, rng: ("restart", {})),
-    # the setup of most sessions, so that they start with a model and its candidates
+    # the setup of most sessions, so that they start with a model and its suspected bugs
     "load base": (0, lambda session, rng: ("set_input_adapter", {"path": session.path("base.py")})),
     "map plain": (0, lambda session, rng: ("set_output_mapper", {"path": session.path("plain.py")})),
     "split send": (0, lambda session, rng: ("input_partitioning", {"split": "send"})),
     "learn all": (0, lambda session, rng: ("start_learning", {"oracle": {"walks_per_state": 2}})),
-    "check low": (0, lambda session, rng: ("check_model", {"kind": "never", "target": " / low$"})),
+    "check low": (0, lambda session, rng: ("check_model", {"kind": "never", "target": " / low$", "limit": 2})),
 }
 SETUP = ["load base", "map plain", "split send", "learn all", "check low"]
 

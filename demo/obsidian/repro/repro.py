@@ -7,7 +7,7 @@ tool calls, and checks the vault on disk. It prints BUG when the server still be
     unshare -rn sh -c 'ip link set lo up && exec "$0" "$@"' .venv/bin/python demo/obsidian/repro/repro.py
 
 The servers are the ones demo/obsidian/record.sh installs (pinned versions) into demo/obsidian/project/servers;
---servers points elsewhere, e.g. at a checkout you are fixing. `--case NAME` runs one case.
+--servers points elsewhere. `--case NAME` runs one case.
 """
 
 from __future__ import annotations

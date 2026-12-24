@@ -5,7 +5,7 @@ from conftest import mealy
 
 from otchri.analysis.model import run
 from otchri.analysis.structure import compare_histories, suspicious
-from otchri.learning.heuristics.bounds import BOUNDED, Bounds
+from otchri.core.bounds import BOUNDED, Bounds
 
 # A transaction: put works inside it; a failed put aborts it when ABORTS, and nothing works until end.
 ROWS = [("idle", "begin", "ok", "open"), ("idle", "put", "err no_txn", "idle"), ("idle", "end", "ok", "idle"),
@@ -25,7 +25,7 @@ def test_an_error_that_changes_the_state_is_reported():
     assert suspicious(SAFE)["entries"] == []
     (entry,) = suspicious(ABORTS)["entries"]
     assert (entry["rule"], entry["input"], entry["states"], entry["of"]) == ("error_changes_state", "put", 1, 3)
-    example = entry["example"]
+    (example,) = entry["places"]
     assert example["word"] == ["begin", "put", "put"] and example["compare_with"] == ["begin", "put"]
     assert example["then"] == ["put"]
     assert (example["outputs_after_word"], example["outputs_after_compare_with"]) == (["err aborted"],
@@ -39,7 +39,7 @@ def test_a_successful_repeat_that_changes_the_state_is_reported():
         state["access"] = ["add"] * depth
     res = suspicious(cart)
     assert [(e["rule"], e["input"], e["states"], e["of"]) for e in res["entries"]] == [("repeat_differs", "add", 1, 3)]
-    assert res["entries"][0]["example"]["word"] == ["add", "add"] and res["error_outputs"] == []
+    assert res["entries"][0]["places"][0]["word"] == ["add", "add"] and res["error_outputs"] == []
     # 'full' is this model's error, which the default pattern does not know: the result says no error was tested
     assert "no error was tested" in res["note"] and "['full', 'ok']" in res["note"]
     assert "note" not in suspicious(cart, error="^full$")
@@ -68,10 +68,12 @@ def test_history_replay_omits_inputs_skipped_by_the_bound(with_bounds, blocked_o
     bounds = Bounds([{"up": ["inc"], "max": 1}]) if with_bounds else None
 
     result = compare_histories(bounded, ["inc", "inc"], [], bounds=bounds)
-    assert result["then"] == ["read"]
-    assert result["replay"] == [["inc", "read"], ["read"]]
-    observed = [run(actual, word)["steps"][-1]["output"] for word in result["replay"]]
-    assert observed == [*result["outputs_a"], *result["outputs_b"]] == ["odd", "even"]
+    first = result["differences"][0]
+    assert first["then"] == ["read"]
+    assert first["words"] == [["inc", "read"], ["read"]]
+    for difference in result["differences"]:
+        observed = [run(actual, word)["steps"][-1]["output"] for word in difference["words"]]
+        assert observed == [difference["output_a"], difference["output_b"]] == ["odd", "even"]
 
 
 def test_deep_states_reached_by_interchangeable_inputs_are_compared_quickly():
@@ -82,7 +84,7 @@ def test_deep_states_reached_by_interchangeable_inputs_are_compared_quickly():
     for depth, state in enumerate(cart["states"]):
         state["access"] = ["add0"] * depth
     assert [e["states"] for e in suspicious(cart)["entries"]] == [29] * 3
-    assert len(compare_histories(cart, ["add0"], [])["then"]) == 30
+    assert len(compare_histories(cart, ["add0"], [])["differences"][0]["then"]) == 30
 
 
 @pytest.mark.parametrize("output", ["409_conflict", "409 conflict", "500"])
@@ -109,13 +111,31 @@ def test_error_pattern_is_configurable_and_checked():
         suspicious(model, error="(")
 
 
+def test_everything_that_differs_after_two_histories_is_found():
+    # Logging out keeps the cart, which is harmless, and the right to pay, which is not. Both are listed, and so is what
+    # differs only after a word that had a difference already.
+    login, logout = ("login", "ok", "in"), ("logout", "ok", "out")
+    rows = {"new": [login, ("logout", "ok", "new"), ("cart", "empty", "new"), ("pay", "denied", "new")],
+            "in": [login, logout, ("cart", "1 item", "in"), ("pay", "paid", "paid")],
+            "out": [login, logout, ("cart", "1 item", "out"), ("pay", "paid", "paid")],
+            "paid": [login, ("logout", "ok", "paid"), ("cart", "gone", "paid"), ("pay", "twice", "paid")]}
+    model = mealy("new", [(state, *row) for state, answers in rows.items() for row in answers])
+    result = compare_histories(model, ["login", "logout"], [])
+    assert result["same_state"] is False
+    assert [(one["then"], one["output_a"], one["output_b"]) for one in result["differences"] if one["first"]] == [
+        (["cart"], "1 item", "empty"), (["pay"], "paid", "denied")]
+    assert [(one["then"], one["output_a"], one["output_b"]) for one in result["differences"] if not one["first"]] == [
+        (["pay", "cart"], "gone", "empty"), (["pay", "pay"], "twice", "denied")]
+    assert result["differences"][1]["words"] == [["login", "logout", "pay"], ["pay"]]
+
+
 def test_histories_are_compared_by_behaviour():
     # An ended transaction equals a fresh start; an aborted one differs, with both full words to replay.
     assert compare_histories(ABORTS, ["begin", "put", "end"], []) == {"same_state": True, "state_a": "idle",
-                                                                      "state_b": "idle"}
+                                                                      "state_b": "idle", "differences": []}
     res = compare_histories(ABORTS, ["put", "put"], ["put"], start="open")
     assert not res["same_state"] and (res["state_a"], res["state_b"]) == ("dead", "full")
-    assert res["then"] == ["put"]
-    assert res["replay"] == [["begin", "put", "put", "put"], ["begin", "put", "put"]]
+    assert res["differences"][0]["then"] == ["put"]
+    assert res["differences"][0]["words"] == [["begin", "put", "put", "put"], ["begin", "put", "put"]]
     with pytest.raises(ValueError, match="not in the model's alphabet"):
         compare_histories(ABORTS, ["fly"], [])

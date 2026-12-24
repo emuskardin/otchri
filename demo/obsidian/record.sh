@@ -51,7 +51,7 @@ if [ ! -d "$SERVERS/node_modules" ]; then
     cd "$SERVERS"
     npm init -y >/dev/null
     npm install --no-audit --no-fund --ignore-scripts \
-      @bitbonsai/mcpvault@0.18.9 mcp-server-obsidian@2.1.0 @modelcontextprotocol/server-filesystem \
+      @bitbonsai/mcpvault@0.18.9 mcp-server-obsidian@2.1.0 @modelcontextprotocol/server-filesystem@2.4.2 \
       > "$OUT/npm.log" 2>&1
   )
 fi

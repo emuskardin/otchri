@@ -1,39 +1,71 @@
-"""Tools on learned models: read and label them, navigate them, check them for bugs, and fuzz values from their
-states. All but fuzz_values answer from the model, without querying the system."""
+"""Tools on learned models: read and label them, navigate them, check and compare them, and fuzz values from their
+states. What a check or comparison finds is sent to the system, every place of it; what holds is answered from the model
+alone."""
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from otchri.analysis import fuzz as fuzzing
 from otchri.analysis import model as analysis
-from otchri.analysis import properties, replay, structure
-from otchri.core.candidates import Candidates, decision
-from otchri.learning.jobs.job import LearningJob
-from otchri.learning.jobs.registry import differences
-from otchri.server.context import Tools, need
+from otchri.analysis import structure
+from otchri.analysis.checks import ModelChecks
+from otchri.analysis.comparison import Learned, compare, distinguish
+from otchri.analysis.confirming.confirm import confirm_places
+from otchri.analysis.confirming.predictor import Predictor
+from otchri.analysis.fuzzing import fuzz as fuzzing
+from otchri.core.project.project import TARGET_CHANGED
+from otchri.learning.experiments.experiment import Experiment
+from otchri.learning.experiments.registry import differences
+from otchri.server.context import Tools, label, need
 
 PROPERTY_KINDS = ("never", "requires", "absent_after")
 
 
-def candidate_fields(candidates: Candidates, candidate: dict[str, Any]) -> dict[str, Any]:
-    """Show a witness's candidate ID, any prior decision, and the decisions on earlier candidates with its word."""
-    fields: dict[str, Any] = {"candidate": candidate["id"]}
-    if decided := decision(candidate):
-        fields["decision"] = decided
-    if same := candidates.same_word(candidate):
-        fields["same_word_as"] = same
-    return fields
+def what_next(listed: dict[str, Any]) -> dict[str, Any]:
+    """Say what to do with what a check found.
+
+    :param listed: The result of ``confirm_places``, or a part of a tool result with the same fields.
+    :return: A ``next`` field, or nothing when there is nothing to do.
+    """
+    places = [place for group in listed["found"] for place in group["places"]]
+    not_seen = listed.get("not_seen_last_time", [])
+    parts = []
+    if any("suspected_bug" in place and place["suspected_bug"] not in not_seen for place in places):
+        parts.append("The system does this: look up in the specification what it should do, and call "
+                     "judge_suspected_bug for every ID.")
+    if not_seen:
+        parts.append(f"When last sent, the system did not do {', '.join(not_seen)}: query_sul(suspected_bug=...) sends "
+                     f"one again. {TARGET_CHANGED}")
+    if any("model_error" in place for place in places):
+        parts.append("The model is wrong where it says model_error. The queries are stored, so start_learning with the "
+                     f"same alphabet learns a model that agrees with them; then check again. {TARGET_CHANGED}")
+    if any("not_confirmed" in place for place in places):
+        parts.append("What is not_confirmed proves nothing yet: remove the reason and check again.")
+    if listed["to_judge"] > len(places):
+        parts.append(f"{listed['to_judge'] - len(places)} more places are not listed: judge these and repeat the call, "
+                     "or raise limit.")
+    otherwise = [category for category in listed.get("judged", ()) if category != "bug"]
+    if "holds" in listed and otherwise:
+        parts.append(f"The system also breaks this property in places judged {', '.join(otherwise)}. They may have "
+                     "been judged against another requirement: project_summary(section='suspected_bugs', category=...) "
+                     "lists them, and judging again replaces the category.")
+    return {"next": " ".join(parts)} if parts else {}
 
 
-def provisional(res: dict[str, Any], *read: LearningJob) -> dict[str, Any]:
-    """Name the models read whose jobs did not finish their checks: such a model can disagree with the system.
+def shown_on_the_system(listed: dict[str, Any]) -> bool:
+    """:return: Whether the system did at least one of the things a check found, when that was last sent."""
+    saved = [place for group in listed["found"] for place in group["places"] if "suspected_bug" in place]
+    return sum(listed.get("judged", {}).values()) + len(saved) > len(listed.get("not_seen_last_time", []))
+
+
+def provisional(res: dict[str, Any], *read: Experiment) -> dict[str, Any]:
+    """Name the models read whose experiments did not finish their checks: such a model can disagree with the system.
 
     :param res: The tool's result, extended in place.
-    :param read: The jobs whose models the tool read.
+    :param read: The experiments whose models the tool read.
     :return: The result.
     """
-    marks = [mark for job in read if (mark := job.provisional())]
+    marks = [mark for experiment in read if (mark := experiment.provisional())]
     if marks:
         res["provisional"] = marks
     return res
@@ -45,45 +77,45 @@ def register(t: Tools) -> None:
     :param t: Shared tool context.
     :return: None.
     """
-    project, jobs = t.project, t.jobs
+    project, experiments = t.project, t.experiments
 
-    @t.tool("The learned model of a job (or its latest hypothesis while running). format: 'text' (compact listing "
-            "per state), 'json', or 'dot'. `labels` ({state: name}, not while the job runs) gives states short "
-            "meaningful names first; they show in the text and in replays, and are kept.")
-    def get_hypothesis(job_id: str | None = None, format: str = "text",  # noqa: A002
+    @t.tool("The learned model of an experiment (or its latest hypothesis while running). format: 'text' (compact "
+            "listing per state), 'json', or 'dot'. `labels` ({state: name}, not while the experiment runs) gives "
+            "states short meaningful names first; they show in the text and in replays, and are kept.")
+    def get_hypothesis(experiment_id: str | None = None, format: str = "text",  # noqa: A002
                        labels: dict[str, str] | None = None) -> Any:
-        """Render the latest hypothesis for a job, after saving any new state labels.
+        """Render the latest hypothesis for an experiment, after saving any new state labels.
 
-        :param job_id: Learning job ID.
+        :param experiment_id: Learning experiment ID.
         :param format: Text, JSON, or DOT.
-        :param labels: Names for states of the model of a job that is not running.
+        :param labels: Names for states of the model of an experiment that is not running.
         :return: The rendered hypothesis.
         """
-        job = jobs.get(job_id)
+        experiment = experiments.get(experiment_id)
         if format not in ("text", "json", "dot"):
             raise ValueError("format must be text, json or dot")
         if labels:
-            job.label_states(labels)
-        model = t.model(job.id)
+            experiment.label_states(labels)
+        model = t.model(experiment.id)
         if format == "json":
-            return model | ({"labels": job.labels} if job.labels else {})
+            return model | ({"labels": experiment.labels} if experiment.labels else {})
         if format == "dot":
             return analysis.to_dot(model)
-        return analysis.to_text(model, job.labels)
+        return analysis.to_text(model, experiment.labels)
 
     @t.tool("Navigate a learned model (no system query). `predict`: outputs and states for the word `inputs`; "
-            "compare with run_word to check a prediction on the system. `path`: shortest word whose last output "
+            "compare with query_sul to check a prediction on the system. `path`: shortest word whose last output "
             "contains `output` (a regex with `regex=true`). `distinguish`: shortest words that tell states "
             "`state_a` and `state_b` apart, e.g. to see why the learner separated them. `start` (predict, path) "
             "starts from that state instead of the initial one.")
-    def query_model(kind: Literal["predict", "path", "distinguish"], job_id: str | None = None,
+    def query_model(kind: Literal["predict", "path", "distinguish"], experiment_id: str | None = None,
                     inputs: list[str] | None = None, output: str | None = None, regex: bool = False,
                     state_a: str | None = None, state_b: str | None = None, start: str | None = None,
                     limit: int = 3) -> dict[str, Any]:
         """Answer one question about a learned model.
 
         :param kind: predict, path, or distinguish.
-        :param job_id: Learning job ID.
+        :param experiment_id: Learning experiment ID.
         :param inputs: Word to predict.
         :param output: Output substring or regular expression to reach.
         :param regex: Treat the output as a regex.
@@ -93,7 +125,7 @@ def register(t: Tools) -> None:
         :param limit: Most distinguishing words.
         :return: The prediction, the path, or the distinguishing words.
         """
-        model = t.model(job_id)
+        model = t.model(experiment_id)
         if kind == "predict":
             need(kind, inputs=inputs)
             return analysis.run(model, inputs, start)
@@ -102,46 +134,46 @@ def register(t: Tools) -> None:
             found = analysis.shortest_path(model, output, regex=regex, start=start)
             return found if found is not None else {"word": None, "reason": f"no reachable output matches {output!r}"}
         need(kind, state_a=state_a, state_b=state_b)
-        return analysis.distinguish(model, state_a, state_b, limit)
+        return distinguish(model, state_a, state_b, limit)
 
-    @t.tool("Check a learned model for bugs (no system query). Replayable witnesses are kept as finding candidates "
-            "(`candidate`): run_word(candidate=...) replays it on the system, record_finding(candidate_id=...) "
-            "records it once reproduced. Decided candidates show a `decision` on the witness, such as 'recorded as "
-            "f2' or 'dismissed'; `same_word_as` gives the decisions on earlier candidates with the same word. A "
-            "model whose job has not finished its checks (running, time limit, stopped, needs refinement) is "
-            "named in `provisional`: it can disagree with the system, so its candidates may not reproduce. Safety"
-            " properties, patterns being regexes searched in each transition written 'input / output': `never`: "
-            "`target` never happens. `requires`: every `target` is preceded by `requires` since the last `reset`; a "
-            "step that is both `requires` and `reset` counts as `requires`. "
-            "`absent_after`: after `trigger`, `target` does not happen until `release`; a step that is both `target` "
-            "and `release` is a violation, so leave the releasing step out of `target`, and one that is both "
-            "`trigger` and `release` releases. A violation comes with the shortest witness word. "
-            "`suspicious`: without a property, inputs that answer with an error (`error` "
-            "regex; default: error words or a 4xx/5xx status, never an output that starts with a 1xx-3xx status, ok "
-            "or success) yet change the state, or that leave a different state when repeated; each entry is a "
-            "question for the specification, with words to replay. An error that leaves the state as it was, such as"
-            " a server error or a crash, is not listed: ask for it with `never`. `same_state`: do `history_a` and "
-            "`history_b` (from `start`; [] is the state itself) reach the same state? e.g. ['login', 'logout'] vs []"
-            " asks whether logout ends the session; if not, a shortest word that shows it and both words to replay. "
-            "`equivalent`: run this job's model and `other_job`'s on the same words over their shared inputs. Each "
-            "context is a pair of states both reach by a shortest word they answer alike, with every input that "
-            "answers differently there (`differ`, both outputs). A candidate replays the word on both adapter "
-            "versions when both bounds permit the same steps, including the differing input. Shortest word first, "
-            "at most `limit` contexts; `contexts_total` and "
-            "`differences_total` count all. The search stops at a difference: once you have explained one (an "
-            "input one system refuses, say), pass its word in `known`, e.g. [['login']], to compare what lies "
-            "behind it.")
-    def check_model(kind: Literal["never", "requires", "absent_after", "suspicious", "same_state", "equivalent"],
-                    job_id: str | None = None, target: str | None = None, requires: str | None = None,
+    @t.tool("Check a learned model for bugs, and confirm what it finds on the system. The search is complete: `found` "
+            "has every place (a state and an input) where the model breaks the property or looks suspicious, grouped "
+            "by what they show, and each is sent with its own word. The result says for each place: "
+            "`suspected_bug`: the system did it. Judge it against the specification with judge_suspected_bug; `seen` "
+            "says how often it did when not every time. `model_error`: the system never answered as the model "
+            "predicts, so the model is wrong there. `not_confirmed`: the word could not be sent, and why (an "
+            "experiment is running, the budget is used up). `not_seen_last_time` names saved ones that the "
+            "system did not do when `query_sul` last sent them, for example after a fix. `judged_alike` names earlier "
+            "ones per category that end with the same input and output: a hint, since the same answer can be right "
+            "after one word and wrong after "
+            "another. "
+            "A call sends and lists at most `limit` places; `to_judge` counts all without a category, and `judged` "
+            "the others. Judge, and repeat the call until `to_judge` is 0. "
+            "Properties are regexes searched in each step written 'input / output'. `never`: `target` never happens. "
+            "`requires`: every `target` is preceded by `requires` since the last `reset`; a step that is both "
+            "`requires` and `reset` counts as `requires`. `absent_after`: after `trigger`, `target` does not happen "
+            "until `release`; a step that is both `target` and `release` is a violation, so leave the releasing step "
+            "out of `target`, and one that is both `trigger` and `release` releases. `holds` is null while the system "
+            "has shown no violation, or did not show it the last time. "
+            "`suspicious`: without a property, inputs that answer with an error (`error` regex; default: error words "
+            "or a 4xx/5xx status, never an output that starts with a 1xx-3xx status, ok or success) yet change the "
+            "state, or that leave a different state when repeated; two words show each. An error that leaves the state "
+            "as it was, such as a server error or a crash, is not listed: ask for it with `never`. `same_state`: do "
+            "`history_a` and `history_b` (from `start`; [] is the state itself) reach the same state? e.g. "
+            "['login', 'logout'] vs [] asks whether logout ends the session. If not, `found` has everything that "
+            "differs after the two, first differences in front (see compare_models for `after_a_difference`): one can "
+            "be harmless and another a bug. Use it for a `suspicious` place too, whose `then` is only one example of "
+            "what changed: pass its `word` and `compare_with` as the histories. "
+            "A model whose experiment has not finished its checks is named in `provisional`: it is wrong more often.")
+    def check_model(kind: Literal["never", "requires", "absent_after", "suspicious", "same_state"],
+                    experiment_id: str | None = None, target: str | None = None, requires: str | None = None,
                     reset: str | None = None, trigger: str | None = None, release: str | None = None,
                     error: str = structure.ERROR, history_a: list[str] | None = None,
-                    history_b: list[str] | None = None, start: str | None = None,
-                    other_job: str | None = None, known: list[list[str]] | None = None,
-                    limit: int = 10) -> dict[str, Any]:
-        """Run one check on a learned model.
+                    history_b: list[str] | None = None, start: str | None = None, limit: int = 20) -> dict[str, Any]:
+        """Run one check on a learned model and confirm what it finds.
 
-        :param kind: A property kind (never, requires, absent_after), suspicious, same_state, or equivalent.
-        :param job_id: Learning job ID.
+        :param kind: A property kind (never, requires, absent_after), suspicious, or same_state.
+        :param experiment_id: Learning experiment ID.
         :param target: Pattern for the outcome under test (properties).
         :param requires: Pattern for a required earlier event (requires).
         :param reset: Pattern that clears the requirement (requires).
@@ -151,45 +183,59 @@ def register(t: Tools) -> None:
         :param history_a: First input word (same_state).
         :param history_b: Second input word (same_state).
         :param start: Starting state (same_state).
-        :param other_job: Job whose model to compare with (equivalent).
-        :param known: Words whose last input answers differently for a reason already explained; the comparison
-            goes on behind it (equivalent).
-        :param limit: Most entries (suspicious) or contexts (equivalent).
-        :return: The check's verdict with words to replay.
+        :param limit: Most places to send and list in this call.
+        :return: The check's verdict, with what the system did in each place it found.
         """
-        job = jobs.get(job_id)
-        model = t.model(job.id)
-        read = [job]
-        if kind in PROPERTY_KINDS:
-            need(kind, target=target)
-            res = properties.check(model, kind, target, requires=requires, reset=reset, trigger=trigger,
-                                   release=release, bounds=job.bounds)
-            if not res["holds"]:
-                witness = res["witness"]
-                candidate = replay.from_property(project, kind, target, job.id, job.params, witness)
-                witness.update(candidate_fields(project.candidates, candidate))
-        elif kind == "suspicious":
-            res = structure.suspicious(model, error, limit)
-            for entry in res["entries"]:
-                entry.update(candidate_fields(project.candidates,
-                                              replay.from_suspicious(project, job.id, job.params, entry)))
+        experiment = experiments.get(experiment_id)
+        model = t.model(experiment.id)
+        checks = ModelChecks(model, experiment.id, Predictor(project, experiment.params, model))
+        if kind == "suspicious":
+            res, places = checks.suspicious(error)
         elif kind == "same_state":
             need(kind, history_a=history_a, history_b=history_b)
-            res = structure.compare_histories(model, history_a, history_b, start, bounds=job.bounds)
+            res, places = checks.same_state(history_a, history_b, start)
         else:
-            need(kind, other_job=other_job)
-            other = jobs.get(other_job)
-            read.append(other)
-            res = analysis.differences(model, t.model(other.id), limit=limit, known=known)
-            res["a"] = {"job_id": job.id, "adapter_id": job.params["adapter_id"]}
-            res["b"] = {"job_id": other.id, "adapter_id": other.params["adapter_id"]}
-            for context in res["contexts"]:
-                for entry in context["differ"]:
-                    candidate = replay.from_difference(project, [job.id, other.id], job.params, other.params,
-                                                       analysis.witness(context, entry))
-                    if candidate is not None:
-                        entry.update(candidate_fields(project.candidates, candidate))
-        return provisional(res, *read)
+            need(kind, target=target)
+            res, places = checks.broken_property(kind, target, requires=requires, reset=reset, trigger=trigger,
+                                                 release=release)
+        if not places:
+            return provisional(res, experiment)
+        listed = confirm_places(project, places, limit)
+        if "holds" in res and not shown_on_the_system(listed):
+            res["holds"] = None  # the model breaks the property, and the system has not shown it
+        res |= listed
+        return provisional(res | what_next(res), experiment)
+
+    @t.tool("Compare the models of two or more implementations on the inputs they share, and confirm each difference "
+            "by sending its word to every implementation. Learn them with the same alphabet and mapper first: with "
+            "`different_mappers`, two names for one answer look like a difference. The search is "
+            "complete: for every two implementations, each input they answer differently in every combination of their "
+            "states. `found` groups the places by the `answers` to the last input (the experiments per output); each "
+            "place has its `word` and a `suspected_bug`, a `model_error` or `not_confirmed`, as in check_model. The "
+            "first differences come first. A place with `after_a_difference` comes only after the implementations have "
+            "answered differently earlier in the word: often a consequence of that, but another bug can hide there. "
+            "A call sends and lists at most `limit` places; `to_judge` counts all without a category. Judge them with "
+            "judge_suspected_bug and repeat the call until `to_judge` is 0.")
+    def compare_models(experiment_ids: list[str], limit: int = 20) -> dict[str, Any]:
+        """Compare learned models and confirm their differences on the implementations.
+
+        :param experiment_ids: One finished learning experiment per implementation, at least two.
+        :param limit: Most places to send and list in this call.
+        :return: Whether the models are equivalent, and the differences to judge.
+        """
+        compared = [experiments.get(experiment_id) for experiment_id in dict.fromkeys(experiment_ids)]
+        if len(compared) < 2:
+            raise ValueError("compare_models needs the experiments of at least two implementations")
+        versions = [project.store.adapter(experiment.params["adapter_id"]) for experiment in compared]
+        names = [label(version["origin"], version["config"]) for version in versions]
+        if len(set(names)) < len(names):  # the same file under different paths, or an edited file
+            names = [f"{name} ({version['id']})" for name, version in zip(names, versions, strict=True)]
+        res = compare(project, {experiment.id: Learned(t.model(experiment.id), experiment.params, name)
+                                for experiment, name in zip(compared, names, strict=True)}, limit)
+        mappers = {experiment.id: experiment.params["mapper_id"] for experiment in compared}
+        if len(set(mappers.values())) > 1:
+            res["different_mappers"] = {id_: project.store.mapper_origin(mapper) for id_, mapper in mappers.items()}
+        return provisional(res | what_next(res), *compared)
 
     @t.tool("Optional, after learning: fuzz parameter values from eligible states of a finished model. Each test "
             "reaches a state by its access word, sends one input with a value outside the declared classes "
@@ -199,59 +245,56 @@ def register(t: Tools) -> None:
             "them), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
             "words, each a list of inputs: [['publish']]). The value is used for the whole episode, access word "
             "included: every step using the same "
-            "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Runs no "
+            "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Queries no "
             "class's prediction matches are deviations: a missing class or a bug; each names the model's output for "
             "the same word with the class's own value (`class_value_gives`). Results are grouped by parameter "
-            "class and effect. `other_class`: values the system treated like another class (`behaves_like`), one "
-            "group per mutation, each a candidate: a bug when the value does not belong to that class. For "
+            "class and effect, with the `suspected_bugs` of every deviating word (`to_judge`, or their category). "
+            "`other_class`: values the system treated like another class (`behaves_like`), one "
+            "group per mutation, each one suspected bug: a bug when the value does not belong to that class. For "
             "fuzzing, drop size classes and echoes of the value from the mapper. Keep relations such as whether a "
             "published copy is equal in size or shorter. Episodes apply the model's bounds. "
-            "`bounded_tests_skipped` counts tests whose fuzzed input is blocked. Mapper errors keep their run IDs "
-            "in `errors` for inspecting the raw observations. Fuzz runs are stored, never evidence. A model whose job "
-            "did not finish its checks is named in `provisional`: a deviation from it can be a learning gap "
+            "`bounded_tests_skipped` counts tests whose fuzzed input is blocked. Mapper errors keep their query IDs "
+            "in `errors` for inspecting the raw observations. Fuzz queries are stored, never evidence. A model whose "
+            "experiment did not finish its checks is named in `provisional`: a deviation from it can be a learning gap "
             "rather than a fuzz finding. The parameters take turns by name, each mutation is tried once before it "
             "repeats on another input, and every value is sent once, from rotating states, before any is sent from "
-            "a second state; `values_not_sent` counts the values no state has received yet. At most 500 runs per "
+            "a second state; `values_not_sent` counts the values no state has received yet. At most 500 queries per "
             "call; continue with `start`.", target=True)
-    def fuzz_values(job_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
+    def fuzz_values(experiment_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
                     mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
-                    suffix: str | list[list[str]] = "w", start: int = 0, max_runs: int = 100,
+                    suffix: str | list[list[str]] = "w", start: int = 0, max_queries: int = 100,
                     confirm: bool = True, seed: int = 0, limit: int = 10) -> dict[str, Any]:
         """Fuzz parameter values from the states of a learned model.
 
-        :param job_id: Learning job whose model to use.
+        :param experiment_id: Learning experiment whose model to use.
         :param inputs: Model inputs or actions to fuzz; default every input with parameters.
         :param states: State IDs to fuzz from; default every state.
         :param mutations: Mutation names; default all; [] for only `values`.
         :param values: Extra concrete values by parameter name, tested before the mutations.
         :param suffix: Words after the fuzzed step: 'w', 'none', or a list of words, each a list of inputs.
         :param start: First test to run: `next_start` of the previous call.
-        :param max_runs: Most runs in this call.
+        :param max_queries: Most queries in this call.
         :param confirm: Recheck individual deviations and errors when the same concrete test value is available.
         :param seed: Seed for the classes chosen along access words and suffixes.
-        :param limit: Most groups listed per verdict.
+        :param limit: Most groups listed per verdict. The suspected bugs of the others are saved too.
         :return: Tests per verdict (`counts`), groups per verdict (`groups`), the grouped deviations, errors and
             values that behave like another class, and `next_start`.
         """
-        job = jobs.get(job_id)
-        model = t.model(job.id)
-        changed = differences(project, job, adapter=False)
+        experiment = experiments.get(experiment_id)
+        model = t.model(experiment.id)
+        changed = differences(project, experiment, adapter=False)
         if changed:
-            raise ValueError("fuzzing compares runs with the model's outputs, so the project must map them as it "
-                             f"did for {job.id} (or learn again under the current setup): " + "; ".join(changed))
+            raise ValueError("fuzzing compares queries with the model's outputs, so the project must map them as it "
+                             f"did for {experiment.id} (or learn again under the current setup): " + "; ".join(changed))
         missing = sorted(set(model["inputs"]) - project.inputs().keys())
         if missing:
             raise ValueError(f"the model's inputs {missing} are not in the current adapter's alphabet")
-        report = fuzzing.fuzz(project, model, job_id=job.id, bounds=job.bounds, inputs=inputs, states=states,
-                              mutations=mutations, values=values, suffix=suffix, start=start, max_runs=max_runs,
+        report = fuzzing.fuzz(project, model, experiment_id=experiment.id, bounds=experiment.bounds, inputs=inputs,
+                              states=states,
+                              mutations=mutations, values=values, suffix=suffix, start=start, max_queries=max_queries,
                               confirm=confirm, seed=seed, limit=limit)
-        provisional(report, job)
-        if job.params["adapter_id"] != project.adapter_id:
-            report["warnings"] = [f"the current adapter {project.adapter_id} is not the job's "
-                                  f"{job.params['adapter_id']}"]
-        for verdict, name in (("deviation", "deviations"), ("error", "errors"), ("other_class", "other_class")):
-            for group in report.get(name, ()):
-                cid = replay.from_fuzz_group(project, job.id, verdict, group)
-                if cid:
-                    group["candidate"] = cid
+        provisional(report, experiment)
+        if experiment.params["adapter_id"] != project.adapter_id:
+            report["warnings"] = [f"the current adapter {project.adapter_id} is not the experiment's "
+                                  f"{experiment.params['adapter_id']}"]
         return report

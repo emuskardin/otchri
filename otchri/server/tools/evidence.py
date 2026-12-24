@@ -1,15 +1,72 @@
-"""Tools on the evidence and the project: run a word, read stored runs and observations, the project summary,
-the budget, and findings."""
+"""Tools on the evidence and the project: run a word, read stored queries and observations, judge suspected bugs, the
+project summary and the budget."""
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from typing import Any, Literal
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
-from otchri.analysis import replay
-from otchri.core.candidates import DISMISSED, candidates_of, shown
+from otchri.analysis.confirming.observed import from_query
+from otchri.analysis.confirming.sending import send_again, spelled
+from otchri.core.project.project import TARGET_CHANGED
+from otchri.core.suspected_bugs import shown
+from otchri.learning.experiments.experiment import Experiment
 from otchri.server.context import DEFAULT_RAW_LIMIT, RawLimit, Tools, clip, label
+
+
+def adapters_by_label(versions: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """Name each adapter by its file and configuration, with its latest version.
+
+    :param versions: Stored adapter versions, oldest first.
+    :return: The latest version of each by its label, and the label of every version by ID.
+    """
+    origins: dict[str, set[str]] = {}  # the paths that share a file name
+    for version in versions:
+        origins.setdefault(_file_name(version), set()).add(version["origin"])
+    labels: dict[str, str] = {}
+    latest: dict[str, dict[str, Any]] = {}
+    for version in versions:
+        name = label(version["origin"], version["config"], full=len(origins[_file_name(version)]) > 1)
+        labels[version["id"]] = name
+        earlier = latest.get(name, {"versions": 0})
+        latest[name] = {"versions": earlier["versions"] + 1, "id": version["id"], "traces": version["traces"]}
+        if version["current"]:
+            latest[name]["current"] = True
+    return latest, labels
+
+
+def _file_name(version: dict[str, Any]) -> str:
+    """:return: Name of the file an adapter version was loaded from."""
+    return Path(version["origin"]).name if version["origin"] else "?"
+
+
+def experiment_line(experiment: Experiment, labels: dict[str, str]) -> str:
+    """Describe an experiment in one line.
+
+    :param experiment: The experiment.
+    :param labels: Adapter labels by version ID.
+    :return: Its ID, status, size, adapter and inputs.
+    """
+    model, aid = experiment.latest_model, experiment.params["adapter_id"]
+    size = f"{len(model['states'])} states" if model else "no model"
+    line = (f"{experiment.id} {experiment.status}, {size} | {labels.get(aid, aid)} | "
+            f"{','.join(experiment.params['alphabet'])}")
+    return f"{line} | earlier session" if experiment.earlier else line
+
+
+def bug_lines(suspected_bugs: list[dict[str, Any]]) -> list[str]:
+    """List the bugs, with the places of one bug, which share its title, in one line.
+
+    :param suspected_bugs: All suspected bugs.
+    :return: IDs and title per bug.
+    """
+    places: dict[str, list[str]] = {}
+    for bug in suspected_bugs:
+        if bug["category"] == "bug" and "same_as" not in bug:
+            places.setdefault(bug["title"], []).append(bug["id"])
+    return [f"{', '.join(ids)}: {title}" for title, ids in places.items()]
 
 
 def register(t: Tools) -> None:
@@ -18,35 +75,45 @@ def register(t: Tools) -> None:
     :param t: Shared tool context.
     :return: None.
     """
-    project, jobs = t.project, t.jobs
+    project, experiments = t.project, t.experiments
 
     @t.tool("Run abstract or concrete inputs from reset and store the trace. An abstract input (`edit`, or "
             "`edit[group]` after input_partitioning) picks one of its parameter classes at random on each call; a "
             "concrete input `edit(text=short, rev=old)` fixes them, and a parameter left out takes its first class. "
             "Returns mapped outputs, or raw "
             "observations with `raw=true` or before a mapper is loaded. `raw_limit=null` shows full observations. "
-            "`candidate` instead replays a finding candidate (from check_model, fuzz_values, a property or a "
-            "nondeterminism report): every expected run uses its saved adapter, mapper, and input groups, with the "
-            "same concrete inputs each time. It records whether the replay matched. `raw=true` adds each run's raw "
-            "observations.", target=True)
-    def run_word(inputs: list[str] | None = None, raw: bool = False, raw_limit: RawLimit = DEFAULT_RAW_LIMIT,
-                 candidate: str | None = None) -> dict[str, Any]:
-        """Execute a word and store its concrete trace, or replay a candidate.
+            "`suspected_bug` instead sends a suspected bug again, for example after a fix: each of its queries with "
+            "the same concrete inputs, adapter and mapper as before. `matches` says whether the system did it this "
+            "time (null: a query failed, which says nothing), `seen` how often in all; its category stays. "
+            "`raw=true` adds the raw observations.", target=True)
+    def query_sul(inputs: list[str] | None = None, raw: bool = False, raw_limit: RawLimit = DEFAULT_RAW_LIMIT,
+                  suspected_bug: str | None = None) -> dict[str, Any]:
+        """Execute a word and store its concrete trace, or send a suspected bug again.
 
         :param inputs: Abstract inputs (a class drawn at random) or concrete spellings ``action(param=class)``.
         :param raw: Return raw observations instead of symbols.
         :param raw_limit: Preview characters per raw observation, or None for the full value.
-        :param candidate: Candidate to replay instead of a word.
-        :return: The run ID, outcome, and observations; for a candidate, its status and each run.
+        :param suspected_bug: Suspected bug to send again instead of a word.
+        :return: The query ID, outcome, and observations; for a suspected bug, whether the system showed it.
         """
-        if (inputs is None) == (candidate is None):
-            raise ValueError("give exactly one of inputs or candidate")
-        if candidate is not None:
-            res = replay.replay(project, candidate, raw=raw)
-            for run in res["runs"] if raw else ():
-                run["raw"] = [clip(r, raw_limit) for r in run["raw"]]
+        if (inputs is None) == (suspected_bug is None):
+            raise ValueError("give exactly one of inputs or suspected_bug")
+        if suspected_bug is not None:
+            res = send_again(project, suspected_bug)
+            for query in res["queries"]:
+                raws = query.pop("raw")
+                if raw:
+                    query["raw"] = [clip(observation, raw_limit) for observation in raws]
+            if res["matches"] is None:
+                res["next"] = ("The query failed before it could show it. That says nothing about the suspected bug "
+                               "and is not counted in `seen`. Remove the reason in `error` and send it again.")
+            elif not res["matches"]:
+                res["next"] = ("The system did not do it this time. Send it again: a rare race can come back, a bug "
+                               f"that was fixed does not. {TARGET_CHANGED}")
+            elif res["category"] is None:
+                res["next"] = "The system does this: compare it with the specification and call judge_suspected_bug."
             return res
-        res = project.run_word(inputs)
+        res = project.query_sul(inputs)
         if project.mapper_id and not raw:
             try:
                 outputs = project.map_raws([step["raw"] for step in res["steps"]])
@@ -61,27 +128,27 @@ def register(t: Tools) -> None:
             step["raw"] = clip(step["raw"], raw_limit)
         return res
 
-    @t.tool("Stored runs. With `run_id`: that run, always with its raw observations and any error message "
-            "(`raw_limit` caps the characters per observation, null: all). Without: the most recent runs, newest "
+    @t.tool("Stored queries. With `query_id`: that query, always with its raw observations and any error message "
+            "(`raw_limit` caps the characters per observation, null: all). Without: the most recent queries, newest "
             "first, by default only the current adapter's.")
-    def runs(run_id: int | None = None, limit: int = 20, current_adapter_only: bool = True,
-             raw_limit: RawLimit = DEFAULT_RAW_LIMIT) -> dict[str, Any]:
-        """Read one stored run, or list recent ones.
+    def queries(query_id: int | None = None, limit: int = 20, current_adapter_only: bool = True,
+                raw_limit: RawLimit = DEFAULT_RAW_LIMIT) -> dict[str, Any]:
+        """Read one stored query, or list recent ones.
 
-        :param run_id: Run to read, or None to list.
-        :param limit: Maximum runs to list.
-        :param current_adapter_only: List only the current adapter's runs.
+        :param query_id: Query to read, or None to list.
+        :param limit: Maximum queries to list.
+        :param current_adapter_only: List only the current adapter's queries.
         :param raw_limit: Preview characters per raw observation, or None for the full value.
-        :return: The run with its observations, or ``{"runs": [...]}``.
+        :return: The query with its observations, or ``{"queries": [...]}``.
         """
-        if run_id is None:
-            return {"runs": project.store.list_runs(project.adapter_id if current_adapter_only else None, limit)}
-        run = project.store.run(run_id)
-        if run is None:
-            raise ValueError(f"no run {run_id}")
-        for step in run["steps"]:
+        if query_id is None:
+            return {"queries": project.store.list_queries(project.adapter_id if current_adapter_only else None, limit)}
+        query = project.store.query(query_id)
+        if query is None:
+            raise ValueError(f"no query {query_id}")
+        for step in query["steps"]:
             step["raw"] = clip(step["raw"], raw_limit)
-        return run
+        return query
 
     @t.tool("Stored traces as seen through the current mapper: distinct outputs (the `top` most frequent, null: "
             "all; each with the number of steps, not traces, that gave it), symbols per input, conflicts, terminal "
@@ -106,78 +173,57 @@ def register(t: Tools) -> None:
         :return: Current usage, limits, and remaining budget.
         """
         given = {"max_queries": max_queries, "max_steps": max_steps, "max_wall_s": max_wall_s}
-        return project.set_budget(**{k: v for k, v in given.items() if v != "keep"})
+        return project.budget.set(**{k: v for k, v in given.items() if v != "keep"})
 
-    @t.tool("Save a confirmed `finding` with replay evidence, a `note`, an open `question`, or a `retracted` "
-            "entry. Pass `id` to update an existing entry: what you leave out (kind, title, detail, word, jobs, "
-            "runs) is kept, and a finding cannot become a note or question (record those without `id`; "
-            "`kind='retracted'` withdraws it). `candidate_id` fills in the word, jobs and runs of a "
-            "candidate (and its title, unless given); a `finding` needs a reproduced candidate. With `id` too, the "
-            "candidate joins that finding, adding its jobs and runs and appending any new `detail`; a retracted "
-            "entry it joins becomes a finding again unless `kind` says otherwise. "
-            "`kind='retracted'` with `candidate_id` (one ID or a list) dismisses the candidates, with `detail` as "
-            "the reason, and retracts every entry recorded from them; it adds no entry of its own. A candidate "
-            "stays `recorded` while an entry from it stands and is `dismissed` once all are retracted; recording "
-            "it again undoes a dismissal.")
-    def record_finding(title: str | None = None, detail: str = "", kind: str | None = None,
-                       inputs: list[str] | None = None, job_ids: list[str] | None = None,
-                       run_ids: list[int] | None = None, id: str | None = None,  # noqa: A002
-                       candidate_id: str | list[str] | None = None) -> dict[str, Any]:
-        """Create or update a finding in the project, or dismiss candidates.
+    @t.tool("Say what suspected bugs are, after comparing them with the specification. `category`: `bug` (the "
+            "specification forbids it), `underspecification` (the specification does not say what should happen, or "
+            "can be read both ways), `intended` (the specification allows it), `abstraction_error` (the system is "
+            "right, and the adapter or mapper makes it look wrong: fix that and learn again), `unclear` (you cannot "
+            "tell). "
+            "`reason` names the requirement or observation that decides it; for `unclear`, what is missing. "
+            "`suspected_bug` is one ID, or a list with the same reason: list only words you have looked at. For the "
+            "same bug after another word, or found again by another check or a finer model, give `same_as='b5'` "
+            "instead of a category: it then follows the judgment of b5. `title` renames it. Judging again replaces "
+            "category and reason. To add a bug you found yourself, give the "
+            "`query_id` of the query that shows it instead of `suspected_bug`. `to_judge` in the result counts what "
+            "is left.")
+    def judge_suspected_bug(suspected_bug: str | list[str] | None = None, category: str | None = None,
+                            reason: str = "", same_as: str | None = None, title: str | None = None,
+                            query_id: int | None = None) -> dict[str, Any]:
+        """Give suspected bugs a category, or add one from a stored query.
 
-        :param title: Short finding name.
-        :param detail: Explanation and evidence.
-        :param kind: Finding, note, question, or retracted; left out, a new entry is a finding and an update keeps
-                     its kind.
-        :param inputs: Relevant input word.
-        :param job_ids: Supporting learning jobs.
-        :param run_ids: Supporting concrete runs.
-        :param id: Existing finding to update.
-        :param candidate_id: Candidate the entry is about; for ``retracted``, one or more to dismiss.
-        :return: The saved finding, or the dismissed candidates and retracted findings.
+        :param suspected_bug: Suspected bug to judge, or several.
+        :param category: bug, underspecification, intended, abstraction_error or unclear.
+        :param reason: What decides it.
+        :param same_as: Judged suspected bug that shows the same bug, instead of a category.
+        :param title: New title.
+        :param query_id: Stored query that shows a bug the agent found, instead of ``suspected_bug``.
+        :return: The IDs of the judged suspected bugs, their category, and how many are left to judge.
         """
-        if kind == "retracted" and candidate_id is not None and id is None:
-            return dismiss([candidate_id] if isinstance(candidate_id, str) else candidate_id, detail)
-        if isinstance(candidate_id, list):
-            raise ValueError("a list of candidate_id is only for kind='retracted'")
-        c = project.candidates.get(candidate_id) if candidate_id is not None else None
-        entry = project.record_finding(title, detail, kind, finding_id=id, inputs=inputs, jobs=job_ids,
-                                       runs=run_ids, candidate=c)
-        return entry
-
-    def dismiss(ids: list[str], reason: str) -> dict[str, Any]:
-        """Dismiss candidates, and retract every entry recorded from them.
-
-        :param ids: Candidate IDs.
-        :param reason: Why the behaviour is allowed or not a bug.
-        :return: The dismissed candidate IDs, with those that only a retracted entry kept recorded, and the IDs of
-            the retracted entries.
-        """
-        found = [project.candidates.get(cid) for cid in ids]  # every ID is checked before anything changes
-        before = {c["id"] for c in project.candidates.all(DISMISSED)}
-        retracted = []
-        for c in found:
-            for old in project.findings():
-                if old["kind"] != "retracted" and c["id"] in candidates_of(old, found):
-                    project.record_finding(None, reason, "retracted", finding_id=old["id"])
-                    retracted.append(old["id"])
-            project.candidates.update(c["id"], status=DISMISSED, **({"reason": reason} if reason else {}))
-        with_them = [c["id"] for c in project.candidates.all(DISMISSED) if c["id"] not in before | set(ids)]
-        out: dict[str, Any] = {"dismissed": [*dict.fromkeys(ids), *with_them]}
-        if retracted:
-            out["retracted_findings"] = retracted
-        return out
+        if (suspected_bug is None) == (query_id is None) or suspected_bug == []:
+            raise ValueError("give exactly one of suspected_bug or query_id")
+        bugs = project.suspected_bugs
+        ids = [suspected_bug] if isinstance(suspected_bug, str) else suspected_bug or []
+        if query_id is not None:
+            query = from_query(project, query_id)
+            (known,) = bugs.known([([query], [])])
+            bugs.check_judgment([known["id"]] if known else [], category, reason, same_as)  # before anything is saved
+            ids = [bugs.add("by hand", " ".join(spelled(query)), [query], experiment_ids=[],
+                            query_ids=[query_id])["id"]]
+        judged = bugs.judge(ids, category, reason, title=title, same_as=same_as)
+        return {"judged": [bug["id"] for bug in judged], "category": judged[0]["category"],
+                "to_judge": len(bugs.to_judge())}
 
     def adapter_rows() -> list[dict[str, Any]]:
         """Every adapter version with its usable traces."""
         return project.adapters()
 
-    def job_rows() -> list[dict[str, Any]]:
-        """Every learning job, earlier sessions' included."""
+    def experiment_rows() -> list[dict[str, Any]]:
+        """Every learning experiment, earlier sessions' included."""
         out = []
-        for j in jobs.jobs.values():
+        for j in experiments.experiments.values():
             m = j.latest_model
-            row = {"job_id": j.id, "status": j.status, "adapter_id": j.params["adapter_id"],
+            row = {"experiment_id": j.id, "status": j.status, "adapter_id": j.params["adapter_id"],
                    "mapper_id": j.params["mapper_id"], "alphabet": j.params["alphabet"],
                    "states": len(m["states"]) if m else None}
             if j.earlier:
@@ -186,65 +232,54 @@ def register(t: Tools) -> None:
         return out
 
     def overview() -> dict[str, Any]:
-        """The short project summary: latest version per adapter, mapper, inputs, jobs, findings, budget used."""
-        labels: dict[str, str] = {}
-        latest: dict[str, dict[str, Any]] = {}
-        versions = project.adapters()
-        origins: dict[str, set[str]] = {}
-        for a in versions:
-            origins.setdefault(Path(a["origin"]).name if a["origin"] else "?", set()).add(a["origin"])
-        for a in versions:
-            shared = len(origins[Path(a["origin"]).name if a["origin"] else "?"]) > 1
-            name = labels[a["id"]] = label(a["origin"], a["config"], full=shared)
-            entry = latest.setdefault(name, {"versions": 0})
-            entry |= {"id": a["id"], "traces": a["traces"], "versions": entry["versions"] + 1}
-            entry.pop("current", None)  # the flag belongs to the version shown, the latest one
-            if a["current"]:
-                entry["current"] = True
+        """The short project summary: latest version per adapter, mapper, inputs, experiments, bugs, budget used."""
+        latest, labels = adapters_by_label(project.adapters())
         mid = project.mapper_id
-        findings = project.findings()
-        job_lines = []
-        for j in jobs.jobs.values():
-            m = j.latest_model
-            size = f"{len(m['states'])} states" if m else "no model"
-            line = (f"{j.id} {j.status}, {size} | {labels.get(j.params['adapter_id'], j.params['adapter_id'])} | "
-                    f"{','.join(j.params['alphabet'])}")
-            job_lines.append(line + (" | earlier session" if j.earlier else ""))
         out: dict[str, Any] = {
             "adapters": latest, "current_adapter": project.adapter_id,
             "mapper": {"id": mid, "path": project.store.mapper_origin(mid)} if mid else None,
             "inputs": sorted(project.inputs()) if project.adapter_id else [],
             "scenarios": len(project.store.get_meta("scenarios", [])),
-            "jobs": job_lines, "findings": [f for f in findings if f["kind"] != "retracted"],
+            "experiments": [experiment_line(experiment, labels) for experiment in experiments.experiments.values()],
             "budget_used": project.store.counts()}
-        retracted = len(findings) - len(out["findings"])
-        if retracted:
-            out["retracted_findings"] = retracted
-        candidates = project.candidates.counts()
-        if candidates:
-            out["candidates"] = candidates
-        running = [b.id for b in jobs.batches.values() if b.status == "running"]
-        running += [j.id for j in jobs.jobs.values() if j.status == "running"]
+        suspected_bugs = project.suspected_bugs.all()
+        if suspected_bugs:
+            out["suspected_bugs"] = Counter(bug["category"] or "to_judge" for bug in suspected_bugs)
+            out["bugs"] = bug_lines(suspected_bugs)
+        running = [one.id for one in (*experiments.batches.values(), *experiments.experiments.values())
+                   if one.status == "running"]
         if running:
             out["running"] = running
         return out
 
-    sections = {"adapters": adapter_rows, "jobs": job_rows, "budget": project.budget_status,
-                "findings": project.findings,
-                "candidates": lambda: [shown(c) for c in project.candidates.all()]}
+    def suspected_bug_rows(category: str | None, limit: int) -> dict[str, Any]:
+        """The suspected bugs, all or of one category, and how many more there are than the limit."""
+        rows = [shown(bug) for bug in project.suspected_bugs.all()
+                if category is None or (bug["category"] or "to_judge") == category]
+        out: dict[str, Any] = {"suspected_bugs": rows[:limit]}
+        if len(rows) > limit:
+            out["more"] = len(rows) - limit
+        return out
+
+    sections = {"adapters": adapter_rows, "experiments": experiment_rows, "budget": project.budget.status}
 
     @t.tool("Where the project stands; call it when resuming. Without `section`: the latest version of each "
-            "adapter, the mapper, inputs, scenario count, jobs from all sessions, findings (retracted ones only "
-            "counted), candidates per status, and budget used. "
+            "adapter, the mapper, inputs, scenario count, experiments from all sessions, budget used, the number of "
+            "`suspected_bugs` per category (`to_judge`: without one), and the `bugs`. "
             "`section` gives one part in full: `adapters` (every version: file, config, inputs, own and usable "
-            "traces, the version it inherits from, which is current), `jobs` (id, status, adapter, mapper, "
-            "alphabet, states), `budget` (usage, limits, remaining), `findings`, `candidates` (finding "
-            "candidates: source, title, status, the runs that show them).")
-    def project_summary(section: Literal["adapters", "jobs", "budget", "findings", "candidates"] | None = None
-                        ) -> dict[str, Any]:
+            "traces, the version it inherits from, which is current), `experiments` (id, status, adapter, mapper, "
+            "alphabet, states), `budget` (usage, limits, remaining), `suspected_bugs` (what "
+            "found it, category and reason, the queries that show it and their outputs; at most `limit`, and only "
+            "those of `category` if given: 'to_judge' for those without one).")
+    def project_summary(section: Literal["adapters", "experiments", "budget", "suspected_bugs"] | None = None,
+                        category: str | None = None, limit: int = 50) -> dict[str, Any]:
         """Gather the project state, or one section of it.
 
         :param section: Part to return in full, or None for the overview.
+        :param category: List only the suspected bugs of this category; ``to_judge`` for those without one.
+        :param limit: Most suspected bugs to list.
         :return: The overview, or ``{section: ...}``.
         """
+        if section == "suspected_bugs":
+            return suspected_bug_rows(category, limit)
         return overview() if section is None else {section: sections[section]()}

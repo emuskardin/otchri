@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from otchri.core.project import Project
+from otchri.core.project.project import Project
 
 # what a tool error starts with when the server means it; anything else is a crash inside a tool
 MEANT_ERRORS = ("NoAdapter", "NoMapper", "BudgetExceeded", "AdapterError", "AdapterTimeout", "ValueError",
@@ -56,7 +56,7 @@ class LiveSession:
         await self.__aenter__()
 
     async def call(self, tool, /, **arguments):
-        """Call a tool; a learning call also waits for its job or batch.
+        """Call a tool; a learning call also waits for its experiment or batch.
 
         :param tool: Tool name.
         :param arguments: Its arguments.
@@ -66,8 +66,8 @@ class LiveSession:
         reply = await self._ask(tool, arguments)
         assert reply.ok or reply.text.startswith(MEANT_ERRORS), f"{tool} crashed: {reply.text}"
         if tool == "start_learning" and reply.ok:
-            job_id = reply.data.get("batch_id") or reply.data["job_id"]
-            while (done := await self._ask("job_status", {"job_id": job_id, "wait_s": 0.02})).ok:
+            experiment_id = reply.data.get("batch_id") or reply.data["experiment_id"]
+            while (done := await self._ask("experiment_status", {"experiment_id": experiment_id, "wait_s": 0.02})).ok:
                 if done.data["status"] != "running":
                     break
             return done
@@ -84,6 +84,25 @@ class LiveSession:
         assert reply.ok, f"{tool} failed: {reply.text}"
         return reply.data
 
+    async def judge_all(self, tool, /, **arguments):
+        """Repeat a call that lists places to judge, and judge what it lists, until nothing is left.
+
+        :param tool: Tool name.
+        :param arguments: Its arguments, without those that decide what it lists.
+        :return: The first result, and every group with its places. Fails the test when a call does not count down.
+        """
+        first = result = await self.get(tool, **arguments)
+        groups, left = [], result.get("to_judge", 0)
+        while result.get("to_judge"):
+            assert result["to_judge"] == left, "the places to judge do not count down"
+            ids = [place["suspected_bug"] for group in result["found"] for place in group["places"]]
+            groups += result["found"]
+            left -= len(ids)
+            await self.get("judge_suspected_bug", suspected_bug=ids, category="intended", reason="a random machine")
+            result = await self.get(tool, **arguments)
+        assert left == 0 and not result.get("found"), "places are listed that are not counted"
+        return first, groups
+
     async def _ask(self, tool, arguments):
         result = await self._client.call_tool(tool, arguments)
         if result.is_error:
@@ -96,18 +115,17 @@ class LiveSession:
         return Reply(True, data, json.dumps(data))
 
     async def state(self):
-        """What the project has decided and saved, read through the tools. Usage and stored runs are left out: a
+        """What the project has decided and saved, read through the tools. Usage and stored queries are left out: a
         call that fails may have used the target before it did.
 
         :return: One entry per part of the state, under the names that CHANGES uses.
         """
         parts = {}
-        for section in ("adapters", "jobs", "budget", "findings", "candidates"):
-            parts[section] = (await self._ask("project_summary", {"section": section})).data[section]
+        for section in ("adapters", "experiments", "budget", "suspected_bugs"):
+            parts[section] = (await self._ask("project_summary", {"section": section, "limit": 10_000})).data[section]
         overview = (await self._ask("project_summary", {})).data
-        kept = [f for f in parts["findings"] if f["kind"] != "retracted"]
-        assert overview["findings"] == kept and len(overview["jobs"]) == len(parts["jobs"])
-        assert sum(overview.get("candidates", {}).values()) == len(parts["candidates"])
+        assert len(overview["experiments"]) == len(parts["experiments"])
+        assert sum(overview.get("suspected_bugs", {}).values()) == len(parts["suspected_bugs"])
         self.used = parts["budget"]["used"]
         self.files = {a["id"]: Path(a["origin"]).name for a in parts["adapters"]}  # file names by adapter ID
         return {
@@ -118,9 +136,9 @@ class LiveSession:
             "inputs": overview["inputs"],
             "scenarios": overview["scenarios"],
             "limits": parts["budget"]["limits"],
-            "jobs": [{k: v for k, v in job.items() if k != "session"} for job in parts["jobs"]],
-            "findings": parts["findings"],
-            "candidates": parts["candidates"],
+            "experiments": [{k: v for k, v in experiment.items() if k != "session"}
+                            for experiment in parts["experiments"]],
+            "suspected_bugs": parts["suspected_bugs"],
         }
 
     async def evidence(self):
@@ -138,11 +156,12 @@ CHANGES = {
     "input_partitioning": {"groups", "inputs"},
     "propose_scenarios": {"scenarios"},
     "set_budget": {"limits"},
-    "run_word": {"candidates"},
-    "check_model": {"candidates"},
-    "fuzz_values": {"candidates"},
-    "record_finding": {"findings", "candidates"},
-    "start_learning": {"jobs", "candidates", "adapter", "versions", "groups", "inputs", "scenarios"},
+    "query_sul": {"suspected_bugs"},
+    "check_model": {"suspected_bugs"},
+    "fuzz_values": {"suspected_bugs"},
+    "compare_models": {"suspected_bugs"},
+    "judge_suspected_bug": {"suspected_bugs"},
+    "start_learning": {"experiments", "suspected_bugs", "adapter", "versions", "groups", "inputs", "scenarios"},
 }
 
 

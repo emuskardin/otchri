@@ -19,7 +19,7 @@ SHOP_MAPPER = SHOP_FIXTURES / "mapper.py"
 EXPLOIT = ["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout", "confirm"]
 SHOP_SCENARIOS = [{"inputs": EXPLOIT, "rationale": "does a payment outlive its cancelled order?"},
                   {"inputs": ["login", "logout", "orders"], "rationale": "is the session gone after logout?"}]
-SHOP_STATES = 11  # the shop's true model under the demo mapper
+SHOP_STATES = 11  # the shop's true model under the fixture mapper
 
 # A connection: hello greets, data is answered once greeted, bye closes it. After a close nothing answers, unless
 # REOPENS, in which case hello opens it again (so "closed" is not terminal).
@@ -122,7 +122,7 @@ def seeds(request, exhaustive):
 
 @pytest.fixture(scope="session")
 def shop_url():
-    from demo.shop.app import app
+    from fixtures.shop.app import app
 
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
@@ -140,7 +140,7 @@ def shop_url():
 
 @pytest.fixture
 def project(tmp_path):
-    from otchri.core.project import Project
+    from otchri.core.project.project import Project
 
     p = Project(tmp_path / "proj", step_timeout=2.0, reset_timeout=5.0)
     yield p
@@ -154,20 +154,20 @@ def shop_project(project, shop_url):
 
 
 @pytest.fixture(scope="session")
-def shop_job(tmp_path_factory, shop_url):
-    """The shop learned once per session with the demo mapper and both bug scenarios (the combined oracle): a
-    finished LearningJob. Learning the shop is the slowest thing the suite does; tests that only read the model
+def shop_experiment(tmp_path_factory, shop_url):
+    """The shop learned once per session with the fixture mapper and both bug scenarios (the combined oracle): a
+    finished Experiment. Learning the shop is the slowest thing the suite does; tests that only read the model
     share it."""
-    from otchri.core.project import Project
-    from otchri.learning.jobs.registry import JobRegistry
+    from otchri.core.project.project import Project
+    from otchri.learning.experiments.registry import ExperimentRegistry
 
     p = Project(tmp_path_factory.mktemp("shop") / "proj", step_timeout=5.0, reset_timeout=5.0)
     p.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})
     p.set_output_mapper(SHOP_MAPPER)
     p.add_scenarios(SHOP_SCENARIOS)
-    job = JobRegistry(p).start(walks_per_state=20, walk_len=10)
-    wait_job(job)
-    yield job
+    experiment = ExperimentRegistry(p).start(walks_per_state=20, walk_len=10)
+    wait_experiment(experiment)
+    yield experiment
     p.close()
 
 
@@ -246,15 +246,15 @@ class WorkflowCalls:
         assert content.type == "text", result.content
         return json.loads(content.text)
 
-    async def wait(self, job_id):
-        """Poll until the job finishes, including calls that return on an intermediate report.
+    async def wait(self, experiment_id):
+        """Poll until the experiment finishes, including calls that return on an intermediate report.
 
-        :param job_id: Job to poll.
-        :return: Detailed MCP status of the finished job.
+        :param experiment_id: Experiment to poll.
+        :return: Detailed MCP status of the finished experiment.
         """
         with anyio.fail_after(15):
             while True:
-                status = await self("job_status", job_id=job_id, wait_s=0.05, verbose=True)
+                status = await self("experiment_status", experiment_id=experiment_id, wait_s=0.05, verbose=True)
                 if status["status"] != "running":
                     return status
 
@@ -281,8 +281,8 @@ async def mcp_workflow(project, case):
             raise
 
 
-def wait_job(job, timeout: float = 300):
-    """Wait for a started job and its worker cleanup before inspecting the final status."""
-    job.thread.join(timeout)
-    assert not job.thread.is_alive(), f"job {job.id} did not finish within {timeout:g}s"
-    return job.status_dict()
+def wait_experiment(experiment, timeout: float = 300):
+    """Wait for a started experiment and its worker cleanup before inspecting the final status."""
+    experiment.thread.join(timeout)
+    assert not experiment.thread.is_alive(), f"experiment {experiment.id} did not finish within {timeout:g}s"
+    return experiment.status_dict()

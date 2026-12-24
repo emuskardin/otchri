@@ -1,0 +1,15 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="SR_AUTH / SR_ACCEPT"];
+  s0 -> s2 [label="SR_CONN / DISCONNECT"];
+  s0 -> s0 [label="UA_NONE / UA_FAILURE\nUA_PK_NOK / UA_FAILURE\nUA_PW_NOK / UA_FAILURE"];
+  s0 -> s3 [label="UA_PK_OK / UA_SUCCESS\nUA_PW_OK / UA_SUCCESS"];
+  s1 -> s2 [label="SR_AUTH / DISCONNECT\nSR_CONN / DISCONNECT"];
+  s1 -> s1 [label="UA_NONE / UA_FAILURE\nUA_PK_NOK / UA_FAILURE\nUA_PW_NOK / UA_FAILURE"];
+  s1 -> s3 [label="UA_PK_OK / UA_SUCCESS\nUA_PW_OK / UA_SUCCESS"];
+  s2 -> s2 [label="SR_AUTH / NO_CONN\nSR_CONN / NO_CONN\nUA_NONE / NO_CONN\nUA_PK_NOK / NO_CONN\nUA_PK_OK / NO_CONN\nUA_PW_NOK / NO_CONN\nUA_PW_OK / NO_CONN"];
+  s3 -> s2 [label="SR_AUTH / DISCONNECT\nSR_CONN / DISCONNECT"];
+  s3 -> s3 [label="UA_NONE / NO_RESP\nUA_PK_NOK / NO_RESP\nUA_PK_OK / NO_RESP\nUA_PW_NOK / NO_RESP\nUA_PW_OK / NO_RESP"];
+}

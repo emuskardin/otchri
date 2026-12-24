@@ -1,538 +1,293 @@
-"""The job's system under learning: AALpy's queries answered from the observation tree or by runs on the system.
+"""The experiment's system under learning, as an AALpy ``SUL`` that records every query.
 
-Every new answer goes through the job's ON_RUN checks (``otchri.learning.checks``). Equivalence tests run in
-batches, on parallel adapter workers when the job has them.
+AALpy asks for whole words: ``query``, and ``adaptive_query`` for L#. A word that earlier recordings (the stored
+traces) answer is not run. Any other word goes through AALpy's own ``SUL.query`` or ``SUL.adaptive_query``, which call
+``pre``, ``step`` and ``post`` here: one recorded query on the adapter. Every query enters the experiment's evidence,
+and the ON_QUERY checks (``otchri.learning.checks``) see it.
+
+``on_worker`` gives the same system on another adapter worker, for AALpy's ``ParallelOracleWrapper``.
 """
 
 from __future__ import annotations
 
-import logging
+import itertools
 import random
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
+from collections.abc import Iterator, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
-from itertools import batched
+from copy import copy
 from typing import Any
 
 from aalpy.base import SUL
 
 from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
-from otchri.core.inputs import Combo, Scenario
-from otchri.core.project import BudgetExceeded, Project, Run, View
+from otchri.core.bounds import BOUNDED, Bounds, not_taken
+from otchri.core.inputs import Combo
+from otchri.core.obstree import ObservationTree
+from otchri.core.project.budget import BudgetExceeded
+from otchri.core.project.project import Project
+from otchri.core.project.view import View
 from otchri.learning.checks import evidence
 from otchri.learning.checks.pipeline import CheckPipeline, Seen, Stop
-from otchri.learning.heuristics.bounds import BOUNDED, Bounds, not_taken, taken
 
 DEFAULT_TERMINAL_AUDIT_EVERY = 20  # one in this many queries stopped at a terminal output runs to the end
-log = logging.getLogger("otchri")
 
 
 def check_running(stop: threading.Event, deadline: float | None) -> None:
-    """Raise the corresponding job result when cancelled or past the deadline."""
+    """Raise the corresponding experiment result when cancelled or past the deadline."""
     if stop.is_set():
-        raise Stop("stopped", {"reason": "stop_job was called"})
+        raise Stop("stopped", {"reason": "stop_experiment was called"})
     if deadline is not None and time.monotonic() > deadline:
         raise Stop("time_limit")
 
 
-@dataclass(frozen=True)
-class _EquivalenceTest:
-    """A test's concrete constraints, hypothesis prediction, and any cached answer."""
-
-    word: tuple
-    expected: list[str]
-    choices: dict[int, tuple[tuple[str, Combo], ...]]
-    cached: list[str] | None
-    audit_terminal: bool
-    synthetic_steps: int
+class NotStoredError(Exception):
+    """The stored traces do not answer the word."""
 
 
-class ProjectSUL(SUL):
-    """The system as AALpy sees it: abstract inputs are concretized (parameter classes drawn with ``rng``), stored
-    traces answer queries first, and every new query is recorded (Project's Run) and checked against the
-    observation tree.
+class StoredSUL(SUL):
+    """The system as far as the stored traces know it, so that AALpy's ``adaptive_query`` can be answered from them."""
 
-    Membership queries can infer suffixes after a terminal output. Live queries and equivalence checks sample
-    these shortcuts to catch incorrect terminal declarations.
+    def __init__(self, tree: ObservationTree, terminal: frozenset[str], bounds: Bounds | None):
+        """Answer from a tree.
 
-    ``first_cex`` runs equivalence tests on ``hosts``, one adapter worker each, ``len(hosts)`` at a time."""
+        :param tree: The experiment's stored traces.
+        :param terminal: Output symbols declared absorbing.
+        :param bounds: Inputs not taken past a depth, if any.
+        :return: None.
+        """
+        super().__init__()
+        self.tree, self.terminal, self.bounds = tree, terminal, bounds
+
+    def pre(self) -> None:
+        """Start at the root."""
+        self.node, self.ended = self.tree.root, None
+        self.tracker = self.bounds.tracker() if self.bounds else None
+        self.supplied: list[str] = []  # outputs of blocked inputs
+
+    def step(self, letter: str) -> str:
+        """Follow a stored trace.
+
+        :param letter: Abstract input symbol.
+        :return: Its output. Raises NotStoredError when no trace holds it.
+        """
+        if self.tracker is not None and self.tracker.blocked(letter):
+            self.supplied.append(not_taken(self.ended))
+            return self.supplied[-1]
+        child = self.node.children.get(letter)
+        if child is None:
+            raise NotStoredError
+        self.node = child
+        if self.ended is None and child.output in self.terminal:
+            self.ended = child.output
+        return child.output
+
+    def post(self) -> None:
+        """Nothing to clean up."""
+
+
+class RecordingSUL(SUL):
+    """Runs words on the system through the project's adapter and mapper, and records every query. It answers from the
+    recordings when they hold the word."""
 
     def __init__(self, project: Project, view: View, stop: threading.Event, max_outputs: int,
                  rng: random.Random, counts: dict[str, int], terminal: frozenset[str] = frozenset(), *,
-                 job_id: str | None = None, bounds: Bounds | None = None, pipeline: CheckPipeline | None = None,
+                 experiment_id: str | None = None, bounds: Bounds | None = None, pipeline: CheckPipeline | None = None,
                  terminal_audit_every: int = DEFAULT_TERMINAL_AUDIT_EVERY):
-        """Seed AALpy's system adapter from the current observation view.
+        """Seed the system from the stored traces.
 
         :param project: Project that runs experiments.
-        :param view: Abstracted evidence used to seed the cache.
+        :param view: Abstracted evidence that answers queries.
         :param stop: Event that requests cancellation.
         :param max_outputs: Maximum number of distinct output symbols.
         :param rng: Generator used to choose parameter classes.
-        :param counts: Counters shared with the job.
+        :param counts: Counters shared with the experiment.
         :param terminal: Output symbols declared absorbing by the mapper.
-        :param job_id: Learning job that scheduled the queries, if any.
+        :param experiment_id: Learning experiment that scheduled the queries, if any.
         :param bounds: Inputs not taken past a depth (answered BOUNDED without reaching the system), if any.
-        :param pipeline: The job's checks, whose ON_RUN stage sees every new answer; by default the evidence checks.
+        :param pipeline: The experiment's checks, whose ON_QUERY stage sees every new answer; by default the evidence
+            checks.
         :param terminal_audit_every: One in this many queries stopped at a terminal output runs to the end.
         :return: None.
         """
         super().__init__()
-        self.bounds = bounds
         self.project, self.tree, self.abstraction = project, view.tree, view.abstraction
-        self.job_id = job_id
-        self.mapper_id = view.mapper_id
-        self.stop, self.max_outputs, self.rng, self.counts = stop, max_outputs, rng, counts
-        self.terminal = terminal
+        self.experiment_id, self.mapper_id, self.bounds = experiment_id, view.mapper_id, bounds
+        self.stop, self.rng, self.counts, self.terminal = stop, rng, counts, terminal
         self.checks = pipeline or CheckPipeline(evidence.evidence_checks(view, max_outputs, terminal, bounds))
-        self.purpose = "membership"
-        self.hosts: list[AdapterHost | None] = [None]  # None: the project's own adapter host
-        self.pool: ThreadPoolExecutor | None = None
-        self._lock = threading.Lock()  # tree, counts, ON_RUN checks: shared by the parallel workers
-        self._cut = 0  # queries stopped at a terminal output
         self.terminal_audit_every = terminal_audit_every
-        self._parallel_runs: set[int] = set()  # runs made next to other workers, which may yet prove to interfere
-        self._last_run: int | None = None  # the latest recorded run
         self.deadline: float | None = None  # time.monotonic() after which no new query starts
+        self.purpose = "membership"
+        self.host: AdapterHost | None = None  # None: the project's own adapter worker
+        self.worker: int | None = None  # the worker's index when others run at the same time
+        # shared with the copies on other workers
+        self._lock = threading.Lock()  # tree, counts, ON_QUERY checks
+        self._ended_early = itertools.count()  # queries that met a terminal output before their last input
+        self._parallel_queries: set[int] = set()  # queries made next to other workers, which may yet prove to interfere
+        # the current query
+        self._chosen: Iterator[tuple[str, Combo]] = iter(())  # concrete steps to send instead of drawing classes
+        self._to_the_end = False
+        self._last_query: int | None = None
 
-    # AALpy's SUL interface. Otchri answers whole queries only: membership queries (query) and L#'s adaptive
-    # queries (adaptive_query), which AALpy's cache passes through.
-    def pre(self) -> None:
-        """Not used: queries are answered whole.
+    def on_worker(self, host: AdapterHost | None, *, parallel: bool) -> RecordingSUL:
+        """The same system on an adapter worker, for equivalence tests. It shares the experiment's evidence and
+        counters.
 
-        :return: None.
+        :param host: The worker, or None for the project's own.
+        :param parallel: Whether other workers run at the same time: its queries count once they prove not to interfere.
+        :return: A separate AALpy system.
         """
-        raise NotImplementedError("ProjectSUL answers whole queries")
+        other = copy(self)
+        other.host, other.purpose = host, "equivalence"
+        other.worker = host.worker if parallel and host is not None else None
+        other.rng = random.Random(self.rng.getrandbits(64))
+        return other
 
-    def step(self, letter: str) -> str:
-        """Not used: queries are answered whole.
+    # -- AALpy's SUL interface ---------------------------------------------------------------------------------------
+    def query(self, word: tuple) -> list:
+        """Answer a word from the stored traces, or run it.
 
-        :param letter: Abstract input symbol.
-        :return: Never returns.
+        :param word: Abstract input sequence.
+        :return: One output symbol per input.
         """
-        raise NotImplementedError("ProjectSUL answers whole queries")
-
-    def post(self) -> None:
-        """Not used: queries are answered whole.
-
-        :return: None.
-        """
-        raise NotImplementedError("ProjectSUL answers whole queries")
+        self._check_can_start()
+        known, audit = self._lookup(word)
+        return known if known is not None else self.query_live(word, to_the_end=audit)
 
     def adaptive_query(self, word: list, ads: Any) -> tuple[list, list[str]]:
-        """Answer a prefix, then the inputs L# chooses from the outputs so far: from the observation tree when it
-        knows every answer, otherwise live from reset.
+        """Answer a prefix, then the inputs L# chooses from the outputs so far, from the stored traces or by a query.
+        The query goes on past a terminal output: L# seldom asks twice, so this checks the declaration.
 
         :param word: Abstract prefix to execute before adapting.
         :param ads: AALpy's adaptive distinguishing sequence.
         :return: The entire input word and its output symbols.
         """
         self._check_can_start()
-        word = list(word)
-        answer = self._adaptive_from_tree(word, ads)
-        if answer is not None:
+        stored = StoredSUL(self.tree, self.terminal, self.bounds)
+        with self._lock, suppress(NotStoredError):
+            answer = stored.adaptive_query(list(word), ads)
+            self._count_reused(stored.supplied)
             return answer
         ads.reset_to_root()
-        mask: list[bool] = []
-        tracker = self.bounds.tracker() if self.bounds else None
-        dead = None  # terminal output seen: inputs not taken answer it
-        with Run(self.project, self.purpose, job_id=self.job_id) as run:
-            def step(letter: str) -> str:
-                """Run and map the next input.
+        self._to_the_end = True
+        try:
+            return super().adaptive_query(list(word), ads)
+        finally:
+            self._to_the_end = False
 
-                :param letter: Abstract input symbol.
-                :return: Its output symbol.
-                """
-                nonlocal dead
-                self._check_can_start()
-                blocked = tracker is not None and tracker.blocked(letter)
-                mask.append(blocked)
-                if blocked:
-                    return not_taken(dead)
-                symbol = self._map(run, run.step(*self.abstraction.parse(letter, self.rng)))
-                if dead is None and symbol in self.terminal:
-                    dead = symbol
-                return symbol
+    def pre(self) -> None:
+        """Start a query: reset the adapter."""
+        self._check_can_start()
+        self._query = self.project.new_query(self.purpose, self.host, experiment_id=self.experiment_id,
+                                             worker=self.worker)
+        self._tracker = self.bounds.tracker() if self.bounds else None
+        self._inputs, self._outputs = [], []  # what the adapter ran
+        self._supplied: list[str] = []  # outputs given without the adapter
+        self._ended: str | None = None  # the terminal output, once seen
+        self._cut: bool | None = None  # whether the inputs after it are skipped
+        with self._query:  # an error ends the query and records it
+            self._query.reset(required_steps=1)
 
-            run.reset(required_steps=len(word))
-            inputs, outputs = _follow_ads(word, ads, step)
-            self.num_queries += 1
-            self.num_steps += len(inputs)
-            self._record(tuple(inputs), outputs, run.finish(), mask if tracker is not None else None)
-        return inputs, outputs
+    def step(self, letter: str) -> str:
+        """Send an input, unless a bound blocks it or a terminal output already answers it.
 
-    def _adaptive_from_tree(self, word: list[str], ads: Any) -> tuple[list, list[str]] | None:
-        """Answer an adaptive query from the observation tree, if it knows every answer.
-
-        :param word: Abstract prefix.
-        :param ads: AALpy's adaptive distinguishing sequence.
-        :return: The entire input word and its outputs, or None (past a terminal output: always, so that a check
-                 past it runs live).
+        :param letter: Abstract input symbol.
+        :return: Its output symbol.
         """
-        tracker = self.bounds.tracker() if self.bounds else None
-        node, dead, blocked_steps = self.tree.root, None, 0
+        chosen = next(self._chosen, None)
+        if self._tracker is not None and self._tracker.blocked(letter):
+            self._supplied.append(not_taken(self._ended))
+            return self._supplied[-1]
+        if self._ended is not None and self._skips_the_rest():
+            self._supplied.append(self._ended)
+            with self._lock:
+                self.counts["skipped_steps"] += 1
+            return self._ended
+        with self._query:
+            self._check_can_start()
+            output = self._map(self._query.step(*(chosen or self.abstraction.parse(letter, self.rng))))
+        self._inputs.append(letter)
+        self._outputs.append(output)
+        if self._ended is None and output in self.terminal:
+            self._ended = output
+        return output
 
-        def step(letter: str) -> str | None:
-            """Answer the next input from the tree.
-
-            :param letter: Abstract input symbol.
-            :return: Its output, or None when the tree has none.
-            """
-            nonlocal node, dead, blocked_steps
-            if tracker is not None and tracker.blocked(letter):
-                blocked_steps += 1
-                return not_taken(dead)
-            if dead is not None:
-                return None
-            child = node.children.get(letter)
-            if child is None:
-                return None
-            node = child
-            if child.output in self.terminal:
-                dead = child.output
-            return child.output
-
+    def post(self) -> None:
+        """Record the query and check it. Raises Stop when it contradicts the evidence or passes a limit."""
+        query_id = self._last_query = self._query.finish()
+        inputs, parallel = tuple(self._inputs), self.worker is not None
         with self._lock:
-            answer = _follow_ads(word, ads, step)
-            if answer is not None:
-                self._count_cached(blocked_steps)
-                if tracker is not None and BOUNDED in answer[1]:
-                    self.checks.on_run(Seen(outputs=(BOUNDED,)))
-        return answer
+            self.counts["queries"] += 1
+            self.counts["steps"] += len(inputs)
+            self._count_supplied(self._supplied)
+            self.project.evidence.remember_symbols(self.mapper_id, query_id, self._outputs)
+            if parallel:
+                self._parallel_queries.add(query_id)
+            conflicts = self.tree.insert(inputs, self._outputs, query_id,
+                                         replace_queries=() if parallel else self._parallel_queries)
+            self.checks.on_query(Seen(inputs, self._outputs, [*self._outputs, *self._supplied], query_id, conflicts))
 
-    def query(self, word: tuple) -> list:
-        """Answer an AALpy membership query from evidence or a reset-and-run experiment.
+    # -- live queries -------------------------------------------------------------------------------------------------
+    def query_live(self, word: Sequence[str], steps: Sequence[tuple[str, Combo]] = (), *,
+                   to_the_end: bool = False) -> list[str]:
+        """Run a word on the system, whatever the stored traces hold.
 
         :param word: Abstract input sequence.
+        :param steps: Concrete steps to send, one per input; by default each input draws one of its classes.
+        :param to_the_end: Run the inputs after a terminal output too, instead of supplying their outputs.
         :return: One output symbol per input.
         """
-        self._check_can_start()
-        cached, _, synthetic_steps = self._lookup(word)
-        if cached is not None:  # observed before (possibly under an earlier mapper), or past a terminal output
-            with self._lock:
-                self._count_cached(synthetic_steps)
-            return cached
-        self.num_queries += 1
-        self.num_steps += len(word)
-        return self.execute(tuple(word))
+        self._chosen, self._to_the_end = iter(steps), to_the_end
+        try:
+            return super().query(tuple(word))
+        finally:
+            self._chosen, self._to_the_end = iter(()), False
 
-    def observe(self, word: list[str]) -> tuple[list[str], list[Any]]:
-        """Answer a word as a membership query, with the raw observation after each input (for growth checks).
+    def query_exact(self, word: tuple) -> tuple[list[str], int | None]:
+        """Answer a word from a stored query of all its inputs, or run it, past a terminal output too.
+
+        A query made next to other workers does not count: the word runs again alone. Call it between parallel tests.
 
         :param word: Abstract input word.
-        :return: Output symbols, and raw observations (after an input that is not taken, or past the end of the
-            stored run that answered, the previous one: nothing changed).
-        """
-        outputs = self.query(tuple(word))
-        real, mask = self.bounds.split(word) if self.bounds else (tuple(word), None)
-        run_id, depth = self._stored_run(real)  # shorter than the word when answered past a terminal output
-        record = self.project.store.run(run_id) if run_id is not None else None
-        stored = iter([st["raw"] for st in record["steps"][:depth]] if record else [])
-        raws, last = [], {}
-        for blocked in mask or [False] * len(word):
-            if not blocked:
-                last = next(stored, last)
-            raws.append(last)
-        return outputs, raws
-
-    def run_exact(self, word: tuple, *, expected: list[str] | None = None) -> tuple[list[str], int | None]:
-        """Answer a word from a stored run of all its inputs, or run it, past a terminal output too.
-
-        A run made next to other workers does not count: the word runs again alone. Call it between parallel tests.
-
-        :param word: Abstract input word.
-        :param expected: Hypothesis outputs. A live replay stops as soon as it disagrees.
-        :return: Observed outputs, and the ID of the run that holds them.
+        :return: Observed outputs, and the ID of the query that holds them.
         """
         self._check_can_start()
-        real, mask = self.bounds.split(word) if self.bounds else (word, None)
-        run_id, _ = self._stored_run(real)
+        real, mask = self._split(word)
+        query_id, _ = self.stored_query(word)
         with self._lock:
-            outputs = None if run_id in self._parallel_runs else self.tree.lookup(real)
-            if outputs is not None:
-                self._count_cached(sum(mask or ()))
+            outputs = None if query_id in self._parallel_queries else self.tree.lookup(real)
         if outputs is None:
             purpose, self.purpose = self.purpose, "property"
             try:
-                outputs = self.execute(word, expected=expected, audit_terminal=True)
+                return self.query_live(word, to_the_end=True), self._last_query
             finally:
                 self.purpose = purpose
-            run_id = self._last_run
-        elif mask is not None:
-            outputs = Bounds.merge(mask, outputs, self.terminal)
-        return outputs, run_id
-
-    def refute(self, hypothesis) -> tuple[tuple[str, ...], int | None] | None:
-        """Compare a hypothesis with the job's evidence without querying the system.
-
-        Bounds need no special care: the tree holds only inputs that were taken, which the bounds never block.
-
-        :param hypothesis: AALpy hypothesis to check.
-        :return: A shortest contradicting word and its run ID, or None.
-        """
+        outputs = Bounds.merge(mask, outputs, self.terminal)
         with self._lock:
-            return self.tree.refute(hypothesis.initial_state)
+            self._count_reused([o for o, blocked in zip(outputs, mask, strict=True) if blocked])
+        return outputs, query_id
 
-    def _stored_run(self, real: Sequence[str]) -> tuple[int | None, int]:
-        """Find the run behind the longest stored prefix of a word.
-
-        :param real: Inputs that reach the system.
-        :return: The run's ID, or None when nothing is stored, and the length of the prefix.
-        """
-        node, run_id, depth = self.tree.root, None, 0
-        with self._lock:
-            for a in real:
-                node = node.children.get(a)
-                if node is None:
-                    break
-                run_id, depth = node.run_id, depth + 1
-        return run_id, depth
-
-    def _lookup(self, word: tuple, *, audit: bool = False) -> tuple[list[str] | None, bool, int]:
-        """Read exact evidence or infer a terminal suffix, optionally scheduling a live check.
-
-        :param word: Abstract input sequence.
-        :param audit: Whether to sample inferred suffixes for live verification.
-        :return: Cached outputs, whether a live terminal check was selected, and the number of synthetic outputs.
-        """
-        real, mask = self.bounds.split(word) if self.bounds else (word, None)  # stored traces: the real system's
-        with self._lock:
-            cached, inferred = self.tree.lookup_with_inference(real, self.terminal)
-            if inferred and audit and self._audit_terminal():
-                return None, True, 0
-        if cached is not None and mask is not None:
-            cached = Bounds.merge(mask, cached, self.terminal)
-            if BOUNDED in cached:
-                with self._lock:
-                    self.checks.on_run(Seen(outputs=(BOUNDED,)))
-        return cached, False, inferred + sum(mask or ())
-
-    def _count_cached(self, synthetic_steps: int) -> None:
-        """Account for a used observation-tree answer while holding the cache lock."""
-        self.counts["reused"] += 1
-        self._count_synthetic(synthetic_steps)
-
-    def _count_synthetic(self, steps: int) -> None:
-        """Account for outputs supplied by bounds or terminal inference while holding the cache lock."""
-        self.counts["synthetic_steps"] = self.counts.get("synthetic_steps", 0) + steps
-
-    def _audit_terminal(self) -> bool:
-        """Advance terminal sampling while holding the cache lock.
-
-        :return: Whether this terminal shortcut should be verified live.
-        """
-        self._cut += 1
-        return (self._cut - 1) % self.terminal_audit_every == 0
-
-    def _check_can_start(self) -> None:
-        """Raise Stop when the job has been cancelled or its time limit has elapsed.
-
-        :return: None.
-        """
-        check_running(self.stop, self.deadline)
-
-    def execute(self, word: tuple, host: AdapterHost | None = None, expected: list[str] | None = None,
-                steps: list[tuple[str, Combo]] | None = None, parallel: bool = False,
-                audit_terminal: bool = False) -> list[str]:
-        """Reset a worker, execute a word, and persist the concrete evidence.
-
-        :param word: Abstract input sequence.
-        :param host: Worker to use, defaulting to worker zero.
-        :param expected: Hypothesis outputs, used to stop at the first discrepancy.
-        :param steps: Preselected concrete steps when supplied.
-        :param parallel: Whether other workers ran at the same time.
-        :param audit_terminal: Whether to continue past a declared terminal output.
-        :return: Outputs through the first discrepancy, or the full output word.
-        """
-        self._check_can_start()
-        steps = steps or [self.abstraction.parse(a, self.rng) for a in word]
-        blocked = self.bounds.mask(word) if self.bounds else None
-        symbols, dead, cut = [], None, False
-        worker = host.worker if parallel and host is not None else None
-        with Run(self.project, self.purpose, host, job_id=self.job_id, worker=worker) as run:
-            run.reset(required_steps=bool(steps))
-            for i, (action, combo) in enumerate(steps):
-                self._check_can_start()
-                # an input that is not taken (bounds): the system never sees it
-                symbol = not_taken(dead) if blocked and blocked[i] else self._map(run, run.step(action, combo))
-                symbols.append(symbol)
-                if dead is not None and symbol != dead:
-                    break  # a terminal output was not terminal: recorded below, then reported
-                if expected is not None and symbol != expected[i]:
-                    break
-                if dead is None and symbol in self.terminal and i + 1 < len(word):
-                    dead = symbol
-                    with self._lock:
-                        cut = not audit_terminal and not self._audit_terminal()
-                    if cut:
-                        break
-            run_id = run.finish()
-        with self._lock:
-            self._last_run = run_id
-        self._record(word[:len(symbols)], symbols, run_id, blocked[:len(symbols)] if blocked else None,
-                     parallel=worker is not None)
-        if cut:
-            with self._lock:
-                self.counts["skipped_steps"] += len(word) - len(symbols)
-                self._count_synthetic(len(word) - len(symbols))
-            symbols += [dead] * (len(word) - len(symbols))
-        return symbols
-
-    def _map(self, run: Run, raw: Any) -> str:
-        """Map one response and preserve raw evidence if the mapper raises.
-
-        :param run: Run that recorded the response.
-        :param raw: Raw adapter response.
-        :return: Mapped output symbol.
-        """
-        try:
-            return self.project.map_raws([raw])[0]
-        except (AdapterError, AdapterTimeout):
-            run.finish()
-            raise
-
-    def _record(self, inputs: tuple, symbols: list[str], run_id: int, mask: list[bool] | None = None, *,
-                parallel: bool = False) -> None:
-        """Cache a persisted run and check it for refinement evidence.
-
-        :param inputs: Abstract inputs actually executed.
-        :param symbols: Output symbols actually observed.
-        :param run_id: Persistent ID of the concrete run.
-        :param mask: Inputs that were not taken (bounds), if any: the run holds the taken inputs only.
-        :param parallel: Whether other workers were active during the run.
-        :return: None.
-        """
-        observed_outputs = symbols
-        if mask is not None:
-            inputs, symbols = tuple(taken(inputs, mask)), taken(symbols, mask)
-        with self._lock:
-            self.counts["queries"] += 1
-            self.counts["steps"] += len(symbols)
-            self._count_synthetic(sum(mask or ()))
-            self._insert(tuple(inputs), symbols, observed_outputs, run_id, parallel)
-
-    def admit(self, inputs: tuple, symbols: list[str], run_id: int) -> None:
-        """Add a run made outside this SUL, one at a time (worker isolation's reference runs), to the job's
-        evidence. It goes through the ON_RUN checks like the SUL's own runs, but is not counted as SUL work.
-
-        :param inputs: Abstract inputs that reached the system.
-        :param symbols: Their output symbols.
-        :param run_id: Persistent ID of the run.
-        :return: None; raises Stop when a check stops on the run.
-        """
-        with self._lock:
-            self._insert(tuple(inputs), list(symbols), symbols, run_id, parallel=False)
-
-    def _insert(self, inputs: tuple, symbols: list[str], observed_outputs: Iterable[str], run_id: int,
-                parallel: bool) -> None:
-        """Put a run into the observation tree and run the ON_RUN checks on it. Call with the lock held.
-
-        :param inputs: Abstract inputs that reached the system.
-        :param symbols: Their output symbols.
-        :param observed_outputs: Every output answered, the bounded ones included.
-        :param run_id: Persistent ID of the run.
-        :param parallel: Whether other workers were active during the run.
-        :return: None.
-        """
-        self.project.remember_symbols(self.mapper_id, run_id, symbols)
-        if parallel:
-            self._parallel_runs.add(run_id)
-        conflicts = self.tree.insert(inputs, symbols, run_id, replace_runs=() if parallel else self._parallel_runs)
-        self.checks.on_run(Seen(inputs, symbols, observed_outputs, run_id, conflicts))
-
-    # -- equivalence tests ---------------------------------------------------------------------------------------
-    def first_cex(self, tests: Iterable[tuple | Scenario], hypothesis) -> tuple[tuple, tuple] | None:
-        """Check ordered equivalence tests in batches sized to the worker pool.
-
-        Compare outputs in input order. Each live run stops at its first differing output.
-
-        :param tests: Test words that may include explicit parameter classes.
-        :param hypothesis: AALpy hypothesis to check.
-        :return: The failing abstract word and its shortest disagreeing prefix, or None.
-        """
-        words = (word if isinstance(word, Scenario) else tuple(word) for word in tests)
-        for batch in batched(words, len(self.hosts)):
-            found, _ = self.check_batch(batch, hypothesis)
-            if found:
-                return found
-        return None
-
-    def check_batch(self, batch: Sequence[tuple | Scenario], hypothesis) -> tuple[tuple[tuple, tuple] | None, int]:
-        """Compare a worker-sized batch against the hypothesis in test order.
-
-        :param batch: Test words that may include explicit parameter classes.
-        :param hypothesis: AALpy hypothesis to check.
-        :return: The first failing test and prefix, if any, and the number of tests cut from the batch.
-        """
-        self._check_can_start()
-        tests = []
-        for word in batch:
-            test = self._prepare_test(word, hypothesis)
-            tests.append(test)
-            if test.cached is not None and test.cached != test.expected:
-                break  # only earlier tests can produce the first counterexample
-        results: list[list[str] | Exception | None] = [test.cached for test in tests]
-        pending = [(i, test) for i, test in enumerate(tests) if test.cached is None]
-        if self.pool is not None and len(pending) > 1:
-            # A batch fits in the pool. Pick parameter classes in test order before submitting each word.
-            futures = {}
-            for (i, test), host in zip(pending, self.hosts, strict=False):
-                futures[i] = self.pool.submit(self.execute, test.word, host, test.expected, self._test_steps(test),
-                                              parallel=True, audit_terminal=test.audit_terminal)
-            wait(list(futures.values()))
-            for i, future in futures.items():
-                try:
-                    results[i] = future.result()
-                except (Stop, BudgetExceeded, AdapterError, AdapterTimeout) as exc:
-                    results[i] = exc
-            refinements = [result for result in results
-                           if isinstance(result, Stop) and result.kind not in ("stopped", "time_limit")]
-            if refinements:
-                # Resolve conflicting parallel evidence before acting on another worker's refinement.
-                raise next((stop for stop in refinements if stop.kind == "conflict"), refinements[0])
-        for test, observed in zip(tests, results, strict=True):
-            if isinstance(observed, Exception):
-                raise observed
-            if observed is None:
-                observed = self.execute(test.word, expected=test.expected, steps=self._test_steps(test),
-                                        audit_terminal=test.audit_terminal)
-            elif test.cached is not None:
-                with self._lock:
-                    self._count_cached(test.synthetic_steps)
-            for i, (actual, predicted) in enumerate(zip(observed, test.expected, strict=False)):
-                if actual != predicted:
-                    self.counts["compared"] = self.counts.get("compared", 0) + 1
-                    return (test.word, test.word[:i + 1]), len(batch) - len(tests)
-            if len(observed) != len(test.expected):
-                raise RuntimeError("equivalence test ended without a complete answer or a counterexample")
-            self.counts.update(compared=self.counts.get("compared", 0) + 1, passed=self.counts.get("passed", 0) + 1)
-        return None, 0
-
-    def recheck(self, word: tuple, run_id: int | None = None) -> None:
+    def recheck(self, word: tuple) -> None:
         """Send a counterexample again with other parameter classes wherever an input stands for several.
 
         Each step of such an input drew one of its classes. When they behave differently, every draw becomes a fact
         the learner has to explain, and the model grows: the conflict shows only when the same word is answered
         twice, which L# seldom asks. One replay per counterexample turns that into a conflict report
         (``parameter_classes_differ``); when the classes behave alike here, the replay agrees and adds evidence.
-        The replay runs the whole word, past a terminal output too. Inputs the bounds block are not sent.
+        The replay queries the whole word, past a terminal output too. Inputs the bounds block are not sent.
 
-        :param word: The counterexample up to its first wrong output.
-        :param run_id: The run that answered it; by default the stored run behind the word. Nothing is sent unless
-                       that run covers every input that reaches the system.
-        :return: None; a conflict stops the job (``Stop``).
+        :param word: The counterexample up to its first wrong output. Nothing is sent unless a stored query covers
+                     every input that reaches the system.
+        :return: None; a conflict stops the experiment (``Stop``).
         """
-        real, mask = self.bounds.split(word) if self.bounds else (tuple(word), None)
-        if run_id is None:
-            run_id, _ = self._stored_run(real)
-        record = self.project.store.run(run_id) if run_id is not None else None
-        if record is None or len(record["steps"]) < len(real):
+        query_id, depth = self.stored_query(word)
+        real, mask = self._split(word)
+        if query_id is None or depth < len(real):
             return
-        stored = iter(record["steps"])
+        stored = iter(self.project.store.query(query_id)["steps"])
         other, changed = [], False
-        for symbol, blocked in zip(word, mask or [False] * len(word), strict=True):
+        for symbol, blocked in zip(word, mask, strict=True):
             action, combos = self.abstraction.resolve(symbol)
             if blocked:  # never sent: any class will do
                 other.append((action, dict(combos[0])))
@@ -543,60 +298,115 @@ class ProjectSUL(SUL):
             changed = changed or bool(alternatives)
             other.append((action, dict(self.rng.choice(alternatives))) if alternatives else (action, combo))
         if changed:
-            # The disagreement already answers the equivalence check even if a replay no longer fits the budget.
+            # The disagreement already refutes the hypothesis even if a replay no longer fits the budget.
             with suppress(BudgetExceeded):
-                self.execute(tuple(word), steps=other, audit_terminal=True)
+                self.query_live(word, other, to_the_end=True)
 
-    def _prepare_test(self, original: tuple | Scenario, hypothesis) -> _EquivalenceTest:
-        """Resolve constraints and predict the outputs of the corresponding abstract word.
+    # -- the stored traces ---------------------------------------------------------------------------------------------
+    def observe(self, word: list[str]) -> tuple[list[str], list[Any]]:
+        """Answer a word as a membership query, with the raw observation after each input (for growth checks).
 
-        :param original: Test word that may include explicit parameter classes.
+        :param word: Abstract input word.
+        :return: Output symbols, and raw observations (after an input that is not taken, or past the end of the
+            stored query that answered, the previous one: nothing changed).
+        """
+        outputs = self.query(tuple(word))
+        query_id, depth = self.stored_query(word)  # shorter than the word when answered past a terminal output
+        record = self.project.store.query(query_id) if query_id is not None else None
+        stored = iter([st["raw"] for st in record["steps"][:depth]] if record else [])
+        raws, last = [], {}
+        for blocked in self._split(word)[1]:
+            if not blocked:
+                last = next(stored, last)
+            raws.append(last)
+        return outputs, raws
+
+    def refute(self, hypothesis) -> tuple[tuple[str, ...], int | None] | None:
+        """Compare a hypothesis with the experiment's evidence without querying the system.
+
+        Bounds need no special care: the tree holds only inputs that were taken, which the bounds never block.
+
         :param hypothesis: AALpy hypothesis to check.
-        :return: Prepared test with a cached result when the observed word can be reused.
+        :return: A shortest contradicting word and its query ID, or None.
         """
-        word, choices = (original.inputs, original.choices) if isinstance(original, Scenario) else (original, {})
-        cached, audit, synthetic_steps = (None, True, 0) if choices else self._lookup(word, audit=True)
-        expected = hypothesis.compute_output_seq(hypothesis.initial_state, word)
-        return _EquivalenceTest(word, expected, choices, cached, audit, synthetic_steps)
+        with self._lock:
+            return self.tree.refute(hypothesis.initial_state)
 
-    def _test_steps(self, test: _EquivalenceTest) -> list[tuple[str, Combo]]:
-        """Fill in the parameter choices for an equivalence test.
+    def stored_query(self, word: Sequence[str]) -> tuple[int | None, int]:
+        """Find the query behind the longest stored prefix of a word.
 
-        :param test: Prepared test with any concrete step constraints.
-        :return: One concrete action and parameter assignment per input.
+        :param word: Abstract input word.
+        :return: The query's ID, or None when nothing is stored, and how many of the inputs that reach the system it
+            covers.
         """
-        steps = []
-        for i, symbol in enumerate(test.word):
-            choices = test.choices.get(i)
-            if choices:
-                steps.append(choices[0] if len(choices) == 1 else self.rng.choice(choices))
-            else:
-                steps.append(self.abstraction.parse(symbol, self.rng))
-        return steps
+        node, query_id, depth = self.tree.root, None, 0
+        with self._lock:
+            for a in self._split(word)[0]:
+                node = node.children.get(a)
+                if node is None:
+                    break
+                query_id, depth = node.query_id, depth + 1
+        return query_id, depth
 
+    def _lookup(self, word: tuple) -> tuple[list[str] | None, bool]:
+        """Answer a word from the stored traces. One in ``terminal_audit_every`` equivalence tests whose last outputs
+        only follow from a terminal output is run instead, to check that declaration.
 
-def _follow_ads(word: list[str], ads: Any, step: Callable[[str], str | None]) -> tuple[list, list[str]] | None:
-    """Answer the prefix, then follow the ADS from the state it reaches, stopping when a step has no answer.
+        :param word: Abstract input sequence.
+        :return: The outputs, or None, and whether the word was picked for that check.
+        """
+        real, mask = self._split(word)
+        with self._lock:
+            known, inferred = self.tree.lookup_with_inference(real, self.terminal)
+            if known is None or (inferred and self.purpose == "equivalence" and self._audit_is_due()):
+                return None, known is not None
+            outputs = Bounds.merge(mask, known, self.terminal)
+            supplied = [o for o, blocked in zip(outputs, mask, strict=True) if blocked]
+            self._count_reused(supplied + known[len(known) - inferred:])
+        return outputs, False
 
-    :param word: Abstract prefix.
-    :param ads: AALpy's adaptive distinguishing sequence.
-    :param step: Answers one input, or returns None.
-    :return: The entire input word and its outputs, or None.
-    """
-    outputs = []
-    for letter in word:
-        symbol = step(letter)
-        if symbol is None:
-            return None
-        outputs.append(symbol)
-    inputs, last = list(word), None
-    while (letter := ads.next_input(last)) is not None:
-        if letter == ():  # DFA/Moore only
-            last = outputs[-1] if outputs else None
-            continue
-        last = step(letter)
-        if last is None:
-            return None
-        inputs.append(letter)
-        outputs.append(last)
-    return inputs, outputs
+    # -- helpers -------------------------------------------------------------------------------------------------------
+    def _split(self, word: Sequence[str]) -> tuple[tuple[str, ...], list[bool]]:
+        """The inputs of a word that reach the system, and which of its inputs do not."""
+        return self.bounds.split(word) if self.bounds else (tuple(word), [False] * len(word))
+
+    def _audit_is_due(self) -> bool:
+        """Count a query that met a terminal output early, and pick one in ``terminal_audit_every``."""
+        return next(self._ended_early) % self.terminal_audit_every == 0
+
+    def _skips_the_rest(self) -> bool:
+        """Decide once per query whether the inputs after a terminal output are skipped."""
+        if self._cut is None:
+            self._cut = not self._to_the_end and not self._audit_is_due()
+        return self._cut
+
+    def _count_reused(self, supplied: list[str]) -> None:
+        """Account for a word that needed no query, with the lock held.
+
+        :param supplied: Its outputs that no stored trace holds.
+        :return: None.
+        """
+        self.counts["reused"] += 1
+        self._count_supplied(supplied)
+        if BOUNDED in supplied:
+            self.checks.on_query(Seen(outputs=(BOUNDED,)))
+
+    def _count_supplied(self, supplied: list[str]) -> None:
+        """Account for outputs given without the adapter, with the lock held."""
+        self.counts["synthetic_steps"] = self.counts.get("synthetic_steps", 0) + len(supplied)
+
+    def _check_can_start(self) -> None:
+        """Raise Stop when the experiment has been cancelled or its time limit has elapsed."""
+        check_running(self.stop, self.deadline)
+
+    def _map(self, raw: Any) -> str:
+        """Map one response. If the mapper raises, the query is recorded as it is.
+
+        :param raw: Raw adapter response.
+        :return: Mapped output symbol.
+        """
+        try:
+            return self.project.map_raws([raw])[0]
+        except (AdapterError, AdapterTimeout):
+            self._query.finish()
+            raise

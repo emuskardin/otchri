@@ -35,8 +35,8 @@ The output is the kind of the reply: `ok`, `queued`, `val 1`, `nil`, `int N`, `e
 The elements of an array are left out: they grow with the queue.
 
 The steps, each learned from reset (40 walks per state for step 1, 150 for the others) and then verified with a larger
-test (`start_learning(verify=...)`, 150 walks per state for step 1, 400 for the others; a verify job does not keep the
-limits of the learning job, so pass them again):
+test (`start_learning(verify=...)`, 150 walks per state for step 1, 400 for the others; a verify experiment does not
+keep the limits of the learning experiment, so pass them again):
 
 1. one connection: `set_a get_a del_a watch_a multi exec discard bad`
 2. a second client: `set_a get_a watch_a multi exec discard other_set_a other_del_a`
@@ -50,18 +50,17 @@ limits of the learning job, so pass them again):
 
 For each step, before anything runs, write into {WORK}: the expected outputs of 10 to 30 words with a reason each, pairs
 of histories that you expect to end in the same state or not, and the number of states with your reasoning. Run the
-words with `run_word` and compare. Then learn, verify, and write a reference adapter for the same inputs in plain Python
-from the documentation, learn it with the same mapper, and compare the two models with `check_model(kind='equivalent')`.
-A difference is either Redis or your reading of the documentation; find out which with `run_word` on both. A verify job
-that refutes a model learned with few walks per state is not a bug in Redis: find the word, replay it, and learn again
-with more.
+words with `query_sul` and compare. Then learn, verify, and write a reference adapter for the same inputs in plain
+Python from the documentation, learn it with the same mapper, and compare the two models with
+`compare_models`, which sends every difference to both. A difference is either Redis or your reading of the
+documentation. A verify experiment that refutes a model learned with few walks per state is not a bug in Redis:
+find the word, replay it, and learn again with more.
 
 Check each model with `check_model`, for example: `EXEC` answers a nil array only after a `WATCH` and a write that
 changed the key since the last `EXEC` (`requires`); no input but `EXEC` answers an array (`never`); after a refused
 command, `EXEC` answers no array until the next `MULTI` or `DISCARD` (`absent_after`); your pairs (`same_state`); and
-`suspicious`. Add to each batch a control, a claim that is too strong on purpose, which has to fail with a witness.
-Replay every witness and every candidate with `run_word(candidate=...)`, explain it, and retract it with
-`record_finding` unless it is a bug.
+`suspicious`. Add to each batch a control, a claim that is too strong on purpose, which has to fail. Give
+every suspected bug a category with `judge_suspected_bug`, with the sentence of the documentation that decides it.
 
 Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the adapter's temporary
 directories and the containers you start.

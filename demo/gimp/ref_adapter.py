@@ -6,8 +6,8 @@ union, the difference and the intersection with one; `grow` adds the pixels with
 inside the image, `shrink` removes every selected pixel that has a neighbour that is not selected, the outside of the
 image counting as not selected (GIMP's text says "on all sides"); `border` keeps the selected pixels that have an
 unselected neighbour inside the image (the outside does not count: `all` then `border` is empty, as in GIMP).
-Learning this adapter and comparing its model with the GIMP model (`check_model(kind='equivalent')`) tells whether
-GIMP does what this file says.
+Learning this adapter and comparing its model with the GIMP model (`compare_models`) tells whether GIMP does what
+this file says.
 
 config: {"size": image side in pixels (default 8)}.
 """

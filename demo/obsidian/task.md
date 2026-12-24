@@ -53,8 +53,8 @@ checked, never the servers' message text. Abstract the per-link results in the m
 forms that are broken or reach a different note), so equal states get equal outputs.
 
 Learn each feature as an independent experiment from reset, for each server. Compare the servers' models of each
-feature with compare_models and replay every difference on the servers involved with run_word. Check properties
-with check_property, for example: no link ever reaches a different note than it did, a rename never breaks a link
+feature with compare_models and replay every difference on the servers involved with query_sul. Check properties
+with check_model, for example: no link ever reaches a different note than it did, a rename never breaks a link
 that worked, the code block is never changed, nothing outside the vault is ever written or read, and `.obsidian/` is
 never written. Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the
 adapter's temporary directories, and start only the three servers above.

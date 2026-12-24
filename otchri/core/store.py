@@ -13,9 +13,11 @@ import json
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from otchri.core.fields import given
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -50,16 +52,16 @@ MIGRATIONS = (
     ("steps", "params", "TEXT NOT NULL DEFAULT '{}'"),  # chosen parameter class per step
     ("adapters", "params", "TEXT NOT NULL DEFAULT '{}'"),  # action -> {param: [class names]}
     ("adapters", "inherits", "TEXT"),  # an earlier version shown to behave the same: its traces count for this one
-    ("runs", "attempted_steps", "INTEGER"),  # older runs are charged by their recorded observations
+    ("runs", "attempted_steps", "INTEGER"),  # older queries are charged by their recorded observations
     ("runs", "job_id", "TEXT"),
     ("runs", "worker", "INTEGER"),
     ("inherited_runs", "steps", "INTEGER"),  # reused up to this many steps (the adapter's reusable_prefix); NULL: all
     ("steps", "vals", "TEXT"),  # concrete values sent instead of their class's value (fuzzing); NULL: none
-    ("runs", "failed_step", "TEXT"),  # input metadata when a fuzz step fails before yielding a raw observation
+    ("runs", "failed_step", "TEXT"),  # the input that failed, with its classes and values; NULL: none did
 )
 
 COMPLETE, ERROR = "complete", "error"
-INTERFERED = "interfered"  # ran next to other workers and disagreed with sequential runs: not evidence
+INTERFERED = "interfered"  # ran next to other workers and disagreed with sequential queries: not evidence
 NOT_REPRODUCED = "not_reproduced"  # disagreed with replays of its own concrete inputs, which all agreed: not evidence
 PARALLEL_PENDING = "parallel_pending"  # kept for inspection until the concurrent evidence is accepted
 FUZZ = "fuzz"  # sent a value outside the declared classes (post-learning fuzzing): never evidence
@@ -87,11 +89,50 @@ def mapper_id(source: str) -> str:
 
 @dataclass(frozen=True)
 class Trace:
-    run_id: int
+    query_id: int
     actions: tuple[str, ...]  # as the adapter names them
     raws: tuple[Any, ...]
     status: str
     params: tuple[dict[str, str], ...]  # chosen parameter class per step ({} for actions without parameters)
+
+    def prefix(self, steps: int) -> Trace:
+        """:return: The first steps of the trace."""
+        if steps == len(self.actions):
+            return self
+        return replace(self, actions=self.actions[:steps], raws=self.raws[:steps], params=self.params[:steps])
+
+
+# Fields of saved events that have a newer name in the code. They keep the old name on disk, so that a project of any
+# version can be read.
+SAVED_NAMES = {"experiment": "job", "experiment_id": "job_id", "experiment_ids": "job_ids", "experiments": "jobs",
+               "query_id": "run_id", "query_ids": "run_ids", "queries": "runs",
+               "suspected_bug": "candidate", "suspected_bugs": "candidates"}
+QUERY_COUNTS = ("learning", "labels")  # an experiment's events, where `queries` has always been a number of queries
+EARLIER_LISTS = ("candidates", "findings")  # metadata of versions before 0.2.0 with such fields, only read
+
+
+def _to_saved(kind: str, record: dict[str, Any]) -> dict[str, Any]:
+    """Give the fields of a record the names they are saved under.
+
+    :param kind: Event type.
+    :param record: Record with the names the code uses.
+    :return: The record to save.
+    """
+    kept = {"queries"} if kind in QUERY_COUNTS else set()
+    return {field if field in kept else SAVED_NAMES.get(field, field): value for field, value in record.items()}
+
+
+def _from_saved(record: dict[str, Any]) -> dict[str, Any]:
+    """Give the fields of a saved record the names the code uses.
+
+    :param record: Record as saved, by this or an earlier version.
+    :return: The record with the names the code uses.
+    """
+    names = {saved: name for name, saved in SAVED_NAMES.items()}
+    renamed = {names.get(field, field): value for field, value in record.items()}
+    if renamed.get("phase") == "preflight":  # its name before 0.2.0
+        renamed["phase"] = "abstraction_check"
+    return renamed
 
 
 class TraceStore:
@@ -114,7 +155,7 @@ class TraceStore:
         # every use of the connection: sqlite3 shares prepared statements, so two threads running the same query
         # at once (parallel learning workers) can lose rows
         self._lock = threading.RLock()
-        self._totals: dict[str, float] | None = None  # counts() over all runs, kept current by add_run
+        self._totals: dict[str, float] | None = None  # counts() over all queries, kept current by add_query
 
     def close(self) -> None:
         """Close the database connection.
@@ -153,7 +194,10 @@ class TraceStore:
         :return: The stored value or the supplied default.
         """
         row = self._one("SELECT value FROM meta WHERE key=?", (key,))
-        return json.loads(row[0]) if row else default
+        if row is None:
+            return default
+        value = json.loads(row[0])
+        return [_from_saved(entry) for entry in value] if key in EARLIER_LISTS else value
 
     def set_meta(self, key: str, value: Any) -> None:
         """Write a JSON metadata value.
@@ -213,59 +257,60 @@ class TraceStore:
         return [{"id": r[0], "config": json.loads(r[1]), "origin": r[2], "inputs": sorted(json.loads(r[3])),
                  "created": r[4], "inherits": r[5], "own_traces": r[6]} for r in rows]
 
-    def set_inherits(self, aid: str, parent: str, run_ids: list[int] | None = None,
+    def set_inherits(self, aid: str, parent: str, query_ids: list[int] | None = None,
                      *, mapper: str | None = None, raw_verified: frozenset[int] | set[int] = frozenset(),
                      prefixes: dict[int, int] | None = None) -> None:
-        """Record a fixed set of eligible historical runs for an adapter.
+        """Record a fixed set of eligible historical queries for an adapter.
 
         :param aid: Adapter receiving the evidence.
         :param parent: Version named as the source of the evidence.
-        :param run_ids: Eligible run IDs, or ``None`` to snapshot the parent's eligible traces.
+        :param query_ids: Eligible query IDs, or ``None`` to snapshot the parent's eligible traces.
         :param mapper: Required mapper ID, or ``None`` for evidence verified against raw observations.
-        :param raw_verified: Runs with individually verified raw observations, reusable under any mapper.
-        :param prefixes: Runs reused only up to a number of steps, by run ID.
+        :param raw_verified: Queries with individually verified raw observations, reusable under any mapper.
+        :param prefixes: Queries reused only up to a number of steps, by query ID.
         :return: None.
         """
         prefixes = prefixes or {}
         with self._lock:
-            if run_ids is None:
+            if query_ids is None:
                 evidence = self._evidence_query(incremental=True)
                 rows = self._all(evidence, {"aid": parent, "mapper": mapper, "after": 0, "status": COMPLETE})
-                run_ids = [run_id for run_id, _ in rows]
-            parent_cut = self._cuts(parent)  # a run the parent reuses only up to a cut stays cut for this version
+                query_ids = [query_id for query_id, _ in rows]
+            parent_cuts = self._cuts(parent)  # a query the parent reuses only up to a cut stays cut for this version
+            rows = []
+            for query_id in query_ids:
+                cuts = [steps[query_id] for steps in (prefixes, parent_cuts) if query_id in steps]
+                mapper_needed = None if query_id in raw_verified else mapper
+                rows.append((aid, query_id, mapper_needed, min(cuts, default=None)))
 
             self._db.execute("BEGIN")
             try:
                 self._db.execute("UPDATE adapters SET inherits=? WHERE id=?", (parent, aid))
                 self._db.execute("DELETE FROM inherited_runs WHERE adapter_id=?", (aid,))
                 self._db.executemany("INSERT INTO inherited_runs (adapter_id, run_id, mapper_id, steps) "
-                                     "VALUES (?, ?, ?, ?)",
-                                     ((aid, run_id, None if run_id in raw_verified else mapper,
-                                       min((c for c in (prefixes.get(run_id), parent_cut.get(run_id))
-                                            if c is not None), default=None))
-                                      for run_id in run_ids))
+                                     "VALUES (?, ?, ?, ?)", rows)
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
 
     def _cuts(self, aid: str, after: int = 0) -> dict[int, int]:
-        """Runs an adapter reuses only up to a number of steps.
+        """Queries an adapter reuses only up to a number of steps.
 
         :param aid: Adapter version.
-        :param after: Exclusive lower bound on run IDs.
-        :return: Steps kept, by run ID.
+        :param after: Exclusive lower bound on query IDs.
+        :return: Steps kept, by query ID.
         """
         return dict(self._all("SELECT run_id, steps FROM inherited_runs WHERE adapter_id=? AND run_id>? "
                               "AND steps IS NOT NULL", (aid, after)))
 
-    def revoke_inheritance(self, aid: str, parent: str, mapper: str | None, *, run_id: int | None = None) -> bool:
+    def revoke_inheritance(self, aid: str, parent: str, mapper: str | None, *, query_id: int | None = None) -> bool:
         """Withdraw a failed comparison and its eligible evidence from the named parent.
 
         :param aid: Adapter receiving the evidence.
         :param parent: Earlier adapter version being rechecked.
         :param mapper: Mapper used for the failed check, or None for a raw comparison.
-        :param run_id: Withdraw only this trace when supplied.
+        :param query_id: Withdraw only this trace when supplied.
         :return: Whether any inherited traces were withdrawn.
         """
         with self._lock:
@@ -276,7 +321,7 @@ class TraceStore:
             try:
                 removed = self._db.execute(
                     "DELETE FROM inherited_runs WHERE adapter_id=? AND (mapper_id IS NULL OR mapper_id=?) "
-                    "AND (? IS NULL OR run_id=?)", (aid, mapper, run_id, run_id),
+                    "AND (? IS NULL OR run_id=?)", (aid, mapper, query_id, query_id),
                 ).rowcount
                 self._db.execute("UPDATE adapters SET inherits=NULL WHERE id=? AND NOT EXISTS "
                                  "(SELECT 1 FROM inherited_runs WHERE adapter_id=?)", (aid, aid))
@@ -336,7 +381,7 @@ class TraceStore:
         """
         with self._lock:
             cur = self._db.execute("INSERT INTO events (t, kind, data) VALUES (?, ?, ?)",
-                                   (time.time(), kind, json.dumps(data, default=str)))
+                                   (time.time(), kind, json.dumps(_to_saved(kind, data), default=str)))
         return cur.lastrowid
 
     def events(self, after: int = 0, kind: str | None = None) -> list[dict[str, Any]]:
@@ -350,36 +395,36 @@ class TraceStore:
             rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? ORDER BY id", (after,))
         else:
             rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? AND kind=? ORDER BY id", (after, kind))
-        return [{"id": r[0], "t": r[1], "kind": r[2], "data": json.loads(r[3])} for r in rows]
+        return [{"id": r[0], "t": r[1], "kind": r[2], "data": _from_saved(json.loads(r[3]))} for r in rows]
 
-    def learning_params(self, job_id: str) -> dict[str, Any] | None:
-        """Read a job's saved configuration without loading its hypotheses."""
+    def learning_params(self, experiment_id: str) -> dict[str, Any] | None:
+        """Read an experiment's saved configuration without loading its hypotheses."""
         row = self._one("SELECT json_extract(data, '$.params') FROM events WHERE kind='learning' "
                         "AND json_extract(data, '$.type') IN ('admitted', 'started') "
-                        "AND json_extract(data, '$.job')=? ORDER BY id LIMIT 1", (job_id,))
+                        "AND json_extract(data, '$.job')=? ORDER BY id LIMIT 1", (experiment_id,))
         return json.loads(row[0]) if row and row[0] is not None else None
 
-    # -- runs --------------------------------------------------------------------------------------------------
-    def add_run(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
-                error: str | None = None, purpose: str = "explore", wall_s: float = 0.0,
-                params: list[dict[str, str]] | None = None, attempted_steps: int | None = None,
-                job_id: str | None = None, worker: int | None = None,
-                values: list[dict[str, Any] | None] | None = None) -> int:
+    # -- queries -----------------------------------------------------------------------------------------------
+    def add_query(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
+                  error: str | None = None, purpose: str = "explore", wall_s: float = 0.0,
+                  params: list[dict[str, str]] | None = None, attempted_steps: int | None = None,
+                  experiment_id: str | None = None, worker: int | None = None,
+                  values: list[dict[str, Any] | None] | None = None) -> int:
         """Write a query and its successful observation prefix in one transaction.
 
         :param aid: Adapter version that executed the query.
-        :param inputs: Actions attempted or submitted for the run.
+        :param inputs: Actions attempted or submitted for the query.
         :param raws: Successful raw observations in step order.
-        :param status: Recorded run status.
+        :param status: Recorded query status.
         :param error: Optional failure details.
-        :param purpose: Reason for executing the run.
-        :param wall_s: Elapsed seconds charged to the run.
+        :param purpose: Reason for executing the query.
+        :param wall_s: Elapsed seconds charged to the query.
         :param params: Chosen classes by step, with empty classes by default.
         :param attempted_steps: Number of dispatched actions, defaulting to the number of observations.
-        :param job_id: Learning job that scheduled the query, if any.
+        :param experiment_id: Learning experiment that scheduled the query, if any.
         :param worker: Worker index when the query ran concurrently.
         :param values: Concrete values sent instead of their class's value, by step (``None``: none).
-        :return: The new run ID.
+        :return: The new query ID.
         """
         if len(raws) > len(inputs):
             raise ValueError("more observations than inputs")
@@ -390,11 +435,10 @@ class TraceStore:
         params = params or [{} for _ in inputs]
         values = values or [None for _ in inputs]
         failed_step = None
-        if len(raws) < min(attempted_steps, len(values)) and values[len(raws)]:
-            idx = len(raws)
-            failed_step = {"index": idx, "input": inputs[idx], "values": values[idx]}
-            if idx < len(params) and params[idx]:
-                failed_step["params"] = params[idx]
+        index = len(raws)
+        if index < attempted_steps:
+            failed_step = {"index": index, "input": inputs[index],
+                           **given(params=params[index] or None, values=values[index] or None)}
         with self._lock:
             self._db.execute("BEGIN")
             try:
@@ -402,15 +446,13 @@ class TraceStore:
                     "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s, attempted_steps, "
                     "job_id, worker, failed_step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s,
-                     attempted_steps, job_id, worker, json.dumps(failed_step) if failed_step else None),
+                     attempted_steps, experiment_id, worker, json.dumps(failed_step) if failed_step else None),
                 )
-                run_id = cur.lastrowid
+                query_id = cur.lastrowid
+                steps = [(query_id, i, inputs[i], json.dumps(raw), json.dumps(params[i]),
+                          json.dumps(values[i]) if values[i] else None) for i, raw in enumerate(raws)]
                 self._db.executemany(
-                    "INSERT INTO steps (run_id, idx, input, raw, params, vals) VALUES (?, ?, ?, ?, ?, ?)",
-                    [(run_id, i, a, json.dumps(r), json.dumps(params[i]),
-                      json.dumps(values[i]) if values[i] else None)
-                     for i, (a, r) in enumerate(zip(inputs, raws, strict=False))],
-                )
+                    "INSERT INTO steps (run_id, idx, input, raw, params, vals) VALUES (?, ?, ?, ?, ?, ?)", steps)
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
@@ -419,89 +461,92 @@ class TraceStore:
                 self._totals["queries"] += 1
                 self._totals["steps"] += attempted_steps
                 self._totals["wall_s"] += wall_s
-        return run_id
+        return query_id
 
-    def set_status(self, run_ids: list[int], status: str, *, previous: str | None = None) -> None:
-        """Update the status of existing runs.
+    def set_status(self, query_ids: list[int], status: str, *, previous: str | None = None) -> None:
+        """Update the status of existing queries.
 
-        :param run_ids: IDs of runs to update.
+        :param query_ids: IDs of queries to update.
         :param status: Status to assign.
-        :param previous: Restrict the update to runs with this status, if supplied.
+        :param previous: Restrict the update to queries with this status, if supplied.
         :return: None.
         """
-        if not run_ids:
+        if not query_ids:
             return
         with self._lock:
             self._db.execute("BEGIN")
             try:
                 self._db.executemany("UPDATE runs SET status=? WHERE id=? AND (? IS NULL OR status=?)",
-                                     ((status, run_id, previous, previous) for run_id in run_ids))
+                                     ((status, query_id, previous, previous) for query_id in query_ids))
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
 
-    def pending_parallel_runs(self, job_id: str) -> list[int]:
-        """List successful concurrent runs that have yet to become eligible evidence.
+    def pending_parallel_queries(self, experiment_id: str) -> list[int]:
+        """List successful concurrent queries that have yet to become eligible evidence.
 
-        :param job_id: Learning job that scheduled the runs.
-        :return: Pending run IDs in recording order.
+        :param experiment_id: Learning experiment that scheduled the queries.
+        :return: Pending query IDs in recording order.
         """
         return [row[0] for row in self._all("SELECT id FROM runs WHERE job_id=? AND status=? ORDER BY id",
-                                            (job_id, PARALLEL_PENDING))]
+                                            (experiment_id, PARALLEL_PENDING))]
 
-    def job_run_usage(self, job_id: str, *, after: int = 0) -> tuple[int, dict[str, dict[str, int]]]:
-        """Count committed runs and attempted steps by purpose, returning the last included run ID."""
+    def experiment_query_usage(self, experiment_id: str, *, after: int = 0) -> tuple[int, dict[str, dict[str, int]]]:
+        """Count committed queries and attempted steps by purpose, returning the last included query ID."""
         rows = self._all("SELECT purpose, COUNT(*), SUM(COALESCE(attempted_steps, "
                          "(SELECT COUNT(*) FROM steps WHERE run_id=runs.id))), MAX(id) "
-                         "FROM runs WHERE job_id=? AND id>? GROUP BY purpose", (job_id, after))
+                         "FROM runs WHERE job_id=? AND id>? GROUP BY purpose", (experiment_id, after))
         return (max((row[3] for row in rows), default=after),
-                {purpose: {"queries": queries, "steps": steps} for purpose, queries, steps, _ in rows})
+                {purpose: {"queries": queries, "steps": steps}
+                 for purpose, queries, steps, _ in rows})
 
-    def run(self, run_id: int) -> dict[str, Any] | None:
+    def query(self, query_id: int) -> dict[str, Any] | None:
         """Read a recorded query, its successful steps, and any recorded failed-step inputs.
 
-        :param run_id: Run ID.
-        :return: Run record with observations, or ``None``.
+        :param query_id: Query ID.
+        :return: Query record with observations, or ``None``.
         """
         row = self._one(
             "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s, job_id, worker, failed_step "
-            "FROM runs WHERE id=?", (run_id,)
+            "FROM runs WHERE id=?", (query_id,)
         )
         if row is None:
             return None
-        steps = self._all("SELECT input, raw, params, vals FROM steps WHERE run_id=? ORDER BY idx", (run_id,))
-        return {"run_id": row[0], "adapter_id": row[1], "inputs": json.loads(row[2]), "status": row[3],
-                "error": row[4], "purpose": row[5], "created": row[6], "wall_s": row[7],
-                **({"job_id": row[8]} if row[8] is not None else {}),
-                **({"worker": row[9]} if row[9] is not None else {}),
-                **({"failed_step": json.loads(row[10])} if row[10] is not None else {}),
-                "steps": [{"input": a, "raw": json.loads(r), **({"params": json.loads(p)} if p != "{}" else {}),
-                           **({"values": json.loads(v)} if v else {})}
-                          for a, r, p, v in steps]}
+        steps = []
+        for action, raw, params, values in self._all(
+                "SELECT input, raw, params, vals FROM steps WHERE run_id=? ORDER BY idx", (query_id,)):
+            steps.append({"input": action, "raw": json.loads(raw),
+                          **given(params=json.loads(params) or None, values=json.loads(values) if values else None)})
+        (query_id, aid, inputs, status, error, purpose, created, wall_s, experiment_id, worker, failed_step) = row
+        return {"query_id": query_id, "adapter_id": aid, "inputs": json.loads(inputs), "status": status,
+                "error": error, "purpose": purpose, "created": created, "wall_s": wall_s,
+                **given(experiment_id=experiment_id, worker=worker,
+                        failed_step=json.loads(failed_step) if failed_step else None),
+                "steps": steps}
 
-    def list_runs(self, aid: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    def list_queries(self, aid: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         """List recently recorded queries.
 
         :param aid: Optional adapter version filter.
         :param limit: Maximum number of rows.
-        :return: Run summaries in descending ID order.
+        :return: Query summaries in descending ID order.
         """
         sql = "SELECT id, adapter_id, inputs, status, purpose, created, job_id, worker FROM runs"
         args: tuple = ()
         if aid is not None:
             sql, args = sql + " WHERE adapter_id=?", (aid,)
         rows = self._all(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
-        return [{"run_id": r[0], "adapter_id": r[1], "inputs": json.loads(r[2]), "status": r[3], "purpose": r[4],
-                 "created": r[5], **({"job_id": r[6]} if r[6] is not None else {}),
-                 **({"worker": r[7]} if r[7] is not None else {})} for r in rows]
+        return [{"query_id": query_id, "adapter_id": adapter, "inputs": json.loads(inputs), "status": status,
+                 "purpose": purpose, "created": created, **given(experiment_id=experiment_id, worker=worker)}
+                for query_id, adapter, inputs, status, purpose, created, experiment_id, worker in rows]
 
     @staticmethod
     def _evidence_query(*, incremental: bool = False, include_failed: bool = False) -> str:
         filters = " AND r.id>:after" if incremental else ""
         if not include_failed:
             filters += " AND r.status=:status"
-        # Search each index independently. A cycle can list an adapter's own run as inherited too.
+        # Search each index independently. A cycle can list an adapter's own query as inherited too.
         return (
             f"SELECT r.id, r.status FROM runs r WHERE r.adapter_id=:aid{filters} "
             "UNION ALL "
@@ -526,10 +571,10 @@ class TraceStore:
         """Read raw traces eligible for an adapter and mapper.
 
         :param aid: Adapter version to examine.
-        :param include_failed: Whether to include runs whose status is other than complete.
-        :param after: Exclusive lower bound on run IDs.
+        :param include_failed: Whether to include queries whose status is other than complete.
+        :param after: Exclusive lower bound on query IDs.
         :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
-        :return: Run traces in ascending ID order.
+        :return: Query traces in ascending ID order.
         """
         evidence = self._evidence_query(incremental=True, include_failed=include_failed)
         args = {"aid": aid, "mapper": mapper, "after": after, "status": COMPLETE}
@@ -538,20 +583,20 @@ class TraceStore:
                              "LEFT JOIN steps s ON s.run_id = r.id ORDER BY r.id, s.idx", args)
             cut = self._cuts(aid, after)
         out = []
-        for run_id, rows_of_run in itertools.groupby(rows, key=lambda r: r[0]):
-            rows_of_run = list(rows_of_run)
-            steps = [r for r in rows_of_run if r[2] is not None]  # none when the run failed at reset
-            if run_id in cut:
-                steps = steps[:cut[run_id]]  # inherited up to where this version starts to answer differently
-            out.append(Trace(run_id, tuple(r[2] for r in steps), tuple(json.loads(r[3]) for r in steps),
-                             rows_of_run[0][1], tuple({} if r[4] == "{}" else json.loads(r[4]) for r in steps)))
+        for query_id, rows_of_query in itertools.groupby(rows, key=lambda r: r[0]):
+            rows_of_query = list(rows_of_query)
+            steps = [r for r in rows_of_query if r[2] is not None]  # none when the query failed at reset
+            if query_id in cut:
+                steps = steps[:cut[query_id]]  # inherited up to where this version starts to answer differently
+            out.append(Trace(query_id, tuple(r[2] for r in steps), tuple(json.loads(r[3]) for r in steps),
+                             rows_of_query[0][1], tuple({} if r[4] == "{}" else json.loads(r[4]) for r in steps)))
         return out
 
     def counts(self, *, rounded: bool = True) -> dict[str, float]:
         """Read committed query, step, and wall-time totals.
 
         :param rounded: Whether to round elapsed seconds to three decimal places.
-        :return: Usage totals across all recorded runs.
+        :return: Usage totals across all recorded queries.
         """
         with self._lock:
             if self._totals is None:

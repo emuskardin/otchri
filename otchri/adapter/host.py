@@ -163,7 +163,7 @@ class AdapterHost:
         """
         if self._proc is None or self._proc.poll() is not None:
             if not self._may_restart(req["op"]):
-                raise AdapterError("adapter worker is not running (killed after a failure); the run must restart "
+                raise AdapterError("adapter worker is not running (killed after a failure); the query must restart "
                                    "from reset")
             self.start()
         try:
@@ -199,7 +199,7 @@ class AdapterHost:
         :return: Whether the operation may start a fresh worker.
         """
         # only a reset may bring a dead adapter back: a step on a fresh worker would run from an unknown state.
-        # A sample draws a class value outside any run, and the run that uses it starts with a reset.
+        # A sample draws a class value outside any query, and the query that uses it starts with a reset.
         return op in ("reset", "sample")
 
     def _kill(self) -> None:

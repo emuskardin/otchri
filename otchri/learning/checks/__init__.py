@@ -1,1 +1,1 @@
-"""The checks a learning job runs, stage by stage (see ``pipeline``)."""
+"""The checks a learning experiment runs, stage by stage (see ``pipeline``)."""

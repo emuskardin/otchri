@@ -16,7 +16,8 @@ from seeds import run_seeds
 TIMEOUT = 2  # seconds a worker may take to answer, which each fault that hangs costs
 SEED = 3  # of the target: its two machines differ and answer `low` somewhere
 
-# the calls that take several steps, on the project that `prepare` saves; `ids` has its adapters, candidates and job
+# the calls that take several steps, on the project that `prepare` saves; `ids` has its adapters, suspected bugs and
+# experiment
 CALLS = {
     "load": lambda path, ids: ("set_input_adapter", {"path": path("wider.py")}),
     "load again": lambda path, ids: ("set_input_adapter", {"path": path("other.py")}),
@@ -25,20 +26,27 @@ CALLS = {
     "set_output_mapper": lambda path, ids: ("set_output_mapper", {"path": path("upper.py")}),
     "split": lambda path, ids: ("input_partitioning", {"split": "send[two]"}),
     "merge": lambda path, ids: ("input_partitioning", {"merge": ["send[one]", "send[two]"]}),
-    "replay": lambda path, ids: ("run_word", {"candidate": ids["violation"]}),
-    "replay on two": lambda path, ids: ("run_word", {"candidate": ids["comparison"]}),
+    "send again": lambda path, ids: ("query_sul", {"suspected_bug": ids["violation"]}),
+    "send again on two": lambda path, ids: ("query_sul", {"suspected_bug": ids["comparison"]}),
+    "check": lambda path, ids: ("check_model", {"kind": "never", "target": " / high$",
+                                                "experiment_id": ids["experiment"]}),
+    "check two words": lambda path, ids: ("check_model", {"kind": "suspicious", "error": "high", "limit": 3,
+                                                          "experiment_id": ids["experiment"]}),
+    "compare": lambda path, ids: ("compare_models", {"experiment_ids": ids["experiments"], "limit": 3}),
     "volatility": lambda path, ids: ("probe", {"kind": "volatility", "inputs": ["left", "right"]}),
     "params": lambda path, ids: ("probe", {"kind": "params", "input": "send[two]", "suffixes": [["left"]]}),
     "learn": lambda path, ids: ("start_learning", {"alphabet": ["left", "send[one]"],
                                                    "oracle": {"walks_per_state": 5, "seed": 5}}),
-    "verify": lambda path, ids: ("start_learning", {"verify": ids["job"], "oracle": {"walks_per_state": 3, "seed": 7}}),
+    "verify": lambda path,
+         ids: ("start_learning", {"verify": ids["experiment"], "oracle": {"walks_per_state": 3, "seed": 7}}),
     "batch": lambda path, ids: ("start_learning", {
         "alphabet": ["left"], "oracle": {"walks_per_state": 0},
         "adapters": [{"path": path("wider.py")}, {"path": path("base.py")}]}),
-    "fuzz": lambda path, ids: ("fuzz_values", {"job_id": ids["job"], "values": {"kind": ["z"]}, "mutations": [],
-                                               "max_runs": 4}),
+    "fuzz": lambda path,
+         ids: ("fuzz_values", {"experiment_id": ids["experiment"], "values": {"kind": ["z"]}, "mutations": [],
+                                               "max_queries": 4}),
 }
-STORED_ONLY = {"set_output_mapper", "split", "merge"}  # these read the stored runs and leave the target alone
+STORED_ONLY = {"set_output_mapper", "split", "merge"}  # these read the stored queries and leave the target alone
 # each fault, and how a reply names it
 FAULTS = {
     "adapter raises": "tripped", "adapter exits": "exited", "adapter hangs": "did not answer",
@@ -48,7 +56,7 @@ FAULTS = {
 
 
 async def prepare(folder):
-    """Save a project with evidence, two models and their candidates, all made without a fault.
+    """Save a project with evidence, two models and their suspected bugs, all made without a fault.
 
     :param folder: Existing directory for the target's files and the project.
     :return: The IDs the calls need.
@@ -65,14 +73,15 @@ async def prepare(folder):
             ids[file] = (await live.get("set_input_adapter", path=path(file)))["adapter_id"]
             await live.get("input_partitioning", split="send",
                            groups={"one": {"kind": ["a"]}, "two": {"kind": ["b", "c"]}})
-            job = await live.get("start_learning", alphabet=["left", "right", "send[one]"],
-                                 oracle={"walks_per_state": 10})
-            assert job["status"] == "done"
-            ids["job"], ids["other job"] = job["job_id"], ids.get("job")
-        broken = await live.get("check_model", kind="never", target=" / low$", job_id=ids["job"])
-        ids["violation"] = broken["witness"]["candidate"]
-        compared = await live.get("check_model", kind="equivalent", job_id=ids["job"], other_job=ids["other job"])
-        ids["comparison"] = compared["contexts"][0]["differ"][0]["candidate"]
+            experiment = await live.get("start_learning", alphabet=["left", "right", "send[one]"],
+                                        oracle={"walks_per_state": 10})
+            assert experiment["status"] == "done"
+            ids["experiment"] = experiment["experiment_id"]
+            ids.setdefault("experiments", []).append(ids["experiment"])
+        broken = await live.get("check_model", kind="never", target=" / low$", experiment_id=ids["experiment"])
+        ids["violation"] = broken["found"][0]["places"][0]["suspected_bug"]
+        compared = await live.get("compare_models", experiment_ids=ids["experiments"], limit=1)
+        ids["comparison"] = compared["found"][0]["places"][0]["suspected_bug"]
     return ids
 
 
@@ -126,10 +135,14 @@ async def scenario(prepared, ids, every_step, case, folder):
                 await live.get("set_budget", **dict.fromkeys(limits))
             if not (reply.ok and tool == "input_partitioning"):  # a split or merge that took effect cannot be repeated
                 again = await live.call(tool, **arguments)
-                assert again.ok and again.data.get("status") == outcome, again.text
+                assert again.ok, again.text
+                # once every test of a verify is stored, the same verify sends nothing, and must say so
+                nothing_sent = call == "verify" and again.data["system_queries"] == 0
+                assert again.data.get("status") == ("not_tested" if nothing_sent else outcome), again.text
             now = await live.state()
-            # jobs and fuzz errors that the fault ended stay on record
-            differs = changed({**clean, "jobs": None, "candidates": None}, {**now, "jobs": None, "candidates": None})
+            # experiments and fuzz errors that the fault ended stay on record
+            differs = changed({**clean, "experiments": None, "suspected_bugs": None},
+                              {**now, "experiments": None, "suspected_bugs": None})
             assert not differs, differs
             evidence = await live.evidence()
             await live.restart()

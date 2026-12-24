@@ -1,0 +1,30 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="abor / 530 => OK\nlist_raw / 530 => OK\npasv / 530 => OK\nport_cmd / 530 => OK\nretr_raw / 530 => OK"];
+  s0 -> s1 [label="login_alice / 331 | 230 => OK"];
+  s1 -> s1 [label="abor / 225 => OK\nlogin_alice / 331 | 230 => OK"];
+  s1 -> s2 [label="list_raw / 150 => OK"];
+  s1 -> s3 [label="pasv / 227 => OK\nport_cmd / 200 => OK"];
+  s1 -> s4 [label="retr_raw / 150 => OK"];
+  s2 -> s2 [label="abor / 225 => OK\nlist_raw / 150 => OK"];
+  s2 -> s1 [label="login_alice / 331 | 230 => OK\npasv / 227,226 list[a.txt d out] => OK"];
+  s2 -> s5 [label="port_cmd / 200 => OK"];
+  s2 -> s4 [label="retr_raw / 150 => OK"];
+  s3 -> s1 [label="abor / 225 dc-closed => OK\nlist_raw / 125,226 list[a.txt d out] => OK\nlogin_alice / 331 dc-closed | 230 => OK\nretr_raw / 125,226 data=orig => OK"];
+  s3 -> s3 [label="pasv / 227 dc-closed => OK\nport_cmd / 200 dc-closed => OK"];
+  s4 -> s4 [label="abor / 225 => OK\nretr_raw / 150 => OK"];
+  s4 -> s2 [label="list_raw / 150 => OK"];
+  s4 -> s1 [label="login_alice / 331 | 230 => OK\npasv / 227,226 data=orig => OK"];
+  s4 -> s6 [label="port_cmd / 200 => OK"];
+  s5 -> s1 [label="abor / 426,226 list[a.txt d out] => OK\nlist_raw / 125,426 list[a.txt d out] => OK\nretr_raw / 125,426 list[a.txt d out] => OK"];
+  s5 -> s7 [label="login_alice / 331 list[a.txt d out] | 230 => OK"];
+  s5 -> s3 [label="pasv / 227 list[a.txt d out] => OK\nport_cmd / 200 list[a.txt d out] => OK"];
+  s6 -> s1 [label="abor / 426,226 data=orig => OK\nlist_raw / 125,426 data=orig => OK\nretr_raw / 125,426 data=orig => OK"];
+  s6 -> s7 [label="login_alice / 331 data=orig | 230 => OK"];
+  s6 -> s3 [label="pasv / 227 data=orig => OK\nport_cmd / 200 data=orig => OK"];
+  s7 -> s1 [label="abor / 426,226 => OK\nlist_raw / 125,426 => OK\nretr_raw / 125,426 => OK"];
+  s7 -> s7 [label="login_alice / 331 | 230 => OK"];
+  s7 -> s3 [label="pasv / 227 => OK\nport_cmd / 200 => OK"];
+}

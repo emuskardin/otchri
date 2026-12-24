@@ -1,7 +1,7 @@
 """Abstract observation tree: every abstract trace seen under one mapper version.
 
 It is both the query cache the learner reads first and the place where abstraction failures show up: the same
-abstract input word yielding two different abstract outputs is a *conflict*, kept with the runs that produced it
+abstract input word yielding two different abstract outputs is a *conflict*, kept with the queries that produced it
 so the refinement step can show the agent the concrete evidence.
 
 Terminal outputs (declared by the mapper, e.g. a closed connection) are absorbing: once one is observed, every
@@ -20,7 +20,7 @@ from typing import Any
 @dataclass
 class _Node:
     output: str | None = None
-    run_id: int | None = None  # run that observed the output, preferring independent evidence
+    query_id: int | None = None  # query that observed the output, preferring independent evidence
     count: int = 0
     children: dict[str, _Node] = field(default_factory=dict)
 
@@ -30,8 +30,8 @@ class Conflict:
     inputs: tuple[str, ...]
     known: str
     observed: str
-    known_run: int | None
-    observed_run: int | None
+    known_query: int | None
+    observed_query: int | None
 
 
 class ObservationTree:
@@ -44,13 +44,13 @@ class ObservationTree:
         self.conflicts: list[Conflict] = []
 
     def insert(self, inputs: list[str] | tuple[str, ...], outputs: list[str] | tuple[str, ...],
-               run_id: int | None = None, *, replace_runs: Collection[int] = ()) -> list[Conflict]:
+               query_id: int | None = None, *, replace_queries: Collection[int] = ()) -> list[Conflict]:
         """Record a trace up to its first disagreement with an existing branch.
 
         :param inputs: Observed input word.
         :param outputs: Outputs aligned with the inputs.
-        :param run_id: Optional ID of the run that produced the observation.
-        :param replace_runs: IDs whose matching observations should use this run as evidence instead.
+        :param query_id: Optional ID of the query that produced the observation.
+        :param replace_queries: IDs whose matching observations should use this query as evidence instead.
         :return: New conflicts detected during insertion.
         """
         if len(inputs) != len(outputs):
@@ -59,13 +59,13 @@ class ObservationTree:
         for i, (a, o) in enumerate(zip(inputs, outputs, strict=True)):
             child = node.children.get(a)
             if child is None:
-                child = node.children[a] = _Node(output=o, run_id=run_id)
+                child = node.children[a] = _Node(output=o, query_id=query_id)
             elif child.output != o:
-                new.append(Conflict(tuple(inputs[: i + 1]), child.output or "", o, child.run_id, run_id))
+                new.append(Conflict(tuple(inputs[: i + 1]), child.output or "", o, child.query_id, query_id))
                 self.conflicts.extend(new[-1:])
                 break  # past a conflict, the suffix is not evidence about the known branch
-            elif run_id is not None and child.run_id in replace_runs:
-                child.run_id = run_id
+            elif query_id is not None and child.query_id in replace_queries:
+                child.query_id = query_id
             child.count += 1
             node = child
         return new
@@ -100,14 +100,14 @@ class ObservationTree:
         """Find a shortest observed word that a hypothesis predicts differently.
 
         :param initial_state: Initial state of an AALpy Mealy machine that is complete for the tree's inputs.
-        :return: The word and the run that observed it, or None when the hypothesis agrees with every observation.
+        :return: The word and the query that observed it, or None when the hypothesis agrees with every observation.
         """
         queue = deque([(self.root, initial_state, ())])
         while queue:
             node, state, word = queue.popleft()
             for a, child in node.children.items():
                 if child.output != state.output_fun[a]:
-                    return (*word, a), child.run_id
+                    return (*word, a), child.query_id
                 queue.append((child, state.transitions[a], (*word, a)))
         return None
 
@@ -115,22 +115,22 @@ class ObservationTree:
         """Find observed transitions that contradict a terminal declaration.
 
         :param terminal: Outputs declared absorbing.
-        :return: Violations with run IDs, shortest witness first.
+        :return: Violations with query IDs, shortest witness first.
         """
         found: list[dict] = []
         stack: list[tuple[_Node, tuple[str, ...], str | None, int | None]] = [(self.root, (), None, None)]
         while stack:
-            node, word, dead, run = stack.pop()
+            node, word, dead, query = stack.pop()
             for a, child in node.children.items():
                 w = (*word, a)
                 if dead is not None and child.output != dead:
                     found.append({"inputs": list(w), "terminal": dead, "observed": child.output,
-                                  "terminal_run": run, "observed_run": child.run_id})
+                                  "terminal_query": query, "observed_query": child.query_id})
                     continue
                 if dead is None and child.output in terminal:
-                    stack.append((child, w, child.output, child.run_id))
+                    stack.append((child, w, child.output, child.query_id))
                 else:
-                    stack.append((child, w, dead, run))
+                    stack.append((child, w, dead, query))
         return sorted(found, key=lambda v: len(v["inputs"]))
 
     def outputs(self) -> dict[str, int]:

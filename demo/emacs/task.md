@@ -36,18 +36,18 @@ Experiments, each from reset:
   out: `C-s RET` with an empty string opens a minibuffer whose contents grow.
 
 Before learning A, say briefly which states you expect, and check the learned model against that. Verify each model with
-a larger test (`start_learning(verify=...)`, 200 walks per state for A and 100 for B). If a verify job refutes a model,
-find out whether the adapter or Emacs caused it before you change anything.
+a larger test (`start_learning(verify=...)`, 200 walks per state for A and 100 for B). If a verify experiment refutes a
+model, find out whether the adapter or Emacs caused it before you change anything.
 
 Check the models against the documentation of key bindings and of incremental search with `check_model`: for example
 that `C-g` and `C-c` alone never exit Emacs and that it exits only right after `C-x` (the output `emacs exited (status
 0)` ends a run), and that a wrapped search is preceded by a failing one. Use `suspicious` and `same_state`: a state that
 the output does not show is one where two histories print the same but a later key gives different outputs. Replay every
-candidate with `run_word(candidate=...)` and explain it before you report it.
+suspected bug with `query_sul(suspected_bug=...)` and explain it before you report it.
 
 Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the adapter's temporary
 directories.
 
 Finish with a short report: per experiment, the size of the model and whether it is verified; each behaviour that the
 documentation does not describe; each state that no output shows, and why; and each fault of the adapter that a verify
-job exposed.
+experiment exposed.

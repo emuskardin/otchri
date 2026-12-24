@@ -1,4 +1,5 @@
-"""FINAL: what job_status shows from a model and the job's events, also for jobs of earlier sessions."""
+"""FINAL: what experiment_status shows from a model and the experiment's events, also for experiments of earlier
+sessions."""
 
 from __future__ import annotations
 
@@ -11,13 +12,13 @@ from otchri.core.inputs import InputAbstraction
 
 def property_verdicts(specs: list[dict[str, Any]], violations: dict[str, dict[str, Any]],
                       learned: bool, alphabet: list[str]) -> list[dict[str, Any]]:
-    """Each property's verdict: violated on the system, holds on the job's model, open, or vacuous when its
-    pattern names no input of the job, so it can never fire.
+    """Each property's verdict: violated on the system, holds on the experiment's model, open, or vacuous when its
+    pattern names no input of the experiment, so it can never fire.
 
-    :param specs: The job's properties.
+    :param specs: The experiment's properties.
     :param violations: Violations the system confirmed, by property name.
-    :param learned: Whether the job has a final model.
-    :param alphabet: The job's inputs.
+    :param learned: Whether the experiment has a final model.
+    :param alphabet: The experiment's inputs.
     :return: One verdict per property.
     """
     out = []
@@ -35,7 +36,7 @@ def merge_candidates(model: dict[str, Any], abstraction: InputAbstraction) -> di
     """Inputs of one action that act identically in every state of a finished model.
 
     :param model: The final model.
-    :param abstraction: Input abstraction the job learned with.
+    :param abstraction: Input abstraction the experiment learned with.
     :return: The groups and a note, or None.
     """
     mergeable = []

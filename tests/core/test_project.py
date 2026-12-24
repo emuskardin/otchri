@@ -8,8 +8,11 @@ import textwrap
 import pytest
 from conftest import CONN, call_tools, load_conn
 
-from otchri.core import project as project_module
-from otchri.core.project import BudgetExceeded, NoMapper, Project, ProjectBusy, Run
+from otchri.core.project import project as project_module
+from otchri.core.project.budget import BudgetExceeded
+from otchri.core.project.current import NoMapper
+from otchri.core.project.project import Project
+from otchri.core.project.target import ProjectBusy
 from otchri.core.store import INTERFERED, PARALLEL_PENDING
 
 # resets fail while the file named in config exists
@@ -29,20 +32,20 @@ FLAKY = textwrap.dedent("""
 
 
 def test_budget_on_steps_and_wall_time(project, tmp_path):
-    # Reject unknown limits and verify that step and wall-time budgets prevent runs once exhausted.
+    # Reject unknown limits and verify that step and wall-time budgets prevent queries once exhausted.
     load_conn(project, tmp_path)
     with pytest.raises(ValueError, match="unknown budget keys"):
-        project.set_budget(max_states=3)
-    project.set_budget(max_steps=3)
-    project.run_word(["hello", "data"])
+        project.budget.set(max_states=3)
+    project.budget.set(max_steps=3)
+    project.query_sul(["hello", "data"])
     with pytest.raises(BudgetExceeded, match="step budget"):
-        project.run_word(["hello", "data"])
-    project.run_word(["hello"])  # still fits
-    assert project.budget_status()["remaining"] == {"max_steps": 0}
-    project.set_budget(max_steps=None, max_wall_s=0)
-    assert project.budget_status()["limits"] == {"max_wall_s": 0}
+        project.query_sul(["hello", "data"])
+    project.query_sul(["hello"])  # still fits
+    assert project.budget.status()["remaining"] == {"max_steps": 0}
+    project.budget.set(max_steps=None, max_wall_s=0)
+    assert project.budget.status()["limits"] == {"max_wall_s": 0}
     with pytest.raises(BudgetExceeded, match="wall-time"):
-        project.run_word(["hello"])
+        project.query_sul(["hello"])
 
 
 def test_scenarios_are_deduplicated_and_validated(project, tmp_path):
@@ -56,21 +59,21 @@ def test_scenarios_are_deduplicated_and_validated(project, tmp_path):
     assert out == [{"inputs": ["hello", "bye"], "rationale": "close"}, {"inputs": ["data"], "rationale": ""}]
 
 
-def test_the_view_picks_up_new_runs_and_drops_discarded_ones(project, tmp_path):
-    # Refresh a cached view after a new run and verify that discarding evidence keeps its stored record.
+def test_the_view_picks_up_new_queries_and_drops_discarded_ones(project, tmp_path):
+    # Refresh a cached view after a new query and verify that discarding evidence keeps its stored record.
     load_conn(project, tmp_path, terminal=False)
-    a = project.run_word(["hello", "data"])["run_id"]
-    assert [r.outputs for r in project.view().runs] == [("HELLO", "DATA")]
-    b = project.run_word(["data"])["run_id"]
+    a = project.query_sul(["hello", "data"])["query_id"]
+    assert [r.outputs for r in project.view().queries] == [("HELLO", "DATA")]
+    b = project.query_sul(["data"])["query_id"]
     view = project.view()
-    assert [r.trace.run_id for r in view.runs] == [a, b]
+    assert [r.trace.query_id for r in view.queries] == [a, b]
     assert view.per_input() == {"hello": ["HELLO"], "data": ["DATA", "ERR"]}
     capped = view.summary(top=1)  # a capped list says how much it leaves out
     assert len(capped["outputs"]) == 1 and capped["outputs_shown"].startswith("the 1 most frequent of 3")
     assert "outputs_shown" not in view.summary(top=None) and len(view.summary(top=None)["outputs"]) == 3
-    project.discard_runs([a], INTERFERED)
-    assert [r.trace.run_id for r in project.view().runs] == [b]
-    assert project.store.run(a)["status"] == INTERFERED  # kept, but no longer evidence
+    project.evidence.discard([a], INTERFERED)
+    assert [r.trace.query_id for r in project.view().queries] == [b]
+    assert project.store.query(a)["status"] == INTERFERED  # kept, but no longer evidence
 
 
 def test_the_view_needs_a_mapper(project, tmp_path):
@@ -89,11 +92,11 @@ def test_a_mapper_without_an_adapter_reports_no_traces(project, tmp_path):
 
 
 def test_a_failed_reset_is_recorded(project, tmp_path):
-    # Force a reset failure and verify that the run record contains the error and zero steps.
+    # Force a reset failure and verify that the query record contains the error and zero steps.
     broken = tmp_path / "broken"
     project.set_input_adapter(_write(tmp_path, "flaky.py", FLAKY), {"broken": str(broken)})
     broken.touch()
-    res = project.run_word(["ping"])
+    res = project.query_sul(["ping"])
     assert res["status"] == "error" and res["steps"] == []
     assert res["error"].startswith("reset: ConnectionError: target down")
 
@@ -114,10 +117,10 @@ def test_reopened_adapter_retries_setup_before_executing(tmp_path):
     reopened = Project(root)
     try:
         for _ in range(2):
-            res = reopened.run_word(["ping"])
+            res = reopened.query_sul(["ping"])
             assert res["status"] == "error" and "target down" in res["error"]
         marker.unlink()
-        assert reopened.run_word(["ping"])["steps"] == [{"input": "ping", "raw": "pong"}]
+        assert reopened.query_sul(["ping"])["steps"] == [{"input": "ping", "raw": "pong"}]
     finally:
         reopened.close()
 
@@ -134,13 +137,13 @@ def test_project_directory_has_one_owner_across_processes(tmp_path):
                                 capture_output=True, text=True, timeout=10, check=False)
         assert result.returncode == 2 and "already open" in result.stderr
         assert result.stdout == ""
-        assert project.run_word(["hello"])["steps"][0]["raw"] == {"msg": "HELLO"}
+        assert project.query_sul(["hello"])["steps"][0]["raw"] == {"msg": "HELLO"}
     finally:
         project.close()
     code = """
 import os, sys
 from pathlib import Path
-from otchri.core.project import Project
+from otchri.core.project.project import Project
 project = Project(Path(sys.argv[1]))
 project.store.set_meta('child_owned_project', True)
 os._exit(0)
@@ -149,7 +152,7 @@ os._exit(0)
     reopened = Project(root)
     try:
         assert reopened.store.get_meta("child_owned_project") is True
-        assert reopened.view().runs[0].outputs == ("HELLO",)
+        assert reopened.view().queries[0].outputs == ("HELLO",)
         project.close()  # A repeated close must leave the new owner's lock alone.
         with pytest.raises(ProjectBusy, match="already open"):
             Project(root)
@@ -171,32 +174,32 @@ def test_project_lock_is_released_when_storage_cannot_open(tmp_path, monkeypatch
 
 
 def test_admitting_parallel_evidence_refreshes_an_already_cached_view(project, tmp_path):
-    # Admit an older pending run into a warm view and verify that retrying admission preserves its later discard.
+    # Admit an older pending query into a warm view and verify that retrying admission preserves its later discard.
     load_conn(project, tmp_path)
-    with Run(project, "equivalence", job_id="job_test", worker=0) as run:
-        run.reset()
-        run.step("hello", {})
-        parallel_id = run.finish()
-    serial_id = project.run_word(["bye"])["run_id"]
-    assert [r.trace.run_id for r in project.view().runs] == [serial_id]
-    assert project.store.run(parallel_id)["status"] == PARALLEL_PENDING
-    assert project.store.pending_parallel_runs("job_test") == [parallel_id]
-    project.accept_parallel_runs([parallel_id])
-    assert [r.trace.run_id for r in project.view().runs] == [parallel_id, serial_id]
-    project.discard_runs([parallel_id], INTERFERED)
-    project.accept_parallel_runs([parallel_id])  # Retrying admission must leave discarded evidence out.
-    assert [r.trace.run_id for r in project.view().runs] == [serial_id]
+    with project.new_query("equivalence", experiment_id="experiment_test", worker=0) as query:
+        query.reset()
+        query.step("hello", {})
+        parallel_id = query.finish()
+    serial_id = project.query_sul(["bye"])["query_id"]
+    assert [r.trace.query_id for r in project.view().queries] == [serial_id]
+    assert project.store.query(parallel_id)["status"] == PARALLEL_PENDING
+    assert project.store.pending_parallel_queries("experiment_test") == [parallel_id]
+    project.evidence.accept_parallel([parallel_id])
+    assert [r.trace.query_id for r in project.view().queries] == [parallel_id, serial_id]
+    project.evidence.discard([parallel_id], INTERFERED)
+    project.evidence.accept_parallel([parallel_id])  # Retrying admission must leave discarded evidence out.
+    assert [r.trace.query_id for r in project.view().queries] == [serial_id]
 
 
-def test_a_run_is_recorded_once(project, tmp_path):
-    # Finish a run twice and verify that the original ID, status, and usage count are preserved.
+def test_a_query_is_recorded_once(project, tmp_path):
+    # Finish a query twice and verify that the original ID, status, and usage count are preserved.
     load_conn(project, tmp_path)
-    run = Run(project, "explore")
-    run.reset()
-    run.step("hello", {})
-    first = run.finish()
-    assert run.finish(RuntimeError("late")) == first
-    assert project.store.counts()["queries"] == 1 and project.store.run(first)["status"] == "complete"
+    query = project.new_query("explore")
+    query.reset()
+    query.step("hello", {})
+    first = query.finish()
+    assert query.finish(RuntimeError("late")) == first
+    assert project.store.counts()["queries"] == 1 and project.store.query(first)["status"] == "complete"
 
 
 def test_same_as_errors(project, tmp_path):
@@ -204,7 +207,7 @@ def test_same_as_errors(project, tmp_path):
     # own parent is a no-op.
     load_conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    project.run_word(["hello", "data"])
+    project.query_sul(["hello", "data"])
     other = _write(tmp_path, "conn2.py", CONN.format(reopens=True))
     with pytest.raises(ValueError, match="no adapter ad_nope.*nothing was loaded"):
         project.set_input_adapter(other, same_as="ad_nope")
@@ -217,7 +220,7 @@ def test_a_new_version_that_fails_inherits_nothing(project, tmp_path):
     # Fail a replay step on the new adapter and verify the report identifies the step and leaves no inheritance.
     load_conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    project.run_word(["hello", "data"])
+    project.query_sul(["hello", "data"])
     data = 'return {"msg": "DATA"'
     failing = CONN.format(reopens=False).replace(data, 'raise OSError("gone")\n        ' + data)
     res = project.set_input_adapter(_write(tmp_path, "conn2.py", failing), same_as=old)["same_as"]
@@ -231,32 +234,6 @@ def _write(tmp_path, name, text):
     path = tmp_path / name
     path.write_text(text)
     return path
-
-
-def test_an_update_by_id_keeps_what_it_does_not_give(project):
-    # Changing a finding's title keeps its word and runs; a finding never silently becomes a note.
-    first = project.record_finding("Edit after approval", "seen in job_1", inputs=["edit", "approve", "edit"],
-                                   jobs=["job_1"], runs=[3])
-    renamed = project.record_finding("Approved text can change", finding_id=first["id"])
-    assert renamed == first | {"title": "Approved text can change"}
-    with pytest.raises(ValueError, match="f1 is a finding: record the note without id"):
-        project.record_finding("about f1", "a cap at 64", "note", finding_id="f1")
-    asked = project.record_finding("May bob publish?", kind="question")
-    promoted = project.record_finding(None, "bob publishes in job_2", "finding", finding_id=asked["id"])
-    assert promoted["kind"] == "finding" and promoted["title"] == "May bob publish?"
-    withdrawn = project.record_finding(None, "allowed after all", "retracted", finding_id="f1")
-    assert withdrawn["inputs"] == first["inputs"] and withdrawn["runs"] == [3]
-    assert [f["kind"] for f in project.findings()] == ["retracted", "finding"]
-
-
-def test_a_candidate_joining_a_retracted_entry_brings_it_back_as_a_finding(project):
-    # Retract a finding, then join a reproduced candidate to it without a kind: it is a finding again.
-    first = project.record_finding("Edit after approval", inputs=["edit"])
-    project.record_finding(None, "allowed after all", "retracted", finding_id=first["id"])
-    candidate = {"id": "c1", "status": "reproduced", "reproduced": True, "title": "edit after approval",
-                 "job_ids": ["job_2"], "run_ids": [7], "expect": [{"word": ["edit"]}]}
-    joined = project.record_finding(None, "seen again", finding_id=first["id"], candidate=candidate)
-    assert joined["kind"] == "finding" and joined["runs"] == [7]
 
 
 def test_budget_limits_left_out_stay(project):

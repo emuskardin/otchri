@@ -1,0 +1,49 @@
+// Otchri 0.2.0 learned by Otchri: splitting and merging input groups
+// Learned 2026-12-24T10:27:22+01:00, 12 states, 316 live queries, verified with 191 more
+// Edge labels: input / reply | input groups of put, experiments with their states, stored conflicts
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="learn_all / needs_refinement | put needs_refinement conf"];
+  s0 -> s0 [label="merge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put' | put - conf\nmerge_all / ERR ValueError: unknown input 'put[ok]'; the alphabet is ['fill', 'put', ' | put - conf\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put' | put - conf\nq_put / out=too large,empty complete error=None | put - conf\nscenario / ok | put - conf"];
+  s0 -> s2 [label="split / ok | put[large]/put[medium]/put[small] - ok"];
+  s0 -> s3 [label="split_ok / ok | put[big]/put[ok] - ok"];
+  s1 -> s1 [label="learn_all / (bounded)\nmerge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put' | put needs_refinement conf\nmerge_all / ERR ValueError: unknown input 'put[ok]'; the alphabet is ['fill', 'put', ' | put needs_refinement conf\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put' | put needs_refinement conf\nq_put / out=too large,empty complete error=None | put needs_refinement conf\nscenario / ok | put needs_refinement conf"];
+  s1 -> s4 [label="split / ok | put[large]/put[medium]/put[small] needs_refinement ok"];
+  s1 -> s5 [label="split_ok / ok | put[big]/put[ok] needs_refinement ok"];
+  s2 -> s6 [label="learn_all / done | put[large]/put[medium]/put[small] done2 ok"];
+  s2 -> s7 [label="merge / ok | put[large]/put[ok] - ok"];
+  s2 -> s2 [label="merge_all / ERR ValueError: unknown input 'put[ok]'; the alphabet is ['fill', 'put[lar | put[large]/put[medium]/put[small] - ok\nmerge_clash / ERR ValueError: group names ['large'] are already used by 'put' | put[large]/put[medium]/put[small] - ok\nq_put / out=too large,empty complete error=None | put[large]/put[medium]/put[small] - ok\nscenario / ok | put[large]/put[medium]/put[small] - ok\nsplit / ok | put[large]/put[medium]/put[small] - ok"];
+  s2 -> s3 [label="split_ok / ok | put[big]/put[ok] - ok"];
+  s3 -> s8 [label="learn_all / done | put[big]/put[ok] done2 ok"];
+  s3 -> s3 [label="merge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[big]/put[ok] - ok\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[big]/put[ok] - ok\nq_put / out=too large,empty complete error=None | put[big]/put[ok] - ok\nscenario / ok | put[big]/put[ok] - ok\nsplit_ok / ok | put[big]/put[ok] - ok"];
+  s3 -> s0 [label="merge_all / ok | put - conf"];
+  s3 -> s2 [label="split / ok | put[large]/put[medium]/put[small] - ok"];
+  s4 -> s4 [label="learn_all / (bounded)\nmerge_all / ERR ValueError: unknown input 'put[ok]'; the alphabet is ['fill', 'put[lar | put[large]/put[medium]/put[small] needs_refinement ok\nmerge_clash / ERR ValueError: group names ['large'] are already used by 'put' | put[large]/put[medium]/put[small] needs_refinement ok\nq_put / out=too large,empty complete error=None | put[large]/put[medium]/put[small] needs_refinement ok\nscenario / ok | put[large]/put[medium]/put[small] needs_refinement ok\nsplit / ok | put[large]/put[medium]/put[small] needs_refinement ok"];
+  s4 -> s9 [label="merge / ok | put[large]/put[ok] needs_refinement ok"];
+  s4 -> s5 [label="split_ok / ok | put[big]/put[ok] needs_refinement ok"];
+  s5 -> s5 [label="learn_all / (bounded)\nmerge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[big]/put[ok] needs_refinement ok\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[big]/put[ok] needs_refinement ok\nq_put / out=too large,empty complete error=None | put[big]/put[ok] needs_refinement ok\nscenario / ok | put[big]/put[ok] needs_refinement ok\nsplit_ok / ok | put[big]/put[ok] needs_refinement ok"];
+  s5 -> s1 [label="merge_all / ok | put needs_refinement conf"];
+  s5 -> s4 [label="split / ok | put[large]/put[medium]/put[small] needs_refinement ok"];
+  s6 -> s6 [label="learn_all / (bounded)\nmerge_all / ERR ValueError: unknown input 'put[ok]'; the alphabet is ['fill', 'put[lar | put[large]/put[medium]/put[small] done2 ok\nmerge_clash / ERR ValueError: group names ['large'] are already used by 'put' | put[large]/put[medium]/put[small] done2 ok\nq_put / out=too large,empty complete error=None | put[large]/put[medium]/put[small] done2 ok\nscenario / ok | put[large]/put[medium]/put[small] done2 ok\nsplit / ok | put[large]/put[medium]/put[small] done2 ok"];
+  s6 -> s10 [label="merge / ok | put[large]/put[ok] done2 ok"];
+  s6 -> s8 [label="split_ok / ok | put[big]/put[ok] done2 ok"];
+  s7 -> s10 [label="learn_all / done | put[large]/put[ok] done2 ok"];
+  s7 -> s7 [label="merge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[large]/put[ok] - ok\nmerge_all / ERR ValueError: unknown input 'put[big]'; the alphabet is ['fill', 'put[la | put[large]/put[ok] - ok\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[large]/put[ok] - ok\nq_put / out=too large,empty complete error=None | put[large]/put[ok] - ok\nscenario / ok | put[large]/put[ok] - ok"];
+  s7 -> s2 [label="split / ok | put[large]/put[medium]/put[small] - ok"];
+  s7 -> s3 [label="split_ok / ok | put[big]/put[ok] - ok"];
+  s8 -> s8 [label="learn_all / (bounded)\nmerge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[big]/put[ok] done2 ok\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[big]/put[ok] done2 ok\nq_put / out=too large,empty complete error=None | put[big]/put[ok] done2 ok\nscenario / ok | put[big]/put[ok] done2 ok\nsplit_ok / ok | put[big]/put[ok] done2 ok"];
+  s8 -> s11 [label="merge_all / ok | put done2 conf"];
+  s8 -> s6 [label="split / ok | put[large]/put[medium]/put[small] done2 ok"];
+  s9 -> s9 [label="learn_all / (bounded)\nmerge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[large]/put[ok] needs_refinement ok\nmerge_all / ERR ValueError: unknown input 'put[big]'; the alphabet is ['fill', 'put[la | put[large]/put[ok] needs_refinement ok\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[large]/put[ok] needs_refinement ok\nq_put / out=too large,empty complete error=None | put[large]/put[ok] needs_refinement ok\nscenario / ok | put[large]/put[ok] needs_refinement ok"];
+  s9 -> s4 [label="split / ok | put[large]/put[medium]/put[small] needs_refinement ok"];
+  s9 -> s5 [label="split_ok / ok | put[big]/put[ok] needs_refinement ok"];
+  s10 -> s10 [label="learn_all / (bounded)\nmerge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[large]/put[ok] done2 ok\nmerge_all / ERR ValueError: unknown input 'put[big]'; the alphabet is ['fill', 'put[la | put[large]/put[ok] done2 ok\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put[ | put[large]/put[ok] done2 ok\nq_put / out=too large,empty complete error=None | put[large]/put[ok] done2 ok\nscenario / ok | put[large]/put[ok] done2 ok"];
+  s10 -> s6 [label="split / ok | put[large]/put[medium]/put[small] done2 ok"];
+  s10 -> s8 [label="split_ok / ok | put[big]/put[ok] done2 ok"];
+  s11 -> s11 [label="learn_all / (bounded)\nmerge / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put' | put done2 conf\nmerge_all / ERR ValueError: unknown input 'put[ok]'; the alphabet is ['fill', 'put', ' | put done2 conf\nmerge_clash / ERR ValueError: unknown input 'put[small]'; the alphabet is ['fill', 'put' | put done2 conf\nq_put / out=too large,empty complete error=None | put done2 conf\nscenario / ok | put done2 conf"];
+  s11 -> s6 [label="split / ok | put[large]/put[medium]/put[small] done2 ok"];
+  s11 -> s8 [label="split_ok / ok | put[big]/put[ok] done2 ok"];
+}

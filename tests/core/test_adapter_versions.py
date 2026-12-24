@@ -1,10 +1,10 @@
 """Adapter versions: a new version inherits an earlier one's traces only if it answers a sample of them the same."""
 
 import pytest
-from conftest import CONN, CONN_MAPPER, call_tools, wait_job
+from conftest import CONN, CONN_MAPPER, call_tools, wait_experiment
 from conftest import load_conn as _conn
 
-from otchri.learning.jobs.registry import JobRegistry
+from otchri.learning.experiments.registry import ExperimentRegistry
 
 
 def _version(project, tmp_path, name, source, **kw):
@@ -13,7 +13,7 @@ def _version(project, tmp_path, name, source, **kw):
 
 
 def _learn(project):
-    return wait_job(JobRegistry(project).start(walks_per_state=20, seed=3))
+    return wait_experiment(ExperimentRegistry(project).start(walks_per_state=20, seed=3))
 
 
 def test_a_refactor_inherits_the_traces_and_learning_reuses_them(project, tmp_path):
@@ -39,20 +39,20 @@ def test_a_behaviour_change_inherits_nothing(project, tmp_path):
     # Change a mapped output and verify inheritance reports the differing step and keeps only the replay.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    project.run_word(["hello", "data"])
+    project.query_sul(["hello", "data"])
     source = CONN.format(reopens=False).replace('"DATA" if self.greeted', '"DATA2" if self.greeted')
     res = _version(project, tmp_path, "conn2.py", source, same_as=old)["same_as"]
     assert not res["ok"] and res["inherited_traces"] == 0
     assert res["inputs"] == ["hello", "data"] and res["step"] == 1
     assert (res["old"], res["new"]) == ("DATA", "DATA2")
-    assert len(project.view().runs) == 1  # only the check's own replay
+    assert len(project.view().queries) == 1  # only the check's own replay
 
 
 def test_inputs_may_be_added_but_not_removed(project, tmp_path):
     # Add and remove adapter actions in separate revisions and verify that only the addition allows inheritance.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    project.run_word(["hello", "bye"])
+    project.query_sul(["hello", "bye"])
     added = CONN.format(reopens=False) + (
         "\n    @action()\n    def ping(self):\n        return {'msg': 'PONG'}\n")
     res = _version(project, tmp_path, "conn2.py", added, same_as=old)
@@ -97,45 +97,45 @@ def test_reloading_a_legacy_adapter_recovers_its_original_groups(vault, tmp_path
 
 
 def test_without_a_mapper_raw_observations_are_compared(project, tmp_path):
-    # Verify inheritance uses raw equality before a mapper exists and both runs become visible once one is set.
+    # Verify inheritance uses raw equality before a mapper exists and both queries become visible once one is set.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))
     old = project.set_input_adapter(tmp_path / "conn.py")["adapter_id"]
-    project.run_word(["hello", "data"])
+    project.query_sul(["hello", "data"])
     res = _version(project, tmp_path, "conn2.py", CONN.format(reopens=False) + "\n# v2\n", same_as=old)
     assert res["same_as"]["ok"] and res["same_as"]["compared"] == "raw"
     (tmp_path / "mapper.py").write_text(CONN_MAPPER)
     project.set_output_mapper(tmp_path / "mapper.py")
-    assert len(project.view().runs) == 2  # the old run and the check's replay
+    assert len(project.view().queries) == 2  # the old query and the check's replay
 
 
 def test_inherited_evidence_is_frozen_and_scoped_to_its_mapper(project, tmp_path):
-    # Inherit under a coarse mapper and verify later parent runs and incompatible mapper views remain separate.
+    # Inherit under a coarse mapper and verify later parent queries and incompatible mapper views remain separate.
     _conn(project, tmp_path, terminal=False)
     coarse = tmp_path / "coarse.py"
     coarse.write_text("def abstract(raw): return 'OK'\n")
     project.set_output_mapper(coarse)
     old = project.adapter_id
     word = ["hello", "data"]
-    first = project.run_word(word)["run_id"]
+    first = project.query_sul(word)["query_id"]
     source = CONN.format(reopens=False).replace('"DATA" if self.greeted', '"DATA2" if self.greeted')
     new = _version(project, tmp_path, "conn2.py", source, same_as=old)
     assert new["same_as"]["ok"]
-    replay = project.store.list_runs(aid=new["adapter_id"])[0]["run_id"]
+    replay = project.store.list_queries(aid=new["adapter_id"])[0]["query_id"]
     project.set_input_adapter(tmp_path / "conn.py")
-    project.run_word(["hello", "data", "data"])
+    project.query_sul(["hello", "data", "data"])
     project.set_input_adapter(tmp_path / "conn2.py")
-    assert {r.trace.run_id for r in project.view().runs} == {first, replay}
+    assert {r.trace.query_id for r in project.view().queries} == {first, replay}
     fine = project.set_output_mapper(tmp_path / "mapper.py")
     assert fine["conflicts"] == 0 and fine["traces"] == 1
     project.set_output_mapper(coarse)
-    assert {r.trace.run_id for r in project.view().runs} == {first, replay}
+    assert {r.trace.query_id for r in project.view().queries} == {first, replay}
 
 
 def test_failed_recheck_revokes_prior_inherited_evidence(project, tmp_path):
     # Change the target behind the same revision and verify that a failed replay removes inherited evidence.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    old_run = project.run_word(["hello", "data"])["run_id"]
+    old_query = project.query_sul(["hello", "data"])["query_id"]
     source = "from pathlib import Path\n" + CONN.format(reopens=False).replace(
         '"DATA" if self.greeted',
         '("DRIFTED" if Path(self.config["marker"]).exists() else "DATA") if self.greeted',
@@ -146,7 +146,7 @@ def test_failed_recheck_revokes_prior_inherited_evidence(project, tmp_path):
     marker.touch()
     result = project.set_input_adapter(tmp_path / "changing.py", config, same_as=old)
     assert not result["same_as"]["ok"]
-    assert old_run not in {r.trace.run_id for r in project.view().runs}
+    assert old_query not in {r.trace.query_id for r in project.view().queries}
 
 
 def test_a_sample_that_is_not_positive_loads_nothing(project, tmp_path):
@@ -163,8 +163,8 @@ def test_a_load_the_budget_cuts_short_reports_the_loaded_adapter(project, tmp_pa
     # Use up the budget and load a revision: the result names the adapter, the comparison and the inputs not run.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    project.run_word(["hello", "data"])
-    project.set_budget(max_queries=1)
+    project.query_sul(["hello", "data"])
+    project.budget.set(max_queries=1)
     (tmp_path / "conn2.py").write_text(CONN.format(reopens=False) + "# refactored\n")
     (loaded,) = call_tools(project, [("set_input_adapter", {"path": str(tmp_path / "conn2.py"), "same_as": old})])
     res = loaded.structured_content
@@ -178,10 +178,10 @@ def test_an_unfinished_recheck_keeps_the_evidence_reused_before(project, tmp_pat
     # Inherit a trace, use up the budget and load the revision again with same_as: the trace is still reused.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    old_run = project.run_word(["hello", "data"])["run_id"]
+    old_query = project.query_sul(["hello", "data"])["query_id"]
     source = CONN.format(reopens=False) + "# refactored\n"
     assert _version(project, tmp_path, "conn2.py", source, same_as=old)["same_as"]["ok"]
-    project.set_budget(max_queries=0)
+    project.budget.set(max_queries=0)
     again = project.set_input_adapter(tmp_path / "conn2.py", same_as=old)["same_as"]
     assert not again["ok"] and "did not finish" in again["reason"]
-    assert old_run in {r.trace.run_id for r in project.view().runs}
+    assert old_query in {r.trace.query_id for r in project.view().queries}

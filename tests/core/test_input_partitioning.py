@@ -58,7 +58,7 @@ def test_groups_of_an_action_the_new_adapter_lacks_are_not_reported(project, tmp
 def test_groups_change_under_a_mapper_that_fails_is_reported_as_done(project, tmp_path):
     # Split under a mapper that fails on stored observations: the split is saved and the result names the failure.
     _load(project, tmp_path, "shop.py", SHOP)
-    project.run_word(["look"])
+    project.query_sul(["look"])
     (tmp_path / "mapper.py").write_text("def abstract(raw): return raw['missing']\n")
     assert "error" in project.set_output_mapper(tmp_path / "mapper.py")
     (split,) = call_tools(project, [("input_partitioning", {"split": "put", "groups": OK_BAD})])
@@ -69,7 +69,7 @@ def test_groups_change_under_a_mapper_that_fails_is_reported_as_done(project, tm
 def test_a_mapper_that_times_out_is_reported_after_the_change_took_effect(project, tmp_path, monkeypatch):
     # Let every mapping time out: the new mapper and the split stay, and both results say so instead of an error.
     _load(project, tmp_path, "shop.py", SHOP)
-    project.run_word(["look"])
+    project.query_sul(["look"])
     (tmp_path / "mapper.py").write_text("def abstract(raw): return 'ok'\n")
 
     def no_answer(host, raws):

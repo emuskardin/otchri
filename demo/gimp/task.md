@@ -31,8 +31,8 @@ the exact values in four classes at the thresholds that the documentation names:
 Write a second adapter, the reference, from the documentation alone: the same inputs on a plain set of pixels (union,
 difference, intersection and complement for the rectangles, `invert` and `all`; `grow`, `shrink` and `border` by one
 pixel), with no GIMP. Where the documentation is silent, for example at the edge of the image, say what you assumed.
-Learn it with the same mapper and compare its model with GIMP's with `check_model(kind='equivalent')`. A difference is
-either GIMP or your reading of the documentation; find out which with `run_word` on both. A model learned with too few
+Learn it with the same mapper and compare its model with GIMP's with `compare_models`. A difference is
+either GIMP or your reading of the documentation; find out which with `query_sul` on both. A model learned with too few
 walks per state can be wrong on either side, so give both the same effort.
 
 Experiments, each from reset. Models with a few hundred states are expected for the larger alphabets: raise `limits`
@@ -45,8 +45,8 @@ Experiments, each from reset. Models with a few hundred states are expected for 
 5. `all none invert rect feather sharpen`
 
 Before learning the first, say briefly which states you expect, and check the learned model against that. Verify the
-models with a larger test (`start_learning(verify=...)`). A verify job does not keep the limits of the learning job:
-pass them again.
+models with a larger test (`start_learning(verify=...)`). A verify experiment does not keep the limits of the learning
+experiment: pass them again.
 
 Documented behaviour to check: `rect_add`, `rect_sub` and `rect_and` are set union, difference and intersection; `grow`
 and `shrink` change the selection by one pixel on all sides; `border` replaces the selection by its border; `feather` is
@@ -54,8 +54,8 @@ a Gaussian blur of the selection mask; and `sharpen` makes the selection hard-ed
 with a value above 127 becomes 255. If Otchri reports a counter that grows (`unbounded_state`), propose scenarios with
 long sequences of the input in question (`propose_scenarios`) to confirm it, then bound it in the adapter through the
 config (`max_feathers`: after that many feathers since reset, `feather` does nothing and the output says `blocked`) and
-say so in your report. When you find a difference from the documentation, reproduce it with `run_word(candidate=...)`
-and measure it: what does GIMP do, over a range of inputs?
+say so in your report. When you find a difference from the documentation, reproduce it with
+`query_sul(suspected_bug=...)` and measure it: what does GIMP do, over a range of inputs?
 
 Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the adapter's temporary
 directories.

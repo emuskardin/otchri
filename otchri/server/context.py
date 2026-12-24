@@ -1,5 +1,5 @@
-"""What every tool module shares: the project, its jobs, the guards that log calls and own the target, and display
-helpers."""
+"""What every tool module shares: the project, its experiments, the guards that log calls and own the target, and
+display helpers."""
 
 from __future__ import annotations
 
@@ -17,8 +17,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from otchri.adapter.host import AdapterError, AdapterTimeout
-from otchri.core.project import BudgetExceeded, NoAdapter, NoMapper, Project
-from otchri.learning.jobs.registry import JobRegistry
+from otchri.core.project.budget import BudgetExceeded
+from otchri.core.project.current import NoAdapter, NoMapper
+from otchri.core.project.project import Project
+from otchri.learning.experiments.registry import ExperimentRegistry
 
 log = logging.getLogger("otchri")
 
@@ -42,7 +44,7 @@ def clip(raw: Any, limit: int | None) -> Any:
     if len(text) <= limit:
         return raw
     return {"__truncated__": True, "chars": len(text), "head": text[:limit],
-            "whole": "runs(run_id, raw_limit=null)"}
+            "whole": "queries(query_id, raw_limit=null)"}
 
 
 def label(path: str | None, config: dict[str, Any] | None, full: bool = False) -> str:
@@ -89,7 +91,7 @@ class Tools:
 
     server: MCPServer
     project: Project
-    jobs: JobRegistry
+    experiments: ExperimentRegistry
     shown_inputs: dict[str, dict[str, str]] = field(default_factory=dict)  # descriptions set_input_adapter returned
 
     def tool(self, description: str, *, target: bool = False):
@@ -106,15 +108,15 @@ class Tools:
 
         return register
 
-    def model(self, job_id: str | None) -> dict[str, Any]:
-        """Look up a job's latest saved hypothesis.
+    def model(self, experiment_id: str | None) -> dict[str, Any]:
+        """Look up an experiment's latest saved hypothesis.
 
-        :param job_id: Learning job ID, or None for the latest job.
+        :param experiment_id: Learning experiment ID, or None for the latest experiment.
         :return: Serialized hypothesis.
         """
-        model = self.jobs.get(job_id).latest_model
+        model = self.experiments.get(experiment_id).latest_model
         if model is None:
-            raise ValueError("the job has no hypothesis yet")
+            raise ValueError("the experiment has no hypothesis yet")
         return model
 
     def _own_target(self, fn):
@@ -126,7 +128,7 @@ class Tools:
         @functools.wraps(fn)
         def wrapped(*a, **k):
             """Run the tool while holding the target."""
-            with self.project.target_access():
+            with self.project.target.access():
                 return fn(*a, **k)
 
         return wrapped

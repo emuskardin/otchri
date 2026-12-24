@@ -7,208 +7,126 @@ answers. Learning would then see nondeterminism the system does not have, or lea
 
 Two checks guard this:
 
-1. Before a job uses N workers, ``check`` runs a set of words one at a time (the reference), then on all workers
-   at once in lockstep. The workers reset and take each step together. The final round repeats the same word on all
-   workers. Every concurrent run must match the reference for the same concrete steps. Failed checks fall back to
-   one worker. Each run made one at a time is handed to ``admit`` as soon as it is made, so it enters the job's
-   evidence through the job's checks of new runs.
-2. During the job, every conflict's runs are replayed alone (``heuristics/determinism.py``). When the replays all
-   agree against a run made in parallel, the job marks all its parallel runs interfered and reports the evidence.
+1. Before an experiment uses N workers, ``check`` calls AALpy's ``ParallelOracleWrapper.verify_parallelization``. It
+   runs random words one worker at a time, on all workers at once, and on one worker while another runs in between. The
+   outputs must not change. Otherwise the experiment goes on with one worker.
+2. During the experiment, every conflict's queries are replayed alone (``refinement/determinism.py``). When the replays
+   all agree against a query made in parallel, the experiment marks all its parallel queries interfered and reports the
+   evidence.
 """
 
 from __future__ import annotations
 
 import random
-import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
-from otchri.core.inputs import Combo
-from otchri.core.project import Project, Run, View
+from aalpy.base import SUL
+from aalpy.oracles import ParallelOracleWrapper, RandomWMethodEqOracle
+
+from otchri.adapter.host import AdapterHost
+from otchri.core.bounds import Bounds, not_taken
+from otchri.core.inputs import InputAbstraction
+from otchri.core.project.budget import BudgetExceeded
+from otchri.core.project.project import Project
+from otchri.core.project.query import Query
 from otchri.core.store import INTERFERED
-from otchri.learning.heuristics.bounds import Bounds
 
 MAX_WORKERS = 32
-MIN_WORDS = 8  # reference words in the independence check (at least 2 per worker)
 
 
-def _sequential(project: Project, steps: list[tuple[str, Combo]],
-                check_running: Callable[[], None] | None = None, *, job_id: str | None = None) -> tuple[int, list[str]]:
-    """Execute a concrete comparison word from reset on the main worker.
+class WorkerSUL(SUL):
+    """One adapter worker during the check. Every word runs, whatever is stored, with the same parameter classes each
+    time. The queries stay out of the evidence until the check has passed."""
 
-    :param project: Project that runs and records the experiment.
-    :param steps: Ordered actions and their selected parameter classes.
-    :param check_running: Optional callback that raises when execution should stop.
-    :param job_id: Job that scheduled the comparison, if any.
-    :return: Persisted run ID and mapped outputs.
-    """
-    with Run(project, "independence", job_id=job_id) as run:
-        if check_running:
-            check_running()
-        run.reset(required_steps=len(steps))
-        for action, combo in steps:
-            if check_running:
-                check_running()
-            run.step(action, combo)
-        return run.finish(), project.map_raws(run.raws)
+    def __init__(self, project: Project, host: AdapterHost, abstraction: InputAbstraction, bounds: Bounds | None,
+                 check_running: Callable[[], None], experiment_id: str | None):
+        """Run words on a worker.
 
-
-def _lockstep(project: Project, hosts: list[AdapterHost], steps: list[list[tuple[str, Combo]]],
-              check_running: Callable[[], None] | None, job_id: str | None
-              ) -> tuple[list[tuple[int, list[str]] | None], list[str]]:
-    """Run the sequential reference steps across workers, synchronizing each step.
-
-    :param project: Project that runs and records the experiments.
-    :param hosts: Adapter hosts participating in the comparison.
-    :param steps: One concrete step sequence per host.
-    :param check_running: Optional callback that raises when execution should stop.
-    :param job_id: Job that scheduled the comparison, if any.
-    :return: Per-worker results and recoverable worker errors.
-    """
-    longest = max(len(s) for s in steps)
-    # the adapter host times out a hung call itself; the barrier's timeout only guards against a bug here
-    barrier = threading.Barrier(len(hosts), timeout=2 * max(h.reset_timeout + h.step_timeout for h in hosts))
-    results: list[tuple[int, list[str]] | None] = [None] * len(hosts)
-    errors: list[str] = []
-    failures: list[BaseException] = []
-
-    def go(i: int) -> None:
-        """Run one worker's word and release waiting workers on error.
-
-        :param i: Index of the worker and its assigned word.
+        :param project: Project that records the queries.
+        :param host: The adapter worker.
+        :param abstraction: Input abstraction that gives each input's concrete step.
+        :param bounds: Inputs not taken past a depth, if any: they are not sent.
+        :param check_running: Raises when the experiment should stop.
+        :param experiment_id: Experiment that scheduled the check, if any.
         :return: None.
         """
-        try:
-            with Run(project, "independence", hosts[i], job_id=job_id, worker=hosts[i].worker) as run:
-                barrier.wait()
-                if check_running:
-                    check_running()
-                run.reset(required_steps=bool(steps[i]))
-                for k in range(longest):
-                    barrier.wait()
-                    if k < len(steps[i]):
-                        if check_running:
-                            check_running()
-                        run.step(*steps[i][k])
-                barrier.wait()
-                outputs = project.map_raws(run.raws)
-                results[i] = (run.finish(), outputs)
-        except threading.BrokenBarrierError:
-            errors.append(f"worker {i}: independence barrier broken")
-        except BaseException as exc:  # noqa: BLE001 - any failure must release the other workers
-            barrier.abort()
-            if isinstance(exc, (AdapterError, AdapterTimeout)):
-                errors.append(f"worker {i}: {type(exc).__name__}: {exc}")
-            else:
-                failures.append(exc)
+        super().__init__()
+        self.project, self.host, self.abstraction, self.bounds = project, host, abstraction, bounds
+        self.check_running, self.experiment_id = check_running, experiment_id
+        self.current: Query | None = None
 
-    threads = [threading.Thread(target=go, args=(i,), daemon=True) for i in range(len(hosts))]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    if failures:
-        project.discard_runs([r[0] for r in results if r is not None], INTERFERED)
-        raise failures[0]
-    return results, errors
+    def pre(self) -> None:
+        """Start a query: reset the worker."""
+        self.check_running()
+        self.classes = random.Random(0)
+        self.tracker = self.bounds.tracker() if self.bounds else None
+        self.current = self.project.new_query("independence", self.host, experiment_id=self.experiment_id,
+                                              worker=self.host.worker)
+        with self.current:  # an error ends the query and records it
+            self.current.reset(required_steps=1)
 
+    def step(self, letter: str) -> str:
+        """Send an input, unless a bound blocks it.
 
-def _words(view: View, alphabet: list[str], n: int, walk_len: int, rng: random.Random) -> list[tuple]:
-    """Select recent observation words and random words for the isolation check.
+        :param letter: Abstract input symbol.
+        :return: Its output symbol.
+        """
+        if self.tracker is not None and self.tracker.blocked(letter):
+            return not_taken(None)
+        with self.current:
+            self.check_running()
+            raw = self.current.step(*self.abstraction.parse(letter, self.classes))
+            return self.project.map_raws([raw])[0]
 
-    :param view: Observation view supplying previously executed words.
-    :param alphabet: Abstract inputs available for this check.
-    :param n: Number of participating workers.
-    :param walk_len: Maximum length of a random test word, with a minimum of two.
-    :param rng: Generator used to choose random words.
-    :return: Ordered test words for the sequential reference.
-    """
-    want = max(MIN_WORDS, 2 * n)
-    allowed = set(alphabet)
-    stored = list(dict.fromkeys(r.inputs[:2 * walk_len] for r in reversed(view.runs)
-                                if len(r.inputs) >= 2 and set(r.inputs) <= allowed))
-    words = stored[:want // 2]
-    while len(words) < want:
-        words.append(tuple(rng.choice(alphabet) for _ in range(rng.randint(2, max(2, walk_len)))))
-    return words
+    def post(self) -> None:
+        """Record the query."""
+        self.current.finish()
+
+    def close(self) -> None:
+        """Record a query that was cut short because another worker ended the check, so that it no longer counts as
+        running against the project budget.
+
+        :return: None.
+        """
+        if self.current is not None and self.current.running is not None and self.current.query_id is None:
+            self.current.finish(RuntimeError("the isolation check ended while another worker ran"))
 
 
-def check(project: Project, view: View, hosts: list[AdapterHost], alphabet: list[str], walk_len: int,
-          seed: int, check_running: Callable[[], None] | None = None, *, job_id: str | None = None,
-          bounds: Bounds | None = None,
-          admit: Callable[[tuple, list[str], int], None] = lambda inputs, outputs, run_id: None) -> dict[str, Any]:
-    """Compare isolated execution with concurrent execution of the same concrete steps.
+def check(project: Project, abstraction: InputAbstraction, hosts: list[AdapterHost], alphabet: list[str],
+          walk_len: int, check_running: Callable[[], None] = lambda: None, *, experiment_id: str | None = None,
+          bounds: Bounds | None = None) -> dict[str, Any]:
+    """Check that the workers behave the same and do not influence each other.
 
-    :param project: Project that runs and records the experiments.
-    :param view: Observation view supplying the input abstraction and recent words.
+    :param project: Project that runs and records the words.
+    :param abstraction: Input abstraction.
     :param hosts: Adapter hosts checked together.
-    :param alphabet: Abstract inputs available for the test.
-    :param walk_len: Configured maximum length of a random test word.
-    :param seed: Seed for selecting words and parameter classes.
-    :param check_running: Optional callback that raises when execution should stop.
-    :param job_id: Job that scheduled the comparison, if any.
-    :param bounds: Limits on the inputs the job can send to the system.
-    :param admit: Receives the abstract inputs, outputs and run ID of each run made one at a time, when it is made;
-                  may raise (the job's checks of new runs stop on a conflict).
-    :return: Independence result with any observed discrepancies or errors.
+    :param alphabet: Abstract inputs available for the check.
+    :param walk_len: Length of each word.
+    :param check_running: Raises when the experiment should stop.
+    :param experiment_id: Experiment that scheduled the check, if any.
+    :param bounds: Limits on the inputs the experiment can send to the system.
+    :return: ``ok``, the number of workers and the duration; after a failure also the ``error`` and what to do next.
     """
-    n, rng, ab = len(hosts), random.Random(seed), view.abstraction
     started = time.perf_counter()
-    words = _words(view, alphabet, n, walk_len, rng)
-    if bounds:
-        words = [bounds.split(word)[0] for word in words]
-    steps = {word: [ab.parse(a, rng) for a in word] for word in dict.fromkeys(words)}
-    reference = {}
-    for w, chosen in steps.items():
-        run_id, reference[w] = _sequential(project, chosen, check_running, job_id=job_id)
-        admit(w, reference[w], run_id)
-    rounds = [[words[(r * n + i) % len(words)] for i in range(n)] for r in range(-(-len(words) // n))]
-    rounds.append([max(words, key=len)] * n)  # all workers on the same word: collisions on names, files, accounts
-    runs: list[int] = []
-    differences: list[dict[str, Any]] = []
-    errors: list[str] = []
-    for batch in rounds:
-        try:
-            results, errs = _lockstep(project, hosts, [steps[w] for w in batch], check_running, job_id)
-        except BaseException:
-            project.discard_runs(runs, INTERFERED)
-            raise
-        errors += errs
-        for i, (word, res) in enumerate(zip(batch, results, strict=True)):
-            if res is None:
-                continue
-            runs.append(res[0])
-            if res[1] != reference[word]:
-                j = next(k for k, (a, b) in enumerate(zip(res[1], reference[word], strict=True)) if a != b)
-                differences.append({"inputs": list(word[:j + 1]), "worker": i, "alone": reference[word][j],
-                                    "together": res[1][j], "run_id": res[0],
-                                    "next_to": [list(w) for k, w in enumerate(batch) if k != i][:3]})
-        if errors:
-            break
-    out: dict[str, Any] = {"ok": not differences and not errors, "workers": n, "words": len(words),
-                           "concurrent_runs": len(runs), "wall_s": round(time.perf_counter() - started, 2)}
-    if out["ok"]:
-        project.accept_parallel_runs(runs)
-        return out
-    project.discard_runs(runs, INTERFERED)
-    for d in differences[:3]:
-        record = project.store.run(d["run_id"])
-        chosen = [(s["input"], s.get("params", {})) for s in record["steps"][:len(d["inputs"])]]
-        run_id, again = _sequential(project, chosen, check_running, job_id=job_id)
-        d["alone_again"] = again[-1]
-        admit(tuple(d["inputs"]), again, run_id)
-    out.update(differences=differences[:3], different_runs=len(differences), errors=errors[:3])
-    out["explanation"] = (
-        "Run at the same time, the workers did not answer as they do one at a time, so they share something: a "
-        "directory, an account, a session, server-side data, or a reset() that clears what another worker uses."
-        if differences else "A worker failed while running next to the others (e.g. a port, file or account "
-        "already in use).")
-    out["next"] = ("Give each worker its own resources, chosen by self.worker (0..N-1) in the adapter: its own "
-                   "temporary directory, user account, server instance or port. Then set_input_adapter and "
-                   "start_learning with workers again. The concurrent runs are marked interfered and do not count.")
-    if differences and not all(d["alone_again"] == d["alone"] for d in differences[:3]):
-        out["note"] = ("Some words gave a different answer again on one worker: the system may be "
-                       "nondeterministic on its own (see the conflict reports when learning).")
-    return out
+    workers = [WorkerSUL(project, host, abstraction, bounds, check_running, experiment_id) for host in hosts]
+    oracle = ParallelOracleWrapper(RandomWMethodEqOracle(alphabet, workers[0]), workers)
+    out: dict[str, Any] = {"ok": True, "workers": len(hosts)}
+    try:
+        oracle.verify_parallelization(word_length=walk_len)
+    except BudgetExceeded:
+        raise  # says nothing about the workers: the queries stay pending
+    except RuntimeError as exc:  # the outputs differ, or a worker failed next to the others
+        project.evidence.discard(project.store.pending_parallel_queries(experiment_id), INTERFERED)
+        out |= {"ok": False, "error": str(exc),
+                "next": "Give each worker its own resources, chosen by self.worker (0..N-1) in the adapter: its own "
+                        "temporary directory, user account, server instance or port. Then set_input_adapter and "
+                        "start_learning with workers again. If the outputs differ one copy at a time too, the system "
+                        "is nondeterministic on its own (see the conflict reports when learning)."}
+    else:
+        project.evidence.accept_parallel(project.store.pending_parallel_queries(experiment_id))
+    finally:
+        for worker in workers:
+            worker.close()
+    return out | {"wall_s": round(time.perf_counter() - started, 2)}

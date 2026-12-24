@@ -94,6 +94,19 @@ def _map(raws: list[Any]) -> list[str]:
     return out
 
 
+def _adapter_class(module: Any) -> type[Adapter]:
+    """:return: The one Adapter subclass that a module defines itself."""
+    classes = []
+    for obj in vars(module).values():
+        if not inspect.isclass(obj) or not issubclass(obj, Adapter):
+            continue
+        if obj is not Adapter and obj.__module__ == module.__name__:  # not one it imported
+            classes.append(obj)
+    if len(classes) != 1:
+        raise ValueError(f"the adapter file must define exactly one Adapter subclass, found {len(classes)}")
+    return classes[0]
+
+
 def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
     """Start an adapter and publish it after setup succeeds.
 
@@ -103,25 +116,21 @@ def _load(path: str, config: dict[str, Any], worker: int = 0) -> dict[str, Any]:
     :return: Adapter class name, inputs, and parameter classes.
     """
     _State.path = path
-    module = _import(path, "otchri_user_adapter")
-    classes = [
-        obj for obj in vars(module).values()
-        if inspect.isclass(obj) and issubclass(obj, Adapter) and obj is not Adapter
-        and obj.__module__ == module.__name__
-    ]
-    if len(classes) != 1:
-        raise ValueError(f"the adapter file must define exactly one Adapter subclass, found {len(classes)}")
-    actions = collect_actions(classes[0])
+    adapter_class = _adapter_class(_import(path, "otchri_user_adapter"))
+    actions = collect_actions(adapter_class)
     if not actions:
         raise ValueError("the adapter defines no @action methods")
-    adapter = classes[0](config)
+    adapter = adapter_class(config)
     adapter.worker = worker  # set here too, in case the adapter overrides __init__
     adapter.setup()
     _State.adapter = adapter
     _State.actions = actions
-    return {"adapter": classes[0].__name__, "inputs": {k: v["doc"] for k, v in actions.items()},
-            "params": {k: {p: list(cs) for p, cs in v["params"].items()} for k, v in actions.items() if v["params"]},
-            "reusable_prefix": classes[0].reusable_prefix is not Adapter.reusable_prefix}
+    params = {}
+    for name, action in actions.items():
+        if action["params"]:
+            params[name] = {param: list(classes) for param, classes in action["params"].items()}
+    return {"adapter": adapter_class.__name__, "inputs": {name: action["doc"] for name, action in actions.items()},
+            "params": params, "reusable_prefix": adapter_class.reusable_prefix is not Adapter.reusable_prefix}
 
 
 def _sample(name: str, param: str, cls: str) -> dict[str, Any]:

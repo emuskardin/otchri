@@ -11,7 +11,7 @@ authors = [
 keywords = ["automata-learning", "mealy-machine", "model-based-testing", "mcp", "aalpy"]
 requires-python = ">=3.12"
 dependencies = [
-    "aalpy>=2.0.1",
+    "aalpy>=2.1.0",
     "mcp[cli]>=2.3.0",
 ]
 
@@ -63,6 +63,11 @@ extend-exclude = ["demo/*/project"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# written by the agents of recorded runs, kept as they are
+"demo/*/*adapter.py" = ["B", "E741", "F401", "I", "SIM"]
+"demo/*/*mapper.py" = ["SIM"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["otchri", "demo"]

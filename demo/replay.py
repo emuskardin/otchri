@@ -29,7 +29,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from otchri.analysis.model import labels_for_snapshot
-from otchri.analysis.model import run as run_model
+from otchri.analysis.model import run as query_model
 from otchri.core.store import TraceStore
 
 W, H = 1440, 810
@@ -358,6 +358,11 @@ def _plain(pattern: str | None) -> str:
     """A property regex as words: '^confirm / 200' -> 'confirm / 200'."""
     return re.sub(r"[\^$\\()|?*+]", " ", pattern or "").replace("  ", " ").strip()
 
+# tool calls the animation leaves out, with the names they had in earlier recordings
+NOT_SHOWN = ("playbook", "adapter_contract", "mapper_contract", "experiment_status", "job_status", "budget_status",
+             "queries", "runs", "list_runs", "get_run", "observations", "set_budget", "start_learning",
+             "stop_experiment", "stop_job")
+
 
 def property_findings(events: list[dict]) -> list[tuple[str, list[str]]]:
     """Violated properties the agent checked, as (title, witness word), deduplicated by witness."""
@@ -398,44 +403,44 @@ def finals_by_feature(events: list[dict]) -> tuple[dict, dict, dict, dict]:
     """Collect the last model and its labels per feature.
 
     :param events: Project events in append order.
-    :return: Final models, job features, labels, and final snapshot references.
+    :return: Final models, experiment features, labels, and final snapshot references.
     """
-    finals, job_feature, final_refs, label_events = {}, {}, {}, {}
+    finals, experiment_feature, final_refs, label_events = {}, {}, {}, {}
     for ev in events:
         d = ev["data"]
         if ev["kind"] == "learning" and d["type"] == "started":
-            job_feature[d["job"]] = feature(d["params"]["alphabet"])
+            experiment_feature[d["experiment"]] = feature(d["params"]["alphabet"])
         elif ev["kind"] == "learning" and d["type"] == "final":
-            key = job_feature[d["job"]]
+            key = experiment_feature[d["experiment"]]
             finals[key] = d["model"]
-            final_refs[key] = d["job"], ev["id"]
+            final_refs[key] = d["experiment"], ev["id"]
         elif ev["kind"] == "labels":
-            label_events.setdefault(d["job"], []).append(ev)
-    labels = {key: labels_for_snapshot(finals[key], model_event, label_events.get(job_id, []))
-              for key, (job_id, model_event) in final_refs.items()}
-    return finals, job_feature, labels, final_refs
+            label_events.setdefault(d["experiment"], []).append(ev)
+    labels = {key: labels_for_snapshot(finals[key], model_event, label_events.get(experiment_id, []))
+              for key, (experiment_id, model_event) in final_refs.items()}
+    return finals, experiment_feature, labels, final_refs
 
 
-def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str, str], final_refs: dict,
+def timeline(events: list[dict], finals: dict[str, dict], experiment_feature: dict[str, str], final_refs: dict,
              findings: list[tuple[str, list[str]]], card: list[str] | None = None) -> list[Frame]:
     """Build replay frames from project events.
 
     :param events: Project events in append order.
     :param finals: Most recent final model for each feature.
-    :param job_feature: Feature represented by each job.
-    :param final_refs: Job and event IDs for the displayed final models.
+    :param experiment_feature: Feature represented by each experiment.
+    :param final_refs: Experiment and event IDs for the displayed final models.
     :param findings: Titles and words to show at the end of the replay.
     :param card: Optional title card lines.
     :return: Frames in playback order.
     """
     frames: list[Frame] = []
-    # jobs that only re-confirm the previous model with a larger budget are shown as one line
+    # experiments that only re-confirm the previous model with a larger budget are shown as one line
     recheck, last_states = set(), None
     for ev in events:
         d = ev["data"]
         if ev["kind"] == "learning" and d["type"] == "final":
             if last_states == d["states"]:
-                recheck.add(d["job"])
+                recheck.add(d["experiment"])
             last_states = d["states"]
     if card:
         frames.append(Frame(card=card, duration=2.8))
@@ -462,27 +467,26 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
             log(f"  e.g. {first}", MUTED)
             continue
         if kind == "labels":
-            key = job_feature.get(data.get("job"))
+            key = experiment_feature.get(data.get("experiment"))
             if key in final_refs:
-                job_id, model_event = final_refs[key]
+                experiment_id, model_event = final_refs[key]
                 same_model = data.get("model_event", model_event) == model_event
-                if data["job"] == job_id and ev["id"] > model_event and same_model:
+                if data["experiment"] == experiment_id and ev["id"] > model_event and same_model:
                     push(labels=cur.labels | {key}, model=key, duration=1.0, phase="the agent names the states")
             continue
-        if kind == "learning" and data.get("job") in recheck:
+        if kind == "learning" and data.get("experiment") in recheck:
             if data["type"] == "final":
                 log(f"  ✓ larger budget: still {data['states']} states, stable", GREEN, duration=0.8)
             continue
         if kind == "tool":
             name = data["name"]
-            if name in ("playbook", "adapter_contract", "mapper_contract", "job_status", "budget_status",
-                        "list_runs", "get_run", "observations", "set_budget", "start_learning", "stop_job"):
+            if name in NOT_SHOWN:
                 continue
             res = _result(ev)
             if not data["ok"]:
                 err = data.get("error", "")
-                if "is running" in err:  # the server refused while a job owned the target: harmless
-                    log(f"  {name} waits: a learning job is running", MUTED)
+                if "is running" in err:  # the server refused while an experiment owned the target: harmless
+                    log(f"  {name} waits: a learning experiment is running", MUTED)
                 else:
                     log(f"  ✗ {name}: {err}", RED, duration=1.2)
                 continue
@@ -499,7 +503,7 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
             elif name == "probe_volatility":
                 text = json.dumps(res)
                 paths = sorted({p.split(".")[-1] for p in re.findall(r'"((?:body|headers)\.[\w.\[\]-]+)": \[', text)})
-                log("probe  same word, repeated", BLUE, True, phase="which fields change between identical runs?")
+                log("probe  same word, repeated", BLUE, True, phase="which fields change between identical queries?")
                 if paths:
                     log(f"  volatile: {', '.join(paths[:4])}{'…' if len(paths) > 4 else ''}", MUTED)
             elif name in ("set_output_mapper", "set_mapper"):
@@ -513,11 +517,11 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
                         log(f"  {c} conflict(s) in stored traces", RED)
                 else:
                     log(f"mapper v{mapper_n}", BLUE, True)
-            elif name == "run_word" and isinstance(res, dict):
+            elif name in ("query_sul", "run_word") and isinstance(res, dict):
                 word = [s["input"] for s in res.get("steps", [])]
                 if learned:
                     log(f"  replayed on the real system ({len(word)} inputs) ✓", INK)
-                elif last_tool != "run_word":
+                elif last_tool not in ("query_sul", "run_word"):
                     log(f"explore  {_arrow(word)}", MUTED)
             elif name in ("shortest_path", "model_query") and isinstance(res, dict) and res.get("steps"):
                 word = [s["input"] for s in res["steps"]]
@@ -537,20 +541,20 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
             last_tool = name
         elif kind == "learning":
             t = data["type"]
-            final = finals.get(job_feature.get(data.get("job")))
+            final = finals.get(experiment_feature.get(data.get("experiment")))
             if t == "started":
                 p = data["params"]
                 log(f"learn  {p['algorithm'].upper()}  ·  {len(p['alphabet'])} inputs: "
                     f"{', '.join(p['alphabet'])}", BLUE, True,
                     phase="active automata learning (AALpy)", **NO_HIGHLIGHT, visible=set(),
-                    edges=set(), wrong=set(), caption="", model=job_feature[data["job"]], stats="")
+                    edges=set(), wrong=set(), caption="", model=experiment_feature[data["experiment"]], stats="")
             elif final is None and t != "refinement":
-                continue  # a job that did not finish: no model to draw its rounds on
+                continue  # an experiment that did not finish: no model to draw its rounds on
             elif t == "hypothesis":
                 vis, edges, wrong = project_hypothesis(data["model"], final)
-                log(f"  round {data['round']}: hypothesis with {data['states']} states", INK, duration=0.35,
+                log(f"  learning round {data['round']}: hypothesis with {data['states']} states", INK, duration=0.35,
                     visible=vis, edges=edges, wrong=wrong, **NO_HIGHLIGHT, caption="", ghosts=set(),
-                    stats=f"round {data['round']}  ·  {data['states']} states  ·  {data['queries']} queries",
+                    stats=f"learning round {data['round']}  ·  {data['states']} states  ·  {data['queries']} queries",
                     phase="hypothesis: what the learner believes so far")
             elif t == "counterexample":
                 hl, nodes = path_on(final, data["cex"])
@@ -590,7 +594,7 @@ def timeline(events: list[dict], finals: dict[str, dict], job_feature: dict[str,
             phase="findings, each a reproducible input sequence", caption=title, model=key, visible=vis,
             edges=edges, wrong=set(), ghosts=set(),
             stats=f"{len(final['states'])} states  ·  {len(final['inputs'])} inputs")
-        outs = run_model(final, word)["steps"]
+        outs = query_model(final, word)["steps"]
         states = [final["initial"]] + [st["state"] for st in outs]
         for i in range(1, len(word) + 1):
             hl, loops = _path(states[:i + 1], word[:i])
@@ -607,7 +611,7 @@ def project_hypothesis(hyp: dict, final: dict) -> tuple[set[str], set[tuple[str,
     image = {}
     for st in hyp["states"]:
         try:
-            steps = run_model(final, st["access"])["steps"]
+            steps = query_model(final, st["access"])["steps"]
         except ValueError:
             continue
         image[st["id"]] = steps[-1]["state"] if steps else final["initial"]
@@ -625,7 +629,7 @@ def project_hypothesis(hyp: dict, final: dict) -> tuple[set[str], set[tuple[str,
 
 def path_on(final: dict, word: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
     """The edges a word takes through the final model, and the states it visits."""
-    states = [final["initial"]] + [st["state"] for st in run_model(final, word)["steps"]]
+    states = [final["initial"]] + [st["state"] for st in query_model(final, word)["steps"]]
     return _path(states, word)[0], states
 
 
@@ -676,13 +680,13 @@ def main() -> None:
     args = ap.parse_args()
     store = TraceStore(args.project / "otchri.sqlite")
     events = store.events()
-    finals, job_feature, labels, final_refs = finals_by_feature(events)
+    finals, experiment_feature, labels, final_refs = finals_by_feature(events)
     if not finals:
-        raise SystemExit("no finished learning job in this project")
+        raise SystemExit("no finished learning experiment in this project")
     findings = [(title, word.split(",")) for title, _, word in (f.partition("=") for f in args.finding)]
     findings = findings or property_findings(events)
     lays = {k: layout(m, (LEFT + 40, 112, W - 40, H - 58), labels.get(k, {})) for k, m in finals.items()}
-    frames = timeline(events, finals, job_feature, final_refs, findings, args.card or SHOP_CARD)
+    frames = timeline(events, finals, experiment_feature, final_refs, findings, args.card or SHOP_CARD)
     last = render(frames, lays, args.title, args.out, args.dump)
     if args.frames:
         last.save(args.frames)

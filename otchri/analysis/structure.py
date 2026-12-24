@@ -1,11 +1,13 @@
 """Questions about a learned model that need no written property.
 
-``suspicious`` lists two patterns that often point at a bug, each with words to replay on the system:
+``suspicious`` lists two patterns that often point at a bug, in every state that has them, each with two words that
+show it on the system:
 
   error_changes_state  an input answers with an error, yet the system ends in a different state
   repeat_differs       an input that succeeds twice in a row leaves a different state than doing it once
 
-``compare_histories`` says whether two input words lead to the same state, and if not, what tells them apart.
+``compare_histories`` says whether two input words lead to the same state, and if not, everything that differs after
+them: one difference can be harmless and another a bug.
 
 Neither decides what is a bug: an error may close a connection, and adding an item twice may be meant to add two.
 """
@@ -14,12 +16,14 @@ from __future__ import annotations
 
 import re
 from collections import deque
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 
-from aalpy.automata import MealyState
+from aalpy.automata import MealyMachine, MealyState
 
 from otchri.analysis.model import _backtrack, _run, _state, model_from_dict
-from otchri.learning.heuristics.bounds import BOUNDED, Bounds
+from otchri.core.bounds import BOUNDED, Bounds
 
 # "err_txn", "KeyError", "404 not_found", "409_conflict", "fail"; not "deferred", and nothing that starts with a
 # success status or word: "200 rejected" and "OK rejected" name a state the request reached
@@ -29,25 +33,37 @@ ERROR = (r"(?i)^(?!(?:[123]\d\d|ok|success)(?![a-z\d])).*?"
 ERROR_OUTPUTS_SHOWN = 12  # output symbols listed as errors, so a wrong pattern is easy to see
 
 
-def _separate(p: MealyState, q: MealyState, inputs: list[str], *, bounds: Bounds | None = None,
-              depths: tuple[tuple[int, ...], tuple[int, ...]] = ((), ())) -> list[str] | None:
-    """Find a shortest word that the system answers differently from two states.
+@dataclass(frozen=True)
+class Difference:
+    """A word whose last input two states answer differently."""
 
-    Inputs past a bound are left out: they never reach the system, so no replay can show a difference there.
+    word: list[str]
+    outputs: tuple[str, str]  # the answers to the last input
+    first: bool  # everything before the last input was answered alike
+    place: tuple[MealyState, MealyState, str]  # the states before the last input, and that input
+
+
+def _differences(p: MealyState, q: MealyState, inputs: list[str], *, bounds: Bounds | None = None,
+                 depths: tuple[tuple[int, ...], tuple[int, ...]] = ((), ())) -> Iterator[Difference]:
+    """Find the words whose last input the system answers differently from two states, in every combination of states
+    that they reach by one word, shortest first.
+
+    Inputs past a bound are left out: they never reach the system, so no query can show a difference there.
 
     :param p: First state.
     :param q: Second state.
     :param inputs: Input alphabet of the model.
     :param bounds: Limits on the inputs that reach the system, if known.
     :param depths: Starting depths for the two states.
-    :return: The separating word, or None when the states behave the same.
+    :return: The differences. The same combination of states can come twice: once with a word that has no difference
+        before its last input, and once with one that has.
     """
-    start = (p, q, *depths)
+    start = (p, q, *depths, True)
     prev = {start: None}
     queue = deque([start])
     while queue:
-        pair = queue.popleft()
-        a, b, depth_a, depth_b = pair
+        reached = queue.popleft()
+        a, b, depth_a, depth_b, alike = reached
         if a is b:
             continue
         for letter in inputs:
@@ -61,23 +77,46 @@ def _separate(p: MealyState, q: MealyState, inputs: list[str], *, bounds: Bounds
             else:
                 next_a, next_b = depth_a, depth_b
             if outputs[0] != outputs[1]:
-                return _backtrack(prev, pair) + [letter]
-            successors = a.transitions[letter], b.transitions[letter], next_a, next_b
-            if successors not in prev:
-                prev[successors] = (pair, letter)
-                queue.append(successors)
-    return None
+                yield Difference(_backtrack(prev, reached) + [letter], outputs, alike, (a, b, letter))
+            following = a.transitions[letter], b.transitions[letter], next_a, next_b, alike and outputs[0] == outputs[1]
+            if following not in prev:
+                prev[following] = (reached, letter)
+                queue.append(following)
 
 
-def suspicious(model: dict[str, Any], error: str = ERROR, limit: int = 10) -> dict[str, Any]:
+def _separate(p: MealyState, q: MealyState, inputs: list[str]) -> list[str] | None:
+    """:return: A shortest word that two states answer differently, or None when they behave the same."""
+    return next((difference.word for difference in _differences(p, q, inputs)), None)
+
+
+def _state_change(machine: MealyMachine, inputs: list[str], word: list[str], without: list[str], changed: MealyState,
+                  unchanged: MealyState) -> dict[str, Any]:
+    """Describe one place where an input changed the state.
+
+    :param machine: The model.
+    :param inputs: Its inputs.
+    :param word: Word that ends with the input.
+    :param without: The word without it.
+    :param changed: State the word reaches.
+    :param unchanged: State it reaches without the input.
+    :return: Both words, a shortest word that tells the two states apart, and the outputs of each part.
+    """
+    then = _separate(changed, unchanged, inputs)
+    return {"word": word, "outputs": machine.compute_output_seq(machine.initial_state, word),
+            "compare_with": without, "then": then,
+            "outputs_after_word": machine.compute_output_seq(changed, then),
+            "outputs_after_compare_with": machine.compute_output_seq(unchanged, then)}
+
+
+def suspicious(model: dict[str, Any], error: str = ERROR) -> dict[str, Any]:
     """List inputs that change the state although they report an error, or again when repeated.
 
     A repeat whose second output is an error is listed under ``error_changes_state`` only.
 
     :param model: Persisted model snapshot.
     :param error: Regular expression that recognizes error outputs.
-    :param limit: Maximum number of entries to return.
-    :return: Entries per rule and input, most affected states first, and the outputs taken as errors.
+    :return: ``entries`` per rule and input, most affected states first, each with every state it holds in
+        (``places``), and the outputs taken as errors.
     """
     try:
         is_error = re.compile(error).search
@@ -87,27 +126,6 @@ def suspicious(model: dict[str, Any], error: str = ERROR, limit: int = 10) -> di
     access = {st["id"]: list(st["access"]) for st in model["states"]}
     inputs = model["inputs"]
     entries = []
-
-    def add(rule: str, letter: str, of: int, hits: list[tuple[list[str], list[str], MealyState, MealyState]]) -> None:
-        """Summarize the states in which an input matches a rule.
-
-        :param rule: Name of the rule.
-        :param letter: Input that matched.
-        :param of: Number of states in which the rule could have matched.
-        :param hits: Word with the change, word without it, and the states they reach.
-        :return: None.
-        """
-        if not hits:
-            return
-        word, without, changed, unchanged = min(hits, key=lambda hit: len(hit[0]))
-        suffix = _separate(changed, unchanged, inputs)
-        entries.append({
-            "rule": rule, "input": letter, "states": len(hits), "of": of,
-            "example": {"word": word, "outputs": machine.compute_output_seq(machine.initial_state, word),
-                        "compare_with": without, "then": suffix,
-                        "outputs_after_word": machine.compute_output_seq(changed, suffix),
-                        "outputs_after_compare_with": machine.compute_output_seq(unchanged, suffix)}})
-
     for letter in inputs:
         errors, error_hits, repeats, repeat_hits = 0, [], 0, []
         for state in machine.states:
@@ -122,12 +140,15 @@ def suspicious(model: dict[str, Any], error: str = ERROR, limit: int = 10) -> di
                 again = successor.transitions[letter]
                 if _separate(successor, again, inputs):
                     repeat_hits.append((word + [letter], word, again, successor))
-        add("error_changes_state", letter, errors, error_hits)
-        add("repeat_differs", letter, repeats, repeat_hits)
+        for rule, of, hits in (("error_changes_state", errors, error_hits), ("repeat_differs", repeats, repeat_hits)):
+            if hits:
+                hits.sort(key=lambda hit: len(hit[0]))
+                entries.append({"rule": rule, "input": letter, "states": len(hits), "of": of,
+                                "places": [_state_change(machine, inputs, *hit) for hit in hits]})
     entries.sort(key=lambda e: (e["rule"], -e["states"]))
     every = sorted({t["output"] for t in model["transitions"]})
     outputs = [o for o in every if is_error(o)]
-    out = {"found": len(entries), "entries": entries[:limit], "error_outputs": outputs[:ERROR_OUTPUTS_SHOWN],
+    out = {"entries": entries, "error_outputs": outputs[:ERROR_OUTPUTS_SHOWN],
            "error_outputs_total": len(outputs)}
     if not outputs:
         out["note"] = ("no output matched the error pattern, so no error was tested: give `error` a regular "
@@ -145,31 +166,46 @@ def compare_histories(model: dict[str, Any], history_a: list[str], history_b: li
     :param history_a: First input word; empty for the starting state itself.
     :param history_b: Second input word; empty for the starting state itself.
     :param start: Starting state ID, or None for the initial state.
-    :param bounds: Learning bounds used to leave skipped inputs out of the replay and its continuation.
-    :return: The verdict and both end states; when they differ, a shortest word that shows it and the two full
-        words, from reset, to replay on the system.
+    :param bounds: Learning bounds used to leave skipped inputs out of the words.
+    :return: The verdict, both end states, and every difference: the word after the histories, both answers to its last
+        input, whether it is a ``first`` one, and the two full words, from reset, that show it on the system.
     """
     machine = model_from_dict(model)
     origin = _state(machine, start)
     access = next(list(st["access"]) for st in model["states"] if st["id"] == origin.state_id)
-    ends, depths, prefixes = [], [], []
-    for history in (history_a, history_b):
-        word = access + list(history)
-        if bounds:
-            tracker = bounds.tracker()
-            prefix = [letter for letter in word if not tracker.blocked(letter)]
-            _run(machine, prefix, machine.initial_state)
-            depths.append(tracker.depth)
-        else:
-            steps = _run(machine, word, machine.initial_state)["steps"]
-            prefix = [step["input"] for step in steps if step["output"] != BOUNDED]
-            depths.append(())
-        prefixes.append(prefix)
-        ends.append(machine.current_state)
-    suffix = _separate(*ends, model["inputs"], bounds=bounds, depths=(depths[0], depths[1]))
-    out: dict[str, Any] = {"same_state": suffix is None, "state_a": ends[0].state_id, "state_b": ends[1].state_id}
-    if suffix is not None:
-        out |= {"then": suffix, "outputs_a": machine.compute_output_seq(ends[0], suffix),
-                "outputs_b": machine.compute_output_seq(ends[1], suffix),
-                "replay": [prefix + suffix for prefix in prefixes]}
-    return out
+    end_a, prefix_a, depth_a = _follow(machine, access + list(history_a), bounds)
+    end_b, prefix_b, depth_b = _follow(machine, access + list(history_b), bounds)
+    found = sorted(_differences(end_a, end_b, model["inputs"], bounds=bounds, depths=(depth_a, depth_b)),
+                   key=lambda difference: not difference.first)  # stable, so shorter words stay in front
+    places: dict[Any, Difference] = {}
+    for difference in found:
+        places.setdefault(difference.place, difference)
+    differences = []
+    for difference in places.values():
+        output_a, output_b = difference.outputs
+        differences.append({"then": difference.word, "output_a": output_a, "output_b": output_b,
+                            "first": difference.first,
+                            "words": [prefix_a + difference.word, prefix_b + difference.word]})
+    return {"same_state": not places, "state_a": end_a.state_id, "state_b": end_b.state_id,
+            "differences": differences}
+
+
+def _follow(machine: MealyMachine, word: list[str], bounds: Bounds | None
+            ) -> tuple[MealyState, list[str], tuple[int, ...]]:
+    """Follow a word from reset, without the inputs that a bound blocks.
+
+    :param machine: The model.
+    :param word: Input word.
+    :param bounds: Learning bounds, if known. Without them, a blocked input shows by its output.
+    :return: The state reached, the inputs that reach the system, and the depth of each bound there.
+    """
+    if bounds:
+        tracker = bounds.tracker()
+        sent = [letter for letter in word if not tracker.blocked(letter)]
+        depth = tracker.depth
+        _run(machine, sent, machine.initial_state)
+    else:
+        steps = _run(machine, word, machine.initial_state)["steps"]
+        sent = [step["input"] for step in steps if step["output"] != BOUNDED]
+        depth = ()
+    return machine.current_state, sent, depth

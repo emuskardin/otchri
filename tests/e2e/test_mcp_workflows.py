@@ -5,7 +5,7 @@ from contextlib import closing
 import anyio
 from conftest import MAPPER, VAULT, mcp_workflow
 
-from otchri.core.project import Project
+from otchri.core.project.project import Project
 
 GOOD_BAD = {"good": {"code": ["right", "right_spaced"]}, "bad": {"code": ["wrong"]}}
 
@@ -24,7 +24,7 @@ def _vault_files(tmp_path):
 
 
 def test_refine_stored_evidence_and_learn(project, tmp_path):
-    # Follow the preflight conflict through its replays, probing, splitting, remapping and prediction.
+    # Follow the conflict in the stored traces through its replays, probing, splitting, remapping and prediction.
     adapter, mapper = _vault_files(tmp_path)
     updated = tmp_path / "new_mapper.py"
     updated.write_text("def abstract(raw): return 'accepted' if raw['ok'] else 'denied'\n")
@@ -34,11 +34,11 @@ def test_refine_stored_evidence_and_learn(project, tmp_path):
             await tool("set_input_adapter", path=adapter)
             await tool("set_output_mapper", path=mapper)
             initial = await tool("start_learning")
-            stopped = await tool.wait(initial["job_id"])
+            stopped = await tool.wait(initial["experiment_id"])
             assert stopped["status"] == "needs_refinement"
             assert stopped["refinement_report"]["cause"] == "input"
-            # no learning: only the two conflicting runs, replayed six times each
-            assert stopped["system_queries"] == stopped["system_runs_by_purpose"]["determinism"]["queries"] == 12
+            # no learning: only the two conflicting queries, replayed six times each
+            assert stopped["system_queries"] == stopped["system_queries_by_purpose"]["determinism"]["queries"] == 12
 
             probe = await tool("probe", kind="params", input="open", suffixes=[["take"]])
             before = await tool("project_summary", section="budget")
@@ -53,14 +53,14 @@ def test_refine_stored_evidence_and_learn(project, tmp_path):
             word = [opened, "take", "close", "take"]
             await tool("propose_scenarios", scenarios=[{"inputs": word}])
             learned = await tool("start_learning", oracle={"kind": "scenarios"})
-            assert (await tool.wait(learned["job_id"]))["status"] == "done"
-            predicted = await tool("query_model", job_id=learned["job_id"], kind="predict", inputs=word)
+            assert (await tool.wait(learned["experiment_id"]))["status"] == "done"
+            predicted = await tool("query_model", experiment_id=learned["experiment_id"], kind="predict", inputs=word)
             assert [step["output"] for step in predicted["steps"]] == ["accepted", "accepted", "accepted", "denied"]
 
             budget = await tool("project_summary", section="budget")
             await tool("set_budget", max_queries=budget["budget"]["used"]["queries"])
-            verifying = await tool("start_learning", verify=learned["job_id"], oracle={"kind": "scenarios"})
-            checked = await tool.wait(verifying["job_id"])
+            verifying = await tool("start_learning", verify=learned["experiment_id"], oracle={"kind": "scenarios"})
+            checked = await tool.wait(verifying["experiment_id"])
             assert checked["status"] == "not_tested" and checked["system_queries"] == 0
             assert checked["verification"]["stored_evidence_only"]
 
@@ -79,15 +79,16 @@ def test_verify_refutes_from_store_with_no_live_budget(project, tmp_path):
             alphabet = ["open[good]", "take"]
             oracle = {"kind": "random_w", "walks_per_state": 0}
             learned = await tool("start_learning", alphabet=alphabet, oracle=oracle)
-            assert (await tool.wait(learned["job_id"]))["status"] == "done"
-            predicted = await tool("query_model", job_id=learned["job_id"], kind="predict", inputs=alphabet)
-            observed = await tool("run_word", inputs=alphabet)
+            assert (await tool.wait(learned["experiment_id"]))["status"] == "done"
+            predicted = await tool("query_model", experiment_id=learned["experiment_id"], kind="predict",
+                                   inputs=alphabet)
+            observed = await tool("query_sul", inputs=alphabet)
             assert predicted["steps"][-1]["output"] == "no" and observed["steps"][-1]["output"] == "ok"
 
             budget = await tool("project_summary", section="budget")
             await tool("set_budget", max_queries=budget["budget"]["used"]["queries"])
-            verifying = await tool("start_learning", verify=learned["job_id"], oracle=oracle)
-            checked = await tool.wait(verifying["job_id"])
+            verifying = await tool("start_learning", verify=learned["experiment_id"], oracle=oracle)
+            checked = await tool.wait(verifying["experiment_id"])
             assert checked["status"] == "refuted" and checked["system_queries"] == 0
             assert checked["last_counterexample"] == alphabet
             assert not checked["model_status"]["checks_completed"]
@@ -95,8 +96,8 @@ def test_verify_refutes_from_store_with_no_live_budget(project, tmp_path):
     anyio.run(run)
 
 
-def test_replay_keeps_its_context_after_reopening(project, tmp_path):
-    # Save a witness, replace the active abstraction and reopen the project before replaying and recording it.
+def test_a_suspected_bug_keeps_its_context_after_reopening(project, tmp_path):
+    # Confirm a violation, replace the active abstraction and reopen the project before sending it again and judging it.
     adapter, mapper = _vault_files(tmp_path)
     revised = tmp_path / "revised.py"
     revised.write_text(VAULT.replace('return {"ok": self.open_}', 'return {"ok": False}'))
@@ -104,16 +105,17 @@ def test_replay_keeps_its_context_after_reopening(project, tmp_path):
     updated.write_text("def abstract(raw): return 'accepted' if raw['ok'] else 'denied'\n")
 
     async def run():
-        async with mcp_workflow(project, "save a model witness and replace the active abstraction") as tool:
+        async with mcp_workflow(project, "confirm a violation and replace the active abstraction") as tool:
             original = await tool("set_input_adapter", path=adapter)
             mapping = await tool("set_output_mapper", path=mapper)
             await tool("input_partitioning", split="open", groups=GOOD_BAD)
             word = ["open[good]", "take"]
             await tool("propose_scenarios", scenarios=[{"inputs": word}])
             learned = await tool("start_learning", alphabet=word, oracle={"kind": "scenarios"})
-            assert (await tool.wait(learned["job_id"]))["status"] == "done"
-            violation = await tool("check_model", job_id=learned["job_id"], kind="never", target=r"^take / ok$")
-            candidate = violation["witness"]["candidate"]
+            assert (await tool.wait(learned["experiment_id"]))["status"] == "done"
+            violation = await tool("check_model", experiment_id=learned["experiment_id"], kind="never",
+                                   target=r"^take / ok$")
+            suspected_bug = violation["found"][0]["places"][0]["suspected_bug"]
 
             active = await tool("set_input_adapter", path=str(revised))
             active_mapper = await tool("set_output_mapper", path=str(updated))
@@ -121,18 +123,19 @@ def test_replay_keeps_its_context_after_reopening(project, tmp_path):
 
         project.close()
         with closing(Project(project.root, step_timeout=2, reset_timeout=5)) as reopened:
-            async with mcp_workflow(reopened, "replay and record the saved witness after reopening") as tool:
-                replayed = await tool("run_word", candidate=candidate)
-                assert replayed["status"] == "reproduced"
-                (replay,) = replayed["runs"]
-                assert replay["adapter_id"] == original["adapter_id"] and replay["mapper_id"] == mapping["mapper_id"]
-                assert replay["observed"] == ["ok", "ok"]
-                finding = await tool("record_finding", candidate_id=candidate)
-                assert finding["runs"] == [replay["run_id"]]
+            async with mcp_workflow(reopened, "send the suspected bug again and judge it after reopening") as tool:
+                again = await tool("query_sul", suspected_bug=suspected_bug)
+                assert again["matches"] and again["seen"] == "2 of 2 times"
+                (query,) = again["queries"]
+                assert query["adapter_id"] == original["adapter_id"] and query["observed"] == ["ok", "ok"]
+                saved = reopened.suspected_bugs.get(suspected_bug)
+                assert saved["queries"][0]["mapper_id"] == mapping["mapper_id"]
+                judged = await tool("judge_suspected_bug", suspected_bug=suspected_bug, category="bug", reason="closed")
+                assert judged["to_judge"] == violation["to_judge"] - 1
 
                 current = await tool("project_summary")
                 assert current["current_adapter"] == active["adapter_id"]
                 assert current["mapper"]["id"] == active_mapper["mapper_id"] and "open" in current["inputs"]
-                assert current["findings"][0]["id"] == finding["id"]
+                assert current["bugs"] == [f"{suspected_bug}: {saved['title']}"]
 
     anyio.run(run)

@@ -1,0 +1,68 @@
+// Otchri 0.2.0 learned by Otchri: experiments and batches that finish, are stopped or killed
+// Learned 2026-12-24T11:11:35+01:00, 25 states, 595 live queries, verified with 123 more
+// Edge labels: input / reply | current adapter, experiments with their states, suspected bugs (? = not judged, > = follows)
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="check / holds=False found=suspected_bug | a done2 b1:?"];
+  s0 -> s0 [label="finish / openeddone | a done2 -\nkill / restarted | a done2 -\nq_take / out=taken complete error=None | a done2 -\nrestart / restarted | a done2 -\nstop / done | a done2 -"];
+  s0 -> s2 [label="start / running | a done2,running1 -"];
+  s0 -> s3 [label="start_batch / running | a2 done2,running -"];
+  s1 -> s1 [label="check / holds=False found=suspected_bug | a done2 b1:?\nfinish / openeddone | a done2 b1:?\nkill / restarted | a done2 b1:?\nq_take / out=taken complete error=None | a done2 b1:?\nrestart / restarted | a done2 b1:?\nstop / done | a done2 b1:?"];
+  s1 -> s4 [label="start / running | a done2,running1 b1:?"];
+  s1 -> s5 [label="start_batch / running | a2 done2,running b1:?"];
+  s2 -> s2 [label="check / holds=None found=not_confirmed | a done2,running1 -\nq_take / ERR ValueError: learning experiment is running and owns the target; wait o | a done2,running1 -\nstart / ERR ValueError: learning experiment is running and owns the target; wait o | a done2,running1 -\nstart_batch / ERR ValueError: learning experiment is running and owns the target; wait o | a done2,running1 -"];
+  s2 -> s6 [label="finish / openeddone props=violated | a done2,done2 b1:?"];
+  s2 -> s7 [label="kill / restarted | a done2,interrupted1 -"];
+  s2 -> s8 [label="restart / restarted | a done2,stopped1 -\nstop / stopped | a done2,stopped1 -"];
+  s3 -> s3 [label="check / holds=None found=not_confirmed | a2 done2,running -\nq_take / ERR ValueError: learning batch is running and owns the target; wait or sto | a2 done2,running -\nstart / ERR ValueError: learning batch is running and owns the target; wait or sto | a2 done2,running -\nstart_batch / ERR ValueError: learning batch is running and owns the target; wait or sto | a2 done2,running -"];
+  s3 -> s9 [label="finish / openedbatch done | b done2,done2,done2 -"];
+  s3 -> s10 [label="kill / restarted | a2 done2,interrupted -"];
+  s3 -> s11 [label="restart / restarted | a2 done2,stopped -"];
+  s3 -> s12 [label="stop / stopped error=experiment ended 'stopped'; the adapters after it were not l | a2 done2,stopped -"];
+  s4 -> s4 [label="check / holds=False found=suspected_bug | a done2,running1 b1:?\nq_take / ERR ValueError: learning experiment is running and owns the target; wait o | a done2,running1 b1:?\nstart / ERR ValueError: learning experiment is running and owns the target; wait o | a done2,running1 b1:?\nstart_batch / ERR ValueError: learning experiment is running and owns the target; wait o | a done2,running1 b1:?"];
+  s4 -> s6 [label="finish / openeddone props=violated | a done2,done2 b1:?"];
+  s4 -> s13 [label="kill / restarted | a done2,interrupted1 b1:?"];
+  s4 -> s14 [label="restart / restarted | a done2,stopped1 b1:?\nstop / stopped | a done2,stopped1 b1:?"];
+  s5 -> s5 [label="check / holds=False found=suspected_bug | a2 done2,running b1:?\nq_take / ERR ValueError: learning batch is running and owns the target; wait or sto | a2 done2,running b1:?\nstart / ERR ValueError: learning batch is running and owns the target; wait or sto | a2 done2,running b1:?\nstart_batch / ERR ValueError: learning batch is running and owns the target; wait or sto | a2 done2,running b1:?"];
+  s5 -> s15 [label="finish / openedbatch done | b done2,done2,done2 b1:?"];
+  s5 -> s16 [label="kill / restarted | a2 done2,interrupted b1:?"];
+  s5 -> s17 [label="restart / restarted | a2 done2,stopped b1:?"];
+  s5 -> s18 [label="stop / stopped error=experiment ended 'stopped'; the adapters after it were not l | a2 done2,stopped b1:?"];
+  s6 -> s6 [label="check / holds=False found=suspected_bug | a done2,done2 b1:?\nfinish / openeddone props=violated | a done2,done2 b1:?\nkill / restarted | a done2,done2 b1:?\nq_take / out=taken complete error=None | a done2,done2 b1:?\nrestart / restarted | a done2,done2 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | a done2,done2 b1:?"];
+  s7 -> s13 [label="check / holds=False found=suspected_bug | a done2,interrupted1 b1:?"];
+  s7 -> s7 [label="finish / openedinterrupted props=open | a done2,interrupted1 -\nkill / restarted | a done2,interrupted1 -\nq_take / out=taken complete error=None | a done2,interrupted1 -\nrestart / restarted | a done2,interrupted1 -\nstart / (bounded)\nstart_batch / (bounded)\nstop / interrupted | a done2,interrupted1 -"];
+  s8 -> s14 [label="check / holds=False found=suspected_bug | a done2,stopped1 b1:?"];
+  s8 -> s8 [label="finish / openedstopped props=open | a done2,stopped1 -\nkill / restarted | a done2,stopped1 -\nq_take / out=taken complete error=None | a done2,stopped1 -\nrestart / restarted | a done2,stopped1 -\nstart / (bounded)\nstart_batch / (bounded)\nstop / stopped | a done2,stopped1 -"];
+  s9 -> s19 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?"];
+  s9 -> s9 [label="finish / openedbatch done | b done2,done2,done2 -\nq_take / out=taken complete error=None | b done2,done2,done2 -\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 -"];
+  s9 -> s20 [label="kill / restarted | b done2,done2,done2 -\nrestart / restarted | b done2,done2,done2 -"];
+  s10 -> s16 [label="check / holds=False found=suspected_bug | a2 done2,interrupted b1:?"];
+  s10 -> s10 [label="finish / openedinterrupted | a2 done2,interrupted -\nkill / restarted | a2 done2,interrupted -\nq_take / out=taken complete error=None | a2 done2,interrupted -\nrestart / restarted | a2 done2,interrupted -\nstart / (bounded)\nstart_batch / (bounded)\nstop / interrupted | a2 done2,interrupted -"];
+  s11 -> s17 [label="check / holds=False found=suspected_bug | a2 done2,stopped b1:?"];
+  s11 -> s11 [label="finish / openedstopped | a2 done2,stopped -\nkill / restarted | a2 done2,stopped -\nq_take / out=taken complete error=None | a2 done2,stopped -\nrestart / restarted | a2 done2,stopped -\nstart / (bounded)\nstart_batch / (bounded)\nstop / stopped | a2 done2,stopped -"];
+  s12 -> s18 [label="check / holds=False found=suspected_bug | a2 done2,stopped b1:?"];
+  s12 -> s12 [label="finish / openedbatch stopped | a2 done2,stopped -\nq_take / out=taken complete error=None | a2 done2,stopped -\nstart / (bounded)\nstart_batch / (bounded)\nstop / stopped error=experiment ended 'stopped'; the adapters after it were not l | a2 done2,stopped -"];
+  s12 -> s11 [label="kill / restarted | a2 done2,stopped -\nrestart / restarted | a2 done2,stopped -"];
+  s13 -> s13 [label="check / holds=False found=suspected_bug | a done2,interrupted1 b1:?\nfinish / openedinterrupted props=open | a done2,interrupted1 b1:?\nkill / restarted | a done2,interrupted1 b1:?\nq_take / out=taken complete error=None | a done2,interrupted1 b1:?\nrestart / restarted | a done2,interrupted1 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / interrupted | a done2,interrupted1 b1:?"];
+  s14 -> s14 [label="check / holds=False found=suspected_bug | a done2,stopped1 b1:?\nfinish / openedstopped props=open | a done2,stopped1 b1:?\nkill / restarted | a done2,stopped1 b1:?\nq_take / out=taken complete error=None | a done2,stopped1 b1:?\nrestart / restarted | a done2,stopped1 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / stopped | a done2,stopped1 b1:?"];
+  s15 -> s21 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?,b2:?"];
+  s15 -> s15 [label="finish / openedbatch done | b done2,done2,done2 b1:?\nq_take / out=taken complete error=None | b done2,done2,done2 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 b1:?"];
+  s15 -> s22 [label="kill / restarted | b done2,done2,done2 b1:?\nrestart / restarted | b done2,done2,done2 b1:?"];
+  s16 -> s16 [label="check / holds=False found=suspected_bug | a2 done2,interrupted b1:?\nfinish / openedinterrupted | a2 done2,interrupted b1:?\nkill / restarted | a2 done2,interrupted b1:?\nq_take / out=taken complete error=None | a2 done2,interrupted b1:?\nrestart / restarted | a2 done2,interrupted b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / interrupted | a2 done2,interrupted b1:?"];
+  s17 -> s17 [label="check / holds=False found=suspected_bug | a2 done2,stopped b1:?\nfinish / openedstopped | a2 done2,stopped b1:?\nkill / restarted | a2 done2,stopped b1:?\nq_take / out=taken complete error=None | a2 done2,stopped b1:?\nrestart / restarted | a2 done2,stopped b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / stopped | a2 done2,stopped b1:?"];
+  s18 -> s18 [label="check / holds=False found=suspected_bug | a2 done2,stopped b1:?\nfinish / openedbatch stopped | a2 done2,stopped b1:?\nq_take / out=taken complete error=None | a2 done2,stopped b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / stopped error=experiment ended 'stopped'; the adapters after it were not l | a2 done2,stopped b1:?"];
+  s18 -> s17 [label="kill / restarted | a2 done2,stopped b1:?\nrestart / restarted | a2 done2,stopped b1:?"];
+  s19 -> s19 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?\nfinish / openedbatch done | b done2,done2,done2 b1:?\nq_take / out=taken complete error=None | b done2,done2,done2 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 b1:?"];
+  s19 -> s23 [label="kill / restarted | b done2,done2,done2 b1:?\nrestart / restarted | b done2,done2,done2 b1:?"];
+  s20 -> s23 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?"];
+  s20 -> s20 [label="finish / openeddone | b done2,done2,done2 -\nkill / restarted | b done2,done2,done2 -\nq_take / out=taken complete error=None | b done2,done2,done2 -\nrestart / restarted | b done2,done2,done2 -\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 -"];
+  s21 -> s21 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?,b2:?\nfinish / openedbatch done | b done2,done2,done2 b1:?,b2:?\nq_take / out=taken complete error=None | b done2,done2,done2 b1:?,b2:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 b1:?,b2:?"];
+  s21 -> s24 [label="kill / restarted | b done2,done2,done2 b1:?,b2:?\nrestart / restarted | b done2,done2,done2 b1:?,b2:?"];
+  s22 -> s24 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?,b2:?"];
+  s22 -> s22 [label="finish / openeddone | b done2,done2,done2 b1:?\nkill / restarted | b done2,done2,done2 b1:?\nq_take / out=taken complete error=None | b done2,done2,done2 b1:?\nrestart / restarted | b done2,done2,done2 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 b1:?"];
+  s23 -> s23 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?\nfinish / openeddone | b done2,done2,done2 b1:?\nkill / restarted | b done2,done2,done2 b1:?\nq_take / out=taken complete error=None | b done2,done2,done2 b1:?\nrestart / restarted | b done2,done2,done2 b1:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 b1:?"];
+  s24 -> s24 [label="check / holds=False found=suspected_bug | b done2,done2,done2 b1:?,b2:?\nfinish / openeddone | b done2,done2,done2 b1:?,b2:?\nkill / restarted | b done2,done2,done2 b1:?,b2:?\nq_take / out=taken complete error=None | b done2,done2,done2 b1:?,b2:?\nrestart / restarted | b done2,done2,done2 b1:?,b2:?\nstart / (bounded)\nstart_batch / (bounded)\nstop / done | b done2,done2,done2 b1:?,b2:?"];
+}

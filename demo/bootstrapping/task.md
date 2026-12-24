@@ -3,7 +3,7 @@
 Use the provided Otchri MCP server (the outer one) to learn models of another instance of this checkout (the inner
 one) and to find bugs in it. Start with `guide`. Write the outer adapters and mappers and the inner fixtures from
 scratch in `{WORK}`, using absolute paths. The inner server's rules are its tool descriptions and the text its `guide`
-tool serves; a model that breaks one of them is a bug candidate.
+tool serves; a model that breaks one of them is a suspected bug.
 
 ## The outer adapter
 
@@ -21,10 +21,11 @@ paths and configurations on every load, so that the same input loads the same ad
 ## The mapper
 
 Store the inner replies as raw observations. Map each step to `reply | state`: a short name for what the call answered
-(`saved:f1`, `refused:replay-first`, `loaded:reused`, an expected tool error) and then what the inner project says
-afterwards, read with read-only tools such as `project_summary`, `job_status` or `runs`. Keep ids, timing and exact
-counts out of the symbols; a count becomes `none`, `some` or `left`/`spent`/`over`. Bound what grows in the adapter, for
-example two entries or three runs, and answer `(bounded)` past it, so that every feature stays finite-state.
+(`judged:b1`, `refused:no-reason`, `loaded:reused`, an expected tool error) and then what the inner project says
+afterwards, read with read-only tools such as `project_summary`, `experiment_status` or `queries`. Keep ids, timing and
+exact counts out of the symbols; a count becomes `none`, `some` or `left`/`spent`/`over`. Bound what grows in the
+adapter, for example two entries or three runs, and answer `(bounded)` past it, so that every feature stays
+finite-state.
 
 ## Features
 
@@ -32,20 +33,21 @@ Learn one feature at a time. These are the ones that found bugs before; add othe
 
 | feature | inputs (each one call on the inner server, after the setup it needs) |
 |---|---|
-| `candidates` | `check` (a `check_model` property that saves a candidate), `replay`, `record`, `dismiss`, `retract`, `restore`, `join` (record into an existing finding), `restart` |
-| `evidence` | `replay`, `record`, `question`, `dismiss`, `join`, `repair`, `relapse` (break the fixture again), `restart` |
+| `judging` | `check` (a `check_model` property that saves a suspected bug), `check_other` (one that saves another), `bug`, `intended`, `unclear` (`judge_suspected_bug` with that category), `join` (`same_as` the other one), `by_hand` (judge a `query_id`), `restart` |
+| `evidence` | `check`, `again` (`query_sul(suspected_bug=...)`), `bug`, `intended`, `repair`, `relapse` (break the fixture again), `learn` (after a `model_error`), `restart` |
 | `versions` | `load_a`, `load_a2` (`same_as` a, compatible), `load_b` (`same_as` a, behaves differently), `load_zero` (`same_as` with `sample=0`), `run`, `restart` |
 | `groups` | `load_a`, `load_a2`, `load_zero`, `split`, `merge`, `restart` |
 | `budget` | `limit_queries`, `limit_steps`, `lift_queries`, `look` (`set_budget` without arguments), `run`, `restart` |
-| `jobs` | `start`, `finish`, `stop`, `kill` (end the inner server during a job), `batch`, `run`, `load_b`, `restart` |
+| `jobs` | `start`, `finish`, `stop`, `kill` (end the inner server during an experiment), `batch`, `run`, `load_b`, `restart` |
 | `context` | `load_a`, `load_b`, `mapper_old`, `mapper_new`, `mapper_bad` (a mapper that fails), `merge`, `replay`, `verify`, `restart` |
 
 For each feature, write the documented rules as `checks={properties: [...]}` before you learn, check the rest with
-`check_model` afterwards, and replay every violation on a live inner server with `run_word(candidate=...)` before you
-record it. A target that changes while its adapter version stays the same (`repair`, `relapse`) is part of the test:
+`check_model` afterwards, and judge every suspected bug with `judge_suspected_bug`: the rule it breaks, or why it breaks
+none. A target that changes while its adapter version stays the same (`repair`, `relapse`) is part of the test:
 check what `verify`, replays and stored evidence say about it.
 
 ## Report
 
-Write `{WORK}/REPORT.md`: for each feature its inputs, model size, job status and query counts; for each confirmed bug
-the input word, the outputs it gave, the outputs the documentation promises, and the replay runs; and what held.
+Write `{WORK}/REPORT.md`: for each feature its inputs, model size, experiment status and query counts; for each
+confirmed bug the input word, the outputs it gave, the outputs the documentation promises, and the replay runs; and what
+held.

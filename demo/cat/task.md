@@ -36,9 +36,9 @@ that. Verify the models of experiment 2 with a larger test (`start_learning(veri
 Check the models against the documentation: `-s` suppresses repeated empty output lines, `-n` numbers all lines, `-b`
 numbers non-empty lines and overrides `-n`, `-E` marks line ends with `$`, `-T` shows tabs as `^I`, `-v` shows
 non-printing characters in `^` and `M-` notation, and `-A` is `-vET`. Check that `-b`, `-bn`, `-nb`, `--number-nonblank
---number` and `-n -b` give equivalent models (`check_model(kind='equivalent')`), and that `-b` and `-n` differ on
-`blank`. Use `check_model` with `suspicious` and the properties you find fit, and replay every candidate with
-`run_word(candidate=...)` before you report it.
+--number` and `-n -b` give equivalent models (`compare_models`), and that `-b` and `-n` differ on `blank`. Use
+`check_model` with `suspicious` and the properties you find fit, and give every suspected bug a category with
+`judge_suspected_bug`.
 
 Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the adapter's temporary
 directories.

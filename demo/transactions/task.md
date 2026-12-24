@@ -57,7 +57,7 @@ closed) that its inputs change and its outputs reveal:
 Before learning a feature, say briefly which states you expect on the reference targets, and check the learned
 model against that.
 
-Check each target's model of each feature against the specification with check_property. Express these as
+Check each target's model of each feature against the specification with check_model. Express these as
 properties of the outputs, for example with `absent_after` (after an insert that reported ok, until the
 transaction ends):
 
@@ -71,7 +71,7 @@ transaction ends):
 
 Then compare the implementations with compare_models: DuckDB against each reference, and the references against
 each other and against `autocommit_true`. Replay every property violation and every difference on the targets
-involved with run_word before reporting it. Classify each as a violation of PEP 249, behaviour the target's own
+involved with query_sul before reporting it. Classify each as a violation of PEP 249, behaviour the target's own
 documentation describes, or undocumented behaviour. PEP 249 leaves some things open (whether `executemany` is
 atomic, what `with conn:` does): report differences there as differences, not violations.
 

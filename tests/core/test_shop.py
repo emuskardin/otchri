@@ -2,7 +2,9 @@
 
 import pytest
 
-from otchri.core.project import BudgetExceeded, NoAdapter, Project
+from otchri.core.project.budget import BudgetExceeded
+from otchri.core.project.current import NoAdapter
+from otchri.core.project.project import Project
 
 
 def _statuses(res):
@@ -12,7 +14,7 @@ def _statuses(res):
 def test_no_adapter(project):
     # Run a word on an empty project and verify that it raises NoAdapter.
     with pytest.raises(NoAdapter):
-        project.run_word(["login"])
+        project.query_sul(["login"])
 
 
 def test_validate(shop_project):
@@ -26,7 +28,7 @@ def test_validate(shop_project):
 def test_happy_path_and_noise(shop_project):
     # Repeat a successful checkout and verify stable response statuses alongside different raw login tokens.
     word = ["login", "add_item", "checkout", "pay", "confirm"]
-    a, b = shop_project.run_word(word), shop_project.run_word(word)
+    a, b = shop_project.query_sul(word), shop_project.query_sul(word)
     assert _statuses(a) == _statuses(b) == [200, 201, 201, 200, 200]
     assert a["steps"][4]["raw"]["body"]["order"]["status"] == "confirmed"
     # same abstract word, different raw responses: what the volatility detector (M2) has to see through
@@ -36,21 +38,21 @@ def test_happy_path_and_noise(shop_project):
 def test_unknown_input(shop_project):
     # Submit an input absent from the shop adapter and verify that the error names it.
     with pytest.raises(ValueError, match="unknown input .fly."):
-        shop_project.run_word(["login", "fly"])
+        shop_project.query_sul(["login", "fly"])
 
 
 def test_bug_b1_session_survives_logout(shop_project):
     # Check the planted shop bug where the session still authorizes a request after logout.
-    res = shop_project.run_word(["login", "logout", "orders"])
+    res = shop_project.query_sul(["login", "logout", "orders"])
     assert _statuses(res) == [200, 200, 200]  # a correct server answers 401 to the last step
 
 
 def test_bug_b2_stale_payment_flag(shop_project):
     # Check the planted shop bug where a stale payment flag allows an unpaid order to be confirmed.
-    honest = shop_project.run_word(["login", "add_item", "checkout", "confirm"])
+    honest = shop_project.query_sul(["login", "add_item", "checkout", "confirm"])
     assert _statuses(honest)[-1] == 402
-    exploit = shop_project.run_word(["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout",
-                                     "confirm"])
+    exploit = shop_project.query_sul(["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout",
+                                      "confirm"])
     assert _statuses(exploit)[-1] == 200
     assert exploit["steps"][-1]["raw"]["body"]["order"]["status"] == "confirmed"
 
@@ -61,29 +63,29 @@ def test_traces_persist_and_adapter_restarts(tmp_path, shop_url):
 
     p = Project(tmp_path / "p")
     aid = p.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})["adapter_id"]
-    p.run_word(["login", "orders"])
+    p.query_sul(["login", "orders"])
     p.close()
     p2 = Project(tmp_path / "p")  # new server process: adapter comes back from the snapshot
     assert p2.adapter_id == aid
-    assert _statuses(p2.run_word(["login"])) == [200]
+    assert _statuses(p2.query_sul(["login"])) == [200]
     assert len(p2.store.traces(aid)) == 2
     p2.close()
 
 
 def test_budget(shop_project):
-    # Exhaust the query budget, verify the next run is blocked, then clear the limit and run again.
-    shop_project.set_budget(max_queries=2)
-    shop_project.run_word(["login"])
-    shop_project.run_word(["login"])
+    # Exhaust the query budget, verify the next query is blocked, then clear the limit and run again.
+    shop_project.budget.set(max_queries=2)
+    shop_project.query_sul(["login"])
+    shop_project.query_sul(["login"])
     with pytest.raises(BudgetExceeded):
-        shop_project.run_word(["login"])
-    assert shop_project.budget_status()["remaining"]["max_queries"] == 0
-    shop_project.set_budget(max_queries=None)
-    shop_project.run_word(["login"])
+        shop_project.query_sul(["login"])
+    assert shop_project.budget.status()["remaining"]["max_queries"] == 0
+    shop_project.budget.set(max_queries=None)
+    shop_project.query_sul(["login"])
 
 
 def test_adapter_failure_is_recorded(project, shop_url, tmp_path):
-    # Fail the middle action and verify the stored run keeps its successful prefix and the exact step error.
+    # Fail the middle action and verify the stored query keeps its successful prefix and the exact step error.
     bad = tmp_path / "bad_adapter.py"
     bad.write_text(
         "from otchri.adapter import Adapter, action\n"
@@ -93,8 +95,8 @@ def test_adapter_failure_is_recorded(project, shop_url, tmp_path):
         "    @action()\n    def broken(self):\n        raise ValueError('nope')\n"
     )
     project.set_input_adapter(bad)
-    res = project.run_word(["ok", "broken", "ok"])
+    res = project.query_sul(["ok", "broken", "ok"])
     assert res["status"] == "error"
     assert res["error"].startswith("step 1 (broken): ValueError: nope")
     assert [s["raw"] for s in res["steps"]] == [1]
-    assert project.store.run(res["run_id"])["status"] == "error"
+    assert project.store.query(res["query_id"])["status"] == "error"

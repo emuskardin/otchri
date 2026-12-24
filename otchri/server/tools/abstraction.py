@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any, Literal
 
-from otchri.learning.heuristics.refinement import probe_params, volatility
+from otchri.learning.refinement.probes import probe_params, volatility
 from otchri.server.context import DEFAULT_VALIDATE_RAW_LIMIT, RawLimit, Tools, clip, need
 
 
@@ -33,17 +33,17 @@ def validation(report: dict[str, Any], raw_limit: int | None) -> dict[str, Any]:
 
     :param report: ``Project.validate_adapter`` result.
     :param raw_limit: Preview characters per observation, None for all, 0 for none (only which inputs answered alike).
-    :return: ``all_ok``, ``observed`` (a raw and the run of each input that returned it), ``failed`` inputs, and
+    :return: ``all_ok``, ``observed`` (a raw and the query of each input that returned it), ``failed`` inputs, and
         ``not_run``, the inputs the budget left out.
     """
     observed: dict[str, dict[str, Any]] = {}
     failed = {}
     for name, entry in report["inputs"].items():
         if not entry["ok"]:
-            failed[name] = {"error": entry["error"], "run_id": entry["run_id"]}
+            failed[name] = {"error": entry["error"], "query_id": entry["query_id"]}
             continue
-        group = observed.setdefault(json.dumps(entry["raw"], sort_keys=True), {"raw": entry["raw"], "runs": {}})
-        group["runs"][name] = entry["run_id"]
+        group = observed.setdefault(json.dumps(entry["raw"], sort_keys=True), {"raw": entry["raw"], "queries": {}})
+        group["queries"][name] = entry["query_id"]
     for group in observed.values():
         if raw_limit == 0:
             del group["raw"]
@@ -68,7 +68,7 @@ def register(t: Tools) -> None:
     @t.tool("Set the input adapter: the Python file that turns each abstract input into real actions (see "
             "guide('adapter')). Loads and versions it with its config, and returns its ID and the current learning "
             "inputs. With `validate` (default), runs each concrete input from reset: `observed` "
-            "gives each distinct raw observation once with the inputs that returned it (input: run_id), `failed` "
+            "gives each distinct raw observation once with the inputs that returned it (input: query_id), `failed` "
             "the inputs that failed and why, `not_run` the inputs the budget left out. Loading an unchanged file "
             "keeps its ID and also re-validates. "
             "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
@@ -123,7 +123,7 @@ def register(t: Tools) -> None:
             "Pass `probe(kind='params')`'s `suggested_groups`, or omit `groups` for one group per class combination. "
             "`merge=[inputs]` joins groups of one action into one "
             "group; `name` names it (merge=['edit[a]', 'edit[b]'], name='ok' gives edit[ok]), e.g. on "
-            "job_status's merge_candidates; merging all of them, or naming the action, "
+            "experiment_status's merge_candidates; merging all of them, or naming the action, "
             "makes it one coarse input again. The groups belong to the current adapter version. Stored traces and "
             "scenarios are re-abstracted, without queries.")
     def input_partitioning(split: str | None = None, groups: dict[str, Any] | None = None,
@@ -143,7 +143,7 @@ def register(t: Tools) -> None:
             return {"inputs": ab.symbols(), "groups": ab.partition}
         if (split is None) == (merge is None):
             raise ValueError("give exactly one of split or merge")
-        with project.target_access():
+        with project.target.access():
             ab = project.input_abstraction()
             if split is not None:
                 out = project.set_partition(ab.split(split, groups), reason=f"split {split}")
@@ -154,7 +154,7 @@ def register(t: Tools) -> None:
         return out
 
     @t.tool("Probe the system to choose the abstraction. `volatility`: run the word `inputs` `repeats` times and "
-            "report, per step, which raw fields change between identical runs (ids, tokens, timestamps, reworded "
+            "report, per step, which raw fields change between identical queries (ids, tokens, timestamps, reworded "
             "messages): those must not reach the output symbols; with a mapper set, also says whether its symbols "
             "are stable. `params`: run `input` under each of its parameter classes, after each of `prefixes` and "
             "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
@@ -174,7 +174,7 @@ def register(t: Tools) -> None:
         :param input: Input whose classes to compare (params).
         :param prefixes: Words before the input (params).
         :param suffixes: Words after the input (params).
-        :return: Variable fields and mapper stability, or suggested groups, with evidence run IDs.
+        :return: Variable fields and mapper stability, or suggested groups, with evidence query IDs.
         """
         if kind == "volatility":
             need(kind, inputs=inputs)
@@ -182,8 +182,9 @@ def register(t: Tools) -> None:
         need(kind, input=input)
         return probe_params(project, input, prefixes, suffixes)
 
-    @t.tool("Add risky input sequences for learning as `[{inputs, rationale}, ...]`. Combined mode checks them and "
-            "starts extra walks at their endpoints.")
+    @t.tool("Add risky input sequences for learning as `[{inputs, rationale}, ...]`. With `start_learning`'s oracle "
+            "kind `combined` (what `auto` picks when there are scenarios) or `scenarios`, the finished model is tested "
+            "with each of them. No other test starts from them: to see what comes after one, propose a longer one.")
     def propose_scenarios(scenarios: list[dict[str, Any]]) -> dict[str, Any]:
         """Store words for the scenario oracle.
 

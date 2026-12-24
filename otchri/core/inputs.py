@@ -6,7 +6,7 @@ combinations of each action are grouped into abstract inputs:
 
 - not partitioned (the default): the action is one abstract input, ``add_item``, and every step picks a class
   combination at random. If the classes behave differently, the same abstract word gives different outputs and
-  the learner stops with a conflict whose two runs used different classes.
+  the learner stops with a conflict whose two queries used different classes.
 - partitioned: one abstract input per group, ``add_item[valid]``, ``add_item[invalid]``; a step picks a class
   combination at random within its group.
 
@@ -35,7 +35,7 @@ class Scenario:
     choices: dict[int, tuple[tuple[str, Combo], ...]]
 
 
-_CONCRETE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*\((.*)\)\s*$")
+_CONCRETE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*\((.*)\)\s*$", re.DOTALL)
 _GROUP_NAME = re.compile(r"[\w.-]+")
 
 
@@ -100,12 +100,20 @@ class InputAbstraction:
         for part in filter(None, (s.strip() for s in m.group(2).split(","))):
             p, _, c = (x.strip() for x in part.partition("="))
             if "~" in c:
-                raise ValueError(f"{text!r}: {c!r} is a fuzzed value, not a class; run_word(candidate=...) with the "
-                                 "fuzz group's candidate sends it again")
+                raise ValueError(f"{text!r}: {c!r} is a fuzzed value, not a class; query_sul(suspected_bug=...) with "
+                                 "the fuzz group's suspected bug sends it again")
             if c not in self.params.get(action, {}).get(p, []):
                 raise ValueError(f"{text!r}: {p!r} has no class {c!r}; classes: {self.params.get(action, {})}")
             combo[p] = c
         return action, [self.complete(action, combo)]
+
+    def groups_in(self, word: list[str]) -> dict[str, list[Combo]]:
+        """The parameter classes behind each input group of a word: the same name can stand for others after a split.
+
+        :param word: Abstract input word.
+        :return: Class combinations by group symbol; empty when the word uses no group.
+        """
+        return {symbol: self.resolve(symbol)[1] for symbol in sorted(set(word)) if symbol.endswith("]")}
 
     def parse(self, text: str, rng: random.Random) -> tuple[str, Combo]:
         """Select one concrete step for an input.
@@ -370,7 +378,7 @@ def combo_name(combo: Combo) -> str:
 
 
 def concrete_name(action: str, combo: Combo) -> str:
-    """Format a concrete step for ``run_word`` and reports.
+    """Format a concrete step for ``query_sul`` and reports.
 
     :param action: Adapter action name.
     :param combo: Chosen classes by parameter.

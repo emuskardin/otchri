@@ -1,11 +1,13 @@
 # Findings across the demos
 
-Every bug and notable difference the demos found, and whether it was reported upstream. Details, model sizes and
-reproductions are in each demo's README and `repro/`. As of 2026-12-13.
+Every bug and notable difference the demos found, and whether it was reported upstream. The demos study behaviour from
+the outside: the targets are unmodified, and no code of theirs is in this repository. Details, model sizes and
+reproductions are in each demo's README. As of 2026-12-24.
 
 ## FTP: pyftpdlib, Twisted, ftpserverlib (`demo/ftp/`)
 
-Login, navigation and transfer learned and compared. Drafts and scripts in `demo/ftp/repro/issues/`.
+Login, navigation, transfer, identity and data connections learned and compared. The last three bugs need a sequence of
+commands.
 
 - **ftpserverlib: STOR empties an existing file when no data connection can be opened, and replies 550.**
   Found by hand. Filed: https://github.com/fclairamb/ftpserverlib/issues/741
@@ -15,11 +17,23 @@ Login, navigation and transfer learned and compared. Drafts and scripts in `demo
 - **pyftpdlib: QUIT with an idle data connection replies 221 but keeps the control connection open for 300 s**
   (and the per-IP connection slot while the data connection stays open). Filed:
   https://github.com/giampaolo/pyftpdlib/issues/700
-- **Twisted: PASS while logged in raises AttributeError and replies "550 internal server error".** Not filed
-  (`6-twisted-pass-after-login.md`). Twisted forbids AI-written issues: write it by hand.
+- **Twisted: PASS while logged in replies "550 internal server error".** Not filed.
+- **ftpserverlib: after a new USER, the previous login keeps working until PASS**, so the session still reads, writes
+  and deletes as the old user. Filed: https://github.com/fclairamb/ftpserverlib/issues/745. Fixed in v0.35.1.
+- **Twisted: STOR after a finished transfer, without a new PASV or PORT, empties the file and replies 226.** Not filed.
+- **pyftpdlib: ABOR replies "225 No transfer to abort", but a queued STOR stays** and the next data connection completes
+  it. Not filed; belongs to pyftpdlib issue 699.
 - Known, not filed: Twisted's `TYPE A` RETR crashes (twisted/twisted#9555, #8294).
 
-## Transactions: sqlite3 modes and DuckDB (`demo/transactions/`, `demo/databases/`)
+## PostgreSQL and Valkey
+
+Durability, prepared transactions, isolation, privileges and roles; MULTI, WATCH, ACL and persistence. No documented
+guarantee is broken.
+
+- Valkey: a repeated WATCH keeps an earlier change, so EXEC aborts although nothing changed since. Fails safe.
+- Valkey: a user switched off with `ACL SETUSER u off` keeps working on open connections. Documented.
+
+## Transactions: sqlite3 modes and DuckDB (`demo/transactions/`)
 
 DB-API transaction behaviour of sqlite3's three modes and DuckDB 2.0.1.
 
@@ -73,8 +87,14 @@ A local app with two planted bugs; nothing to report upstream.
 
 7-state model of Otchri's own lifecycle; every transition replayed. No bugs found.
 
-A second run on 2026-12-17 learned seven other behaviours and found eleven issues:
-[demo/bootstrapping/FINDINGS.md](demo/bootstrapping/FINDINGS.md).
+**Version 0.2.0**, 2026-12-24: eight findings, all fixed: [demo/bootstrapping/v0.2.0/FINDINGS.md](demo/bootstrapping/v0.2.0/FINDINGS.md).
+
+- Failed queries count as behaviour in `probe`, and as "the bug is gone" when a suspected bug is sent again.
+- `compare_models` takes different mappers for different implementations.
+- A restart loses `merge_candidates`.
+
+**Version 0.0.1**, 2026-12-17: seven other behaviours, fifteen issues:
+[demo/bootstrapping/v0.0.1/FINDINGS.md](demo/bootstrapping/v0.0.1/FINDINGS.md).
 
 - **A candidate no run had shown could be recorded as a finding.** Fixed, as are nine others.
 - A batch is not restored after a restart; only the error message changed.
@@ -95,9 +115,5 @@ GNU cat 9.4 as a filter (13 models over several flag sets), Emacs 29.4's `C-x` p
 transactions in Docker (eight alphabets, up to 45 states, seven compared with a reference). No bug found; every
 candidate from the models was replayed on the target and retracted as documented behaviour.
 
-- Emacs: `C-s C-s` on an empty string prints the same as `C-s`, but a following `C-g` does not quit. It is
-  `isearch.el` setting `isearch-error`, a state that no output shows and that learning found through `C-g`.
-
-## Raft harnesses (`demo/raft/`)
-
-Harnesses for etcd, hashicorp, dragonboat and NuRaft; no learning results or findings yet.
+- Emacs: `C-s C-s` on an empty string prints the same as `C-s`, but a following `C-g` does not quit: a
+  state that no output shows and that learning found through `C-g`.

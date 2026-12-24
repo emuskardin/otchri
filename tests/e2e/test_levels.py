@@ -4,9 +4,8 @@ import textwrap
 
 import anyio
 from conftest import call_tools
-
-from demo.docflow.driver import run_levels
-from demo.docflow.levels import ADAPTER, TARGET
+from fixtures.docflow.driver import run_levels
+from fixtures.docflow.levels import ADAPTER, TARGET
 
 LEVELS = ["coarse", "middle", "fine", "revisions", "coauthors"]
 STATES = {"coarse": 5, "middle": 6, "fine": 9, "revisions": 15, "coauthors": 36}  # the minimal models
@@ -30,9 +29,10 @@ def test_levels_refine_and_find_more_bugs_as_they_get_finer(project):
     for level, s in summaries.items():
         if level in REFINED:
             assert len(s["refinements"]) == 1 and s["refinements"][0].startswith(REFINED[level]), s["refinements"]
-            assert len(s["jobs"]) == 2, s  # the job that stopped for refinement, then the one that converged
+            # the experiment that stopped for refinement, then the one that converged
+            assert len(s["experiments"]) == 2, s
         else:
-            assert s["refinements"] == [] and len(s["jobs"]) == 1, s
+            assert s["refinements"] == [] and len(s["experiments"]) == 1, s
     assert summaries["coarse"]["outputs"] == ["error", "ok"]
     assert "500 internal" in summaries["middle"]["outputs"]
     assert "ok published long truncated" in summaries["fine"]["outputs"]
@@ -51,7 +51,8 @@ def test_levels_refine_and_find_more_bugs_as_they_get_finer(project):
     assert coauthors["fuzzed"] == ["B6"]
     found = [set(summaries[level]["bugs"]) for level in LEVELS]
     assert all(a < b for a, b in zip(found, found[1:], strict=False))  # each finer level finds strictly more
-    assert sorted(f["title"][:2] for f in project.findings()) == ["B1", "B2", "B3", "B4", "B5", "B6"]  # once each
+    bugs = [bug for bug in project.suspected_bugs.all() if bug["category"] == "bug" and "same_as" not in bug]
+    assert sorted(bug["title"][:2] for bug in bugs) == ["B1", "B2", "B3", "B4", "B5", "B6"]  # once each
 
 
 def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_path):
@@ -72,13 +73,13 @@ def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_pa
         ("input_partitioning", {"split": "edit"}),
         ("set_output_mapper", {"path": str(mapper)}),
         ("start_learning", {"alphabet": alphabet, "oracle": {"walks_per_state": 12}}),
-        ("job_status", {"wait_s": 30}),
+        ("experiment_status", {"wait_s": 30}),
         ("query_model", {"kind": "predict", "inputs": ["edit[long]", *suffix]}),
         ("query_model", {"kind": "path", "output": "published shorter"}),
         ("fuzz_values", {"inputs": ["edit[long]"], "states": ["s0"], "mutations": ["long"], "suffix": [suffix]}),
     ])
     validation = loaded.structured_content["validation"]
-    (long_edit,) = [g for g in validation["observed"] if "edit(text=long)" in g["runs"]]
+    (long_edit,) = [g for g in validation["observed"] if "edit(text=long)" in g["queries"]]
     assert validation["all_ok"] and long_edit["raw"]["body"]["doc"]["size"] == 37
     assert learned.structured_content["status"] == "done"
     assert predicted.structured_content["steps"][-1]["output"] == "published equal"
@@ -89,4 +90,6 @@ def test_fuzzing_finds_truncation_with_a_37_character_long_class(project, tmp_pa
     assert deviation["example"]["input_at_divergence"] == "publish"
     assert deviation["example"]["output_at_divergence"] == "published shorter"
     assert deviation["example"]["reproduced"] is True
-    assert project.candidates.get(deviation["candidate"])["status"] == "reproduced"
+    (bug_id,) = deviation["suspected_bugs"]["to_judge"]
+    bug = project.suspected_bugs.get(bug_id)
+    assert (bug["times_shown"], bug["times_sent"]) == (2, 2) and bug["category"] is None

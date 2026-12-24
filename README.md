@@ -41,11 +41,12 @@ A list of some bugs found with Otchri can be found in
 | **Feature** | **What it does** |
 |---|---|
 | Agent-written abstraction | An adapter (abstract inputs → real requests) and a mapper (responses → output symbols), run in worker processes |
-| Refinement from evidence | Stops with the concrete runs when the abstraction is too coarse or too fine; stored traces are re-abstracted, not re-queried |
+| Refinement from evidence | Stops with the concrete queries when the abstraction is too coarse or too fine; stored traces are re-abstracted, not re-queried |
 | Learning | KV and L# from AALpy, Mealy machines, random-W and agent-proposed scenario tests |
 | Fast on slow systems | Repeated queries answered from the store, dead suffixes cut at terminal outputs, tests on parallel workers checked for independence |
-| Analysis | Safety properties checked while learning, errors that change the state, histories that should end in the same state, shortest paths, optional value fuzzing from every learned state, and replay on the real system |
-| Differential testing | Learn each implementation's model under a shared abstraction, replay distinguishing sequences, and explain each observed difference |
+| Analysis | Safety properties checked while learning, errors that change the state, histories that should end in the same state, shortest paths, optional value fuzzing from every learned state. Every place a check finds is sent to the real system and saved as a suspected bug |
+| Differential testing | Learn each implementation's model under a shared abstraction, find every input they answer differently, and confirm each difference on all of them |
+| Judging | The agent compares each suspected bug with the specification: bug, underspecification, intended, abstraction error or unclear |
 | Playbook | Guides the agent: one feature at a time, keep it finite-state, start coarse and refine on evidence |
 
 </div>
@@ -121,12 +122,13 @@ Use a separate project directory for each running Otchri server. A stopped serve
 | [Git](https://github.com/emuskardin/otchri/tree/master/demo/git_learning): CLI against GitPython | GitPython commits with nothing staged, cannot stage a deletion, allows a duplicate branch |
 | [Transactions](https://github.com/emuskardin/otchri/tree/master/demo/transactions): three sqlite3 modes and DuckDB | DuckDB reports a successful commit after an error lost the writes; with `autocommit=True`, `rollback()` does nothing; with `autocommit=False`, one SQL COMMIT switches to autocommit |
 | [Obsidian](https://github.com/emuskardin/otchri/tree/master/demo/obsidian): three MCP servers for note vaults | A rename makes links silently open another note with the same name; mcp-server-obsidian never rewrites frontmatter links and writes into `.obsidian/`; MCPVault reports writing an absolute path while it writes inside the vault |
-| [Bootstrapping](https://github.com/emuskardin/otchri/tree/master/demo/bootstrapping): Otchri learns Otchri | Seven models of Otchri's own behaviour and [fifteen issues](https://github.com/emuskardin/otchri/blob/master/demo/bootstrapping/FINDINGS.md) in its evidence handling |
+| [Bootstrapping](https://github.com/emuskardin/otchri/tree/master/demo/bootstrapping): Otchri learns Otchri | Models of Otchri's own behaviour, with [fifteen issues in version 0.0.1](https://github.com/emuskardin/otchri/blob/master/demo/bootstrapping/v0.0.1/FINDINGS.md) and [eight in 0.2.0](https://github.com/emuskardin/otchri/blob/master/demo/bootstrapping/v0.2.0/FINDINGS.md) |
 
 </div>
 
-Each demo includes its task, results, reference models, and a `record.sh` entry point for Claude Code. The agent
-writes its adapter and mapper during the recording. Each recorder prints a new directory under the demo's
+Each demo includes its task, results, learned models, and an adapter and mapper. The first four in the table have a
+`record.sh` entry point for Claude Code. The demos study behaviour only: the targets are unmodified, and none of their code is here.
+The agent writes its own adapter and mapper during a recording. Each recorder prints a new directory under the demo's
 ignored `project/` for generated code, traces, and the transcript. Render a session as a GIF with
 `uv run python demo/replay.py --project <project> --out demo.gif`.
 
@@ -141,10 +143,10 @@ of a hundred, and `--seed N` to repeat one; [AGENTS.md](https://github.com/emusk
 
 The suite uses temporary projects and real adapter worker processes. The shop integration tests start a
 local HTTP server and require loopback sockets. To check growth diagnosis, input bounds, and trace reuse
-without that server, run `uv run pytest -q tests/learning/heuristics/test_growth.py tests/learning/heuristics/test_bounds.py`.
+without that server, run `uv run pytest -q tests/learning/growth/test_growth.py tests/core/test_bounds.py`.
 
 The growth tests use small Mealy fixtures to isolate diagnosis and an adapter-backed counter to check the
-learning job. The bounds tests seed specific input words and check stored run IDs and valid prefixes.
+learning experiment. The bounds tests seed specific input words and check stored query IDs and valid prefixes.
 MCP tests use the in-process client to cover tool results and restored sessions.
 
 ## Contributing

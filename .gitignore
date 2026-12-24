@@ -55,4 +55,4 @@ coverage.xml
 # Otchri projects: trace stores, logs, and everything a demo recording produces (agent files, transcript)
 otchri-project/
 demo/*/project/
-demo/dbtx/build/
+demo/*/build/

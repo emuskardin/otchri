@@ -5,66 +5,56 @@ fresh project and calls its MCP tools over stdio, as an agent would. The inner s
 descriptions and its `guide`, is the specification: every rule it states can be written as a property and checked on
 the learned models.
 
-This was the most productive test of Otchri during its development. Two rounds on 2026-12-17 found **fifteen issues,
-fourteen of them bugs**, in the parts that decide what counts as evidence: when a candidate may become a finding, what
-a replay or a verification says after the target changed, and which limits and versions survive a call that fails.
-Thirteen bugs are fixed; for one only the error message changed. Each fix is in the
-[changelog](../../CHANGELOG.md#2026-12-17).
-
-[Findings](FINDINGS.md) · [Models](learned_models) · [Task](task.md)
-
-## What it learned
-
-Seven features, one adapter each, on fixtures of one or two states. A model learned before the fixes and one learned
-after them can be compared state by state.
-
-| feature | behaviour | states before | states after |
+| Version | Run | Found | |
 |---|---|---|---|
-| `candidates` | A candidate and the entries recorded from it | 16 | 13 |
-| `evidence` | Whether a finding needs a run that showed it, on a target that can be repaired | 38 | 48 |
-| `versions` | Adapter versions and trace reuse with `same_as` | 19 | 7 |
-| `groups` | Input groups across adapter versions | 19 | 11 |
-| `budget` | Limits and the runs that spend them | 15 | 20 |
-| `jobs` | Jobs that finish, are stopped or killed | 14 | not learned again |
-| `context` | A saved model while its mapper, groups and adapter change | 24 | 24 |
+| 0.2.0 | 2026-12-24 | eight findings: five bugs, two undesired paths and one friction, all fixed | [findings](v0.2.0/FINDINGS.md) · [models](v0.2.0/learned_models) |
+| 0.0.1 | 2026-12-17 | fifteen issues, fourteen of them bugs, thirteen of those fixed | [findings](v0.0.1/FINDINGS.md) · [models](v0.0.1/learned_models) |
 
-The models before the fixes took 4,215 live queries, those after them 4,007. Each file in
-[learned_models](learned_models) names its commit, size, query counts and how to read its labels.
+The models of the two versions are not comparable: the tools, the names and the features changed in between.
 
-## What it found
+## Version 0.2.0
 
-The first round found eleven issues (FINDINGS.md, 1 to 11), among them:
+What the run found, the most costly first. All of it is fixed since:
 
-- a candidate that no run had shown became a finding when it was recorded as a question first;
-- a replay that did not show the candidate answered `reproduced`;
-- dismissing a candidate retracted only the last of its findings;
-- `set_budget` removed every limit it was not given;
-- `set_input_adapter` and `input_partitioning` reported an error for a change they had already made.
+- `probe` takes failed queries for behaviour: with the target down it proposes to put all classes in one group.
+- A target that is down looks like a fixed bug when a suspected bug is sent again.
+- `compare_models` reports false suspected bugs when the models were learned with different mappers.
+- A server restart loses `merge_candidates`.
+- After the target was fixed, `check_model` and a new learning experiment can still report the old behaviour as confirmed.
 
-The second round learned the fixed Otchri again, with a target that changes while its adapter version stays the same,
-and found four more (12 to 15). The worst: a verification repeated the learning job's tests, which stored traces
-answered, so 4 of 10 changed targets were reported `verified`.
+What held: no call crashed, no refused call changed what the project had decided, and every restart and kill kept the
+adapters, mapper, groups, budget, experiments and suspected bugs.
 
-## An earlier run: the lifecycle
+**How it was done.** Three ways, since each finds what the others miss:
 
-The first version of this demo, on 2026-12-11, learned the six-input setup lifecycle (`load`, `mapper`, `explore`,
-`observe`, `learn`, `model`): 7 states and 42 transitions. Its first job reached the time limit after 83 equivalence
-tests; a follow-up reused 303 cached answers and sent 41 new queries. All 42 transitions and ten longer words matched a
-live replay, and it found no bug. Its files are in the history of this folder, up to commit `075a595`. The lifecycle is
-too coarse to show the bugs above: they need the decisions, versions and limits that the seven features exercise.
+1. Learn fifteen features, each with 7 to 11 inputs ([features.py](features.py)), and verify the models with new tests. Eleven
+   finished; four were too large as cut.
+2. Send random calls of every kind, about 15,000, and check after each what must always hold
+   ([random_walks.py](random_walks.py)). This found the lost `merge_candidates`: no feature had both a restart and a
+   split.
+3. Read the replies. The learned models show that a call answers something; only reading shows that the answer is wrong.
 
-## Reproduce
-
-Run from the repository root with Claude Code installed.
+| file | what it is |
+|---|---|
+| [outer_adapter.py](outer_adapter.py) | One input is one call on the inner Otchri, or a switch of its target |
+| [outer_mapper.py](outer_mapper.py) | `reply | state`, and a word in capitals for what should never happen |
+| [inner/](inner) | The box that the inner Otchri learns, and its mappers |
+| [features.py](features.py), [learn.py](learn.py) | The inputs of each feature; learn one and verify it |
+| [random_walks.py](random_walks.py) | Random calls with rules |
+| [repro.py](repro.py) | What Otchri answers now in the situation of each finding, in a few seconds |
 
 ```bash
-uv sync
-demo/bootstrapping/record.sh
+uv run python demo/bootstrapping/repro.py
+uv run python demo/bootstrapping/learn.py groups
+uv run python demo/bootstrapping/random_walks.py 1 30
 ```
 
-The recorder gives the agent [task.md](task.md) and the outer Otchri MCP server, with no shell. The agent writes the
-adapters, mappers and fixtures in the recording's `agent/` directory and drives both Otchri instances through MCP. Each
-recording gets a new ignored directory under `demo/bootstrapping/project/` for the generated code, traces and transcript.
+## Version 0.0.1
 
-The adapters of the 2026-12-17 rounds were not kept. `task.md` describes those rounds; a new recording from it has not
-been made yet.
+Seven features on fixtures of one or two states, learned before and after the fixes:
+[findings](v0.0.1/FINDINGS.md) and the size of each model. The worst were a suspected bug that no run had shown but that
+counted as a finding, and a verification that repeated the learning experiment's tests, so that 4 of 10 changed targets were
+reported `verified`.
+
+[task.md](task.md) describes these rounds for an agent. No agent has been given it yet, and the adapters of the rounds were
+not kept.

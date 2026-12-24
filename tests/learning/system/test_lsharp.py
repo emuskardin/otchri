@@ -5,14 +5,14 @@ import random
 
 import pytest
 from aalpy.learning_algs.deterministic.ADS import Ads, AdsNode
-from conftest import CONN, load_counter, wait_job
+from conftest import CONN, load_counter, wait_experiment
 from conftest import load_conn as _conn
 
+from otchri.core.bounds import BOUNDED, Bounds
 from otchri.learning.checks.pipeline import Stop
-from otchri.learning.heuristics.bounds import BOUNDED, Bounds
-from otchri.learning.jobs.job import LearningJob
-from otchri.learning.jobs.registry import JobRegistry
-from otchri.learning.system.sul import ProjectSUL
+from otchri.learning.experiments.experiment import Experiment
+from otchri.learning.experiments.registry import ExperimentRegistry
+from otchri.learning.system.sul import RecordingSUL
 
 
 def _ads(root: AdsNode) -> Ads:
@@ -23,8 +23,9 @@ def _ads(root: AdsNode) -> Ads:
 
 
 def _sul(project, *, bounds=None, max_outputs=10):
-    job = LearningJob(project, {})
-    return ProjectSUL(project, project.view(), job.stop_event, max_outputs, random.Random(0), job.counts,
+    experiment = Experiment(project, {})
+    return RecordingSUL(project, project.view(), experiment.stop_event, max_outputs, random.Random(0),
+                        experiment.counts,
                       project.terminal_outputs(), bounds=bounds)
 
 
@@ -32,17 +33,17 @@ def _sul(project, *, bounds=None, max_outputs=10):
 def test_lsharp_learns_the_same_model_as_kv(project, tmp_path, terminal, monkeypatch):
     # Verify L# exercises adaptive queries and learns the same transitions as KV with either terminal setting.
     adaptive = []
-    original = ProjectSUL.adaptive_query
-    monkeypatch.setattr(ProjectSUL, "adaptive_query",
+    original = RecordingSUL.adaptive_query
+    monkeypatch.setattr(RecordingSUL, "adaptive_query",
                         lambda self, word, ads: adaptive.append(1) or original(self, word, ads))
     _conn(project, tmp_path, terminal=terminal)
     models = {}
     for algorithm in ("kv", "lsharp"):
-        job = JobRegistry(project).start(algorithm=algorithm, walks_per_state=20, seed=3)
-        st = wait_job(job)
+        experiment = ExperimentRegistry(project).start(algorithm=algorithm, walks_per_state=20, seed=3)
+        st = wait_experiment(experiment)
         assert st["status"] == "done", st
-        assert job._sul is None
-        models[algorithm] = job.model
+        assert experiment._sul is None
+        models[algorithm] = experiment.model
     assert adaptive, "L# made no adaptive query"  # its default separation rule (ADS) uses them
     assert len(models["kv"]["states"]) == len(models["lsharp"]["states"])
     assert sorted(json.dumps(t, sort_keys=True) for t in models["kv"]["transitions"]) == sorted(
@@ -52,7 +53,7 @@ def test_lsharp_learns_the_same_model_as_kv(project, tmp_path, terminal, monkeyp
 def test_adaptive_cache_miss_restarts_from_the_root_then_reuses_the_recorded_path(project, tmp_path):
     # Force a partial cache miss, verify replay from the root, and check the next adaptive query reuses it.
     _conn(project, tmp_path, terminal=False)
-    project.run_word(["hello", "data"])
+    project.query_sul(["hello", "data"])
     sul = _sul(project)
     root = AdsNode("data", {"DATA": AdsNode("bye")})
     expected = (["hello", "data", "bye"], ["HELLO", "DATA", "BYE"])
@@ -68,7 +69,7 @@ def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(proje
     # Check adaptive answers after loading a revision with accepted, rejected, or absent inheritance.
     _conn(project, tmp_path, terminal=False)
     old = project.adapter_id
-    parent = project.run_word(["hello", "data"])["run_id"]
+    parent = project.query_sul(["hello", "data"])["query_id"]
     root = AdsNode("data")
     assert _sul(project).adaptive_query(["hello"], _ads(root))[1] == ["HELLO", "DATA"]
 
@@ -80,7 +81,7 @@ def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(proje
     result = project.set_input_adapter(revised, same_as=old if inherit else None)
     if inherit:
         assert result["same_as"]["ok"] is (not changed)
-    assert (parent in {r.trace.run_id for r in project.view().runs}) is (inherit and not changed)
+    assert (parent in {r.trace.query_id for r in project.view().queries}) is (inherit and not changed)
 
     sul = _sul(project)
     assert sul.adaptive_query(["hello"], _ads(root))[1] == ["HELLO", "DATA2" if changed else "DATA"]
@@ -91,7 +92,7 @@ def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(proje
 def test_adaptive_cache_tracks_bounded_outputs(project, tmp_path):
     # Follow a cached adaptive branch through a blocked input and verify its synthetic output counts toward the limit.
     load_counter(project, tmp_path)
-    project.run_word(["inc", "dec"])
+    project.query_sul(["inc", "dec"])
     bounds = Bounds([{"up": ["inc"], "max": 1}])
     root = AdsNode("inc", {BOUNDED: AdsNode("dec")})
     sul = _sul(project, bounds=bounds)
@@ -109,7 +110,7 @@ def test_adaptive_cache_tracks_bounded_outputs(project, tmp_path):
 def test_adaptive_cache_keeps_verification_past_a_terminal_output_live(project, tmp_path):
     # Follow a cached prefix to a terminal output and verify a live continuation reports the contradiction.
     _conn(project, tmp_path, reopens=True)
-    project.run_word(["bye", "data"])
+    project.query_sul(["bye", "data"])
     sul = _sul(project)
     root = AdsNode("data", {"NO_CONN": AdsNode("hello")})
 

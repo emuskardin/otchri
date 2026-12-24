@@ -3,6 +3,69 @@
 Newest first. One entry per bug found, fix, or feature added, changed or removed: what and why, and the affected tool
 or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
+## 2026-12-24
+
+- add: `deciding_class` in the report of a conflict between parameter classes. The two queries of a long conflict can
+  differ in the classes of many steps, and an agent split inputs by guess. Once both queries repeat their outputs, a few
+  more queries find one step whose class alone changes the outputs, and `next` says to split that input and how to probe
+  it (`learning/refinement/deciding_class.py`).
+- fix: a concrete input whose value contains a line break was refused as an unknown input. The error now says that the
+  parameter has no such class (`core/inputs.py`).
+- add: Otchri 0.2.0 learned with Otchri (`demo/bootstrapping`): the adapter, mapper, random walks and a reproduction of
+  each of eight findings, fixed below. The demo's findings and models are in one folder per version, `v0.0.1` and
+  `v0.2.0`.
+- fix: `probe(kind='params')` took the error of a failed query for behaviour. With the target down, all classes "behaved
+  identically" and were proposed as one group; one dropped connection proposed a split. It names those inputs in
+  `not_compared` and suggests no groups (`learning/refinement/probes.py`).
+- fix: `probe` answered with the error alone when the budget ended or the mapper failed partway. It returns the answers it
+  got.
+- fix: `query_sul(suspected_bug=...)` counted a query that failed before it could show anything, for example with the
+  target down, as one where the system did not do it. `matches` is null and nothing is counted
+  (`analysis/confirming/sending.py`).
+- fix: `compare_models` saved suspected bugs for models of two adapters that differ only in the names their mappers use.
+  When the raw observations are the same, the place is `not_confirmed`. `different_mappers` names the mappers.
+- fix: after a server restart `experiment_status` had no `merge_candidates`, and no `fuzz_values` in `next_tools`.
+- fix: `start_learning(verify=...)` went back to the default `max_outputs` and `max_states`. A model learned with a higher
+  limit ended `needs_refinement` before the first query. It uses the limits of the model's experiment.
+- fix: `check_model` said "The system does this" for a suspected bug that the system did not do when it was last sent.
+  `not_seen_last_time` names those, and `holds` is null when nothing else breaks the property.
+- add: `stored_evidence_only` in `experiment_status` for a finished experiment that stored traces answered completely. Its
+  model and violations can be older than a change of the target.
+- change: a demo folder holds its task, results, learned models as `.dot`, adapter and mapper, and small scripts. The
+  text models, reference models identical to a learned one, issue drafts and one-off scripts are removed.
+  `demo/export_models.py` writes `.dot` only. The demos study behaviour from the outside: explanations taken from a
+  target's source are removed, and the tasks no longer let an agent read it. `demo/ftp` has the bugs of both FTP
+  experiments, and the files of the second.
+- change: `demo/transactions` was run again with Otchri 0.2.0: the same models and findings, no new bug.
+- remove: `demo/docflow_rq`, the comparison of an agent with and without Otchri on DocFlow.
+- remove: `demo/drive.py`, whose call files are gone, `demo/bootstrapping/record.sh` and the superseded `shop.dot`.
+- change: the demo READMEs are shorter and name the licence of each target. Explanations that did not come from observed
+  behaviour are removed.
+- change: the check of the stored traces before learning is named the abstraction check, not preflight. It says what is
+  checked: whether the stored traces fit the adapter, mapper and input groups. `experiment_status` shows it as the phase
+  `abstraction_check`, also for stored experiments with the old name.
+- change: code that was hard to read is split into smaller functions and modules. Queries, stored projects and tool
+  results are the same, except that a counter check no longer sends the second word of a pair after the first one
+  failed. New modules: `analysis/checks.py`, `core/fields.py`.
+- change: large modules are split, and modules that belong together are packages. Behaviour, tools and stored projects
+  are the same.
+  - `core/project.py` is `core/project/`, with one module each for the target lock, budget, worker processes, queries,
+    views, evidence, input groups, `same_as` and scenarios. `Project` keeps what the other layers call, and reaches
+    the rest through its parts: `project.budget.set(...)`, `project.target.claim(...)`, `project.new_query(...)`.
+  - `learning/experiments/experiment.py` keeps the learning run. `record.py` has the saved events and their restoring,
+    `workers.py` the parallel workers, `stop_reports.py` the reports of an early end.
+  - `learning/heuristics/` is `learning/growth/` and `learning/refinement/`; `bounds.py` is in `core/`, since analysis
+    uses it too. `analysis/fuzzing/` has value fuzzing, and `analysis/confirming/` what turns a place in a model into
+    a suspected bug.
+- change: the tests no longer import from `demo/`, which holds results. DocFlow is in `tests/fixtures/docflow/`; run it
+  with `PYTHONPATH=tests python -m fixtures.docflow.run --project DIR`, where `--project` is now required. The shop
+  tests use their own copy of the web shop, `tests/fixtures/shop/app.py`. The check of `demo/export_models.py` in
+  `tests/server/test_tools.py` is removed.
+- fix: `tests/e2e/test_forced_failures.py --exhaustive` failed for `verify`. It expected the repeated call to end as
+  `verified` also when all its tests were stored already; `not_tested` is right then. Otchri itself was correct.
+- change: the overview in docs/learning-workflow.md follows one feature through the three stages, with who does what,
+  and a table says where each experiment status leads.
+
 ## 2026-12-23
 
 - change: the version is 0.2.0 (`pyproject.toml`, `otchri/__init__.py`, `server.json`), since the two renamed tools
@@ -11,6 +74,73 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
   do the same job on the two sides of the abstraction, and the names now say which side. The `Project` methods, error
   messages, `next` hints, guide, tests and demos follow. Arguments, results and stored projects are unchanged; there is
   no alias for the old names. `demo/replay.py` still reads recordings with either name. Entries below use the old names.
+- change: a job is named an experiment, a run a query, and a finding candidate a suspected bug. "Job" did not say what
+  it covers: one attempt to learn a model with exactly one abstraction, with as many learning rounds as AALpy needs.
+  "Run" had several meanings; a word on the system is a query, as in AALpy, and its inputs are steps. "Candidate" did
+  not say for what. docs/learning-workflow.md defines the terms at the top.
+  - Tools: `job_status` is `experiment_status`, `stop_job` is `stop_experiment`, `run_word` is `query_sul`, and `runs` is
+    `queries`. Arguments: `job_id` is `experiment_id`, `job_ids` is `experiment_ids`, `run_id` is
+    `query_id`, `run_ids` is `query_ids`, and `max_runs` of `fuzz_values` is `max_queries`. `candidate` of `query_sul`
+    is `suspected_bug`.
+  - Results use the same names: `system_queries_by_purpose`, `learning_round`, `states_per_learning_round`,
+    `checks_per_learning_round`, `suspected_bug`, `suspected_bugs`. New IDs start with `experiment_` and `b`; earlier
+    IDs (`job_...`, `c5`) stay valid.
+  - Code: `learning/jobs/` is `learning/experiments/`, `LearningJob` is `Experiment`, `Run` is `Query`,
+    `core/candidates.py` is `core/suspected_bugs.py`.
+  - Stored projects can still be read: tables, columns and saved fields keep their names, and `core/store.py`
+    translates them. There is no alias for the old tool names. Entries below use the old names.
+- change: the stage after learning is find, confirm, judge. Its goal is to find bugs, so it is complete, and slower.
+  - Before, `check_model` and the comparison saved what the model predicts, with one example per property or group. The
+    agent had to replay each with `query_sul`, record it with `record_finding`, and keep two lists. Most saved entries
+    of the recorded projects were never replayed.
+  - Confirm: `check_model` and `compare_models` send each word they find right away, with the adapter version, mapper
+    and groups of the model. If the system answers as predicted, it is saved as a suspected bug; `seen` says when it
+    does so only sometimes. Otherwise the result is a `model_error`, or `not_confirmed` with the reason
+    (`analysis/confirm.py`).
+  - Find: every place is found, each with its own word: all violations of a property, also while learning (one before);
+    all states in which an input is suspicious; everything that differs after two histories (`same_state`, one example
+    before); every difference between any two of the compared models, also behind
+    earlier differences (`after_a_difference`); every fuzzed word that deviates, also of groups that `limit` leaves
+    out, and with every suffix, where a test used to stop at the first that deviated. `limit` only pages, and
+    `to_judge` counts what is left. `query_model(kind='distinguish')` says how many `more` words there are.
+  - Judge: the new tool `judge_suspected_bug` replaces `record_finding`. The categories are `bug`,
+    `underspecification`, `intended`, `abstraction_error` and `unclear`; `same_as` follows the judgment of another,
+    and `query_id` adds a bug found by hand. There is one list. A judgment holds only for the IDs it names;
+    `judged_alike` points at similar ones.
+  - The new tool `compare_models(experiment_ids=[...])` replaces `check_model(kind='equivalent', other_experiment=...)`
+    and takes any number of implementations.
+  - Results: `check_model` has `found` with `places` instead of `witness`, `experiment_status` counts the suspected
+    bugs per category, and `project_summary(section='suspected_bugs')` takes `category` and `limit` and replaces the
+    sections for candidates and findings.
+  - Projects of earlier versions: the two lists are read once, when the project is opened, and stay in the store
+    (`core/earlier_findings.py`).
+  - Measured on DocFlow: B1 to B6 as before, with 47 suspected bugs instead of one per property, in 22 s.
+  - `test_random_models.py` compares every place with the generated machines, and `test_comparison.py` with a
+    brute-force search.
+- fix: only a failed fuzz query kept the input it failed at (`failed_step`). Every failed query keeps it now, so that a
+  crash found by hand can be sent again up to the input that crashed (`core/store.py`).
+- fix: a judgment that was refused, for example without a reason, had already saved its `query_id` as evidence. Found by
+  the random sessions before it was committed; the judgment is now checked first.
+- fix: `check_model(kind='suspicious')` could hide a place. An input that changes the state twice in a row gives two
+  places with the same two words (`a a b` against `a b`), which were one suspected bug, so judging one counted the
+  other as judged without listing it. Each is its own now (`suspicious_step` in `core/suspected_bugs.py`).
+- fix: seven bugs of the find, confirm, judge change, found in review before it was committed:
+  - `judge_suspected_bug(same_as=...)` accepted a circle of three: b2 the same as b1, b3 the same as b2, then b2 the same
+    as b3. Reading the list never ended after that, also after a restart. Only the last one of the chain was checked; now
+    every one is (`core/suspected_bugs.py`). The random sessions had the same gap in what they expect.
+  - `compare_models` with the experiments in another order, or `same_state` with the histories swapped, saved the same
+    behaviour again as a new suspected bug without its category. The order no longer matters (`core/suspected_bugs.py`).
+  - `fuzz_values` lost a deviation or an error when the project budget ran out at a later suffix of the same test. It is
+    saved now, and `next_start` is that test, so that it runs again with every suffix (`analysis/fuzz.py`).
+  - `tests` in a group of `fuzz_values` counted a test once per suffix that showed the effect, so it could be larger than
+    the number of tests that ran. A test counts once (`analysis/fuzz.py`).
+  - A place that the system showed only sometimes was `not_confirmed`, and not saved, when the budget ran out or the
+    adapter failed before the 6 tries were done, also when one of them had matched. One match is enough now
+    (`analysis/confirm.py`).
+  - The description of `propose_scenarios` still promised walks from the end of each scenario
+    (`server/tools/abstraction.py`).
+  - The description of `experiment_status` still named `seen_before`, and said that `suspected_bugs` has only those left
+    to judge. It counts them per category, with `to_judge` for those without one (`server/tools/learning.py`).
 - change: "Before learning" in docs/learning-workflow.md has one path: set the adapter, set the mapper, try words, fix
   what shows, choose the options, start. A table says where each sign shows and what fixes it, and a stopping condition
   says when to start learning. The diagram ends at `start_learning`; the way back from a job is in the overview only.
@@ -20,6 +150,63 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
   - `tests/server/test_before_learning.py` produces each sign through the tools and checks the reply the table names.
   - Found by running it: a `reset` that leaves state behind can pass `probe(kind='volatility')`, since every repeat
     starts from the same leftover state. The table says to look for a conflict after a run that changed the state.
+- change: AALpy learns and tests, and Otchri checks the model it returns. Before, Otchri had its own versions of parts
+  that belong to AALpy, and checked every hypothesis inside AALpy's equivalence query.
+  - Otchri's random-W, scenario and combined oracles, its batches of parallel tests and its own query loops are gone. A
+    job uses AALpy's `RandomWMethodEqOracle`, `ProvidedSequencesOracleWrapper` and the new `ParallelOracleWrapper`
+    (`learning/system/oracles.py`). `RecordingSUL` implements `pre`, `step` and `post`, and AALpy's `SUL.query` and
+    `SUL.adaptive_query` do the live runs (`learning/system/sul.py`).
+  - While AALpy learns, Otchri only stops a job: a conflict, a terminal violation, too many outputs or states, or
+    unbounded growth. The stored traces, the scenarios and the properties are checked on the model AALpy returns, in
+    that order (`learning/checks/final_model.py`, which replaces `checks/equivalence.py`). A word the model gets wrong
+    starts AALpy again, which tests it and the earlier counterexamples first. A property violation is therefore
+    reported at the end of learning, and no longer after the first hypothesis that shows it.
+  - The isolation check of the workers is AALpy's `ParallelOracleWrapper.verify_parallelization`. It also runs a word on
+    one worker while another runs in between. It makes `2 * workers + 2` queries for each of five words, 90 with 8
+    workers (39 before). When it fails, all of its runs are discarded, and `independence` has the `error` with the
+    word and both outputs instead of `differences`.
+  - Measured on six random 20-state machines, 4 ms per step, 30 walks per state. Every finished job had the right
+    model, before and after. Where both versions finished, the queries went from 671 to 667 on one worker and from 712
+    to 732 on eight, and the time from 25.6 to 29.2 s and from 9.7 to 12.2 s: AALpy's tests are about 10% longer, and
+    the isolation check has more queries. A repeated job needs 7 to 15 new queries, against 19 to 52.
+  - Requires AALpy 2.1.0 (`pyproject.toml`).
+  - `ProjectSUL` is named `RecordingSUL`: it runs words on the system, records every run, and answers from the
+    recordings when they hold the word.
+- fix: four bugs of this change, found in review before it was committed:
+  - With several workers, a conflict was lost when another worker of the same batch failed or reached a limit first.
+    When the project budget ran out, the job then took the contradicted parallel runs as evidence without replaying
+    them. The conflict now goes first (`learning/system/oracles.py`).
+  - When the isolation check ended while one worker ran in the middle of another's word, the interrupted run stayed
+    open. It was never recorded, and it counted against the project budget, its time included, until the project was
+    closed. It is now recorded with an error (`learning/system/parallel.py`).
+  - A scenario that names parameter classes was skipped when its word was a counterexample already, which may have drawn
+    other classes. It now always runs (`learning/jobs/job.py`).
+  - A scenario that names parameter classes was cut at a terminal output. It is now sent to the end, as before
+    (`learning/jobs/job.py`).
+- fix: a finite system with a long cycle was reported as an unbounded counter (`unbounded_state`, cause `counter`), which
+  stopped the job. The growth check compared each repetition of a segment only with the next one, and those differ in a
+  cycle too. It recognised a cycle only when it saw it twice within the repetitions it tried
+  (`learning/heuristics/growth.py`).
+  - It now also compares the last repetition with every earlier one. If they all differ from the last, they all differ
+    from each other: were two the same state, the last would be the same as an earlier one. When the suffixes that tell
+    consecutive repetitions apart do not tell two counts apart, it takes suffixes from states of the hypothesis that
+    are as many repetitions apart, since an output that alternates hides a count from the first kind.
+  - A word the check asks for again costs no query, and `raw_period_refuted` is gone from the diagnosis: raw
+    observations no longer decide whether something is a cycle.
+  - Measured on 240 random Mealy machines of 10 to 50 states: 45 false alarms before, none now. Of seven kinds of real
+    counters, 20 jobs each, six are stopped as often as before. The seventh, a counter whose outputs also alternate, is
+    stopped in 17 jobs instead of 20. The other three finish with a finite, so wrong, model: the check did not reach
+    the input that counts, and the old one had stopped them for a segment that only alternates.
+  - A cycle of more repetitions than the check tries (24 to 40) can still look like a counter.
+- remove: `start_learning(oracle={walks_per_scenario})`. Those walks started at the end of each scenario, which AALpy has
+  no oracle for. Propose a longer scenario instead.
+- fix: a verify job whose isolation check failed, and whose tests were all answered by stored traces, ends
+  `not_tested`. The queries of that check would have made it `verified`, although its runs are discarded
+  (`learning/jobs/job.py`).
+- change: "During a job" in docs/learning-workflow.md says who does what: what AALpy gets from Otchri, the checks before
+  it starts, its loop, the checks of the finished model and verification have a part each. The old diagram drew AALpy's
+  loop as if Otchri ran it, with several steps in a box. `membership` and the other phases that `job_status` shows are
+  explained where they happen.
 - fix: `set_output_mapper` and `input_partitioning` say in `next` that a stored trace goes on after a terminal output.
   They did so only for conflicts, although both stop a job before its first query.
 - remove: the `calls/` folders of `demo/cat`, `demo/emacs`, `demo/gimp` and `demo/redis`, with the call files, their
@@ -128,7 +315,7 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 - fix: bugs found by learning Otchri with Otchri (`demo/bootstrapping`): one adapter each for candidates and their
   findings, the evidence behind a finding, versions and groups, the budget, running jobs, and a saved model whose
   mapper, groups or adapter change. All but the time limit were replayed on a live server. Details and models:
-  [demo/bootstrapping/FINDINGS.md](demo/bootstrapping/FINDINGS.md).
+  [demo/bootstrapping/v0.0.1/FINDINGS.md](demo/bootstrapping/v0.0.1/FINDINGS.md).
   - Bug: an unreproduced candidate became a `finding` when it was recorded as a question first, also after a replay
     that failed. `reproduced` is now a field of the candidate, next to its status, and a finding needs it
     (`core/candidates.py`, `core/project.py`).
@@ -223,7 +410,7 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
   the stage change a repeated job ran 41 live queries instead of reusing the store; it now runs 1
   (`learning/system/oracles.py`).
 - add: `start_learning` returns `stored_conflicts` (count and `next`) when the stored traces already conflict under
-  the current mapper and groups; the job still starts and stops at preflight. The view the job checks is read once,
+  the current mapper and groups; the job still starts and stops at the abstraction check. The view the job checks is read once,
   at start (`server/tools/learning.py`, `jobs/registry.py`, `jobs/job.py`).
 - change: the fixed thresholds of a job are parameters with defaults, saved in the job's params:
   `checks.counter_rounds` (3), `checks.counter_queries` (300, before 150 in a job and 300 in `diagnose_growth`; now
@@ -240,7 +427,7 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
   - Stored-trace checks no longer query, as their stage says
     (`learning/checks/pipeline.py`, `checks/equivalence.py`, `system/sul.py`).
 - change: worker isolation hands each run made one at a time to `ProjectSUL.admit`, so the run goes through the
-  on-run checks as it is made. The job no longer rebuilds the view and runs preflight a second time after the
+  on-run checks as it is made. The job no longer rebuilds the view and runs the abstraction check a second time after the
   isolation probes.
   - A conflict with stored evidence now stops the job before the concurrent rounds, and no longer claims the
     conflict was already in the stored traces (`before_first_query`).

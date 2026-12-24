@@ -3,10 +3,10 @@
 An adapter is one Python file with one ``Adapter`` subclass. Each method decorated with ``@action`` or
 ``@action(...)`` is an *abstract input*. Calling it concretizes the input (builds and sends a real request)
 and returns the raw observation, any JSON-serializable value. Otchri calls ``reset`` before each query to restore
-the target's initial state. The adapter may keep per-run concrete state (a session token, the last order id)
+the target's initial state. The adapter may keep per-query concrete state (a session token, the last order id)
 on ``self`` and must clear it in ``reset``.
 
-The adapter never abstracts outputs: it returns what it saw. Abstraction is the mapper's job, so raw observations
+The adapter never abstracts outputs: it returns what it saw. Abstraction is the mapper's experiment, so raw observations
 can be re-abstracted later without querying the system again.
 
 Parameters: an action can declare named *classes* of concrete values, ``@action(params={"qty": {"one": 1,
@@ -18,7 +18,7 @@ traces are re-abstracted, as with a mapper change.
 Parallel workers: ``start_learning(oracle={'workers': N})`` runs N copies of the adapter, each in its own
 process, and sends equivalence tests to them concurrently. ``self.worker`` (0..N-1) tells a copy which one it is:
 give each its own resources (temporary directory, account, server instance, port) so the copies cannot see each
-other. Otchri checks this before using them and stops if they interfere.
+other. Otchri checks this before using them, and goes on with one worker if they interfere.
 
 Example::
 

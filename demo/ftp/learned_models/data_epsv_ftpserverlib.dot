@@ -1,0 +1,16 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="abor / 530 => OK\neprt / 530 => OK\nepsv / 530 => OK\nlist_raw / 530 => OK\npasv / 530 => OK"];
+  s0 -> s1 [label="login_alice / 331 | 230 => OK"];
+  s1 -> s1 [label="abor / 226 => OK\nlist_raw / 550 => OK\nlogin_alice / 331 | 230 => OK"];
+  s1 -> s2 [label="eprt / 200 => OK"];
+  s1 -> s3 [label="epsv / 229 => OK\npasv / 227 => OK"];
+  s2 -> s1 [label="abor / 226 => OK\nlist_raw / 150,226 list[a.txt d out] => OK"];
+  s2 -> s2 [label="eprt / 200 => OK\nlogin_alice / 331 | 230 => OK"];
+  s2 -> s3 [label="epsv / 229 => OK\npasv / 227 => OK"];
+  s3 -> s1 [label="abor / 226 dc-closed => OK\nlist_raw / 150,226 list[a.txt d out] => OK"];
+  s3 -> s2 [label="eprt / 200 dc-closed => OK"];
+  s3 -> s3 [label="epsv / 229 dc-closed => OK\nlogin_alice / 331 | 230 => OK\npasv / 227 dc-closed => OK"];
+}

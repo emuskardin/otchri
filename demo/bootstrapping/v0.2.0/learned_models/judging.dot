@@ -1,0 +1,47 @@
+// Otchri 0.2.0 learned by Otchri: judging suspected bugs, and one judgment that follows another
+// Learned 2026-12-24T10:32:52+01:00, 14 states, 467 live queries, verified with 254 more
+// Edge labels: input / reply | suspected bugs (? = not judged, > = follows)
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="bug1 / ERR ValueError: no suspected bug bONE: project_summary(section='suspected_ | -\nbug2 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | -\njoin12 / ERR ValueError: no suspected bug bONE: project_summary(section='suspected_ | -\njoin21 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | -\nrestart / restarted | -"];
+  s0 -> s1 [label="check / holds=False found=suspected_bug | b1:?"];
+  s0 -> s2 [label="check_never / holds=False found=suspected_bug | b1:?"];
+  s1 -> s3 [label="bug1 / judged=b1:bug | b1:bug"];
+  s1 -> s1 [label="bug2 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:?\ncheck / holds=False found=suspected_bug | b1:?\njoin12 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:?\njoin21 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:?\nrestart / restarted | b1:?"];
+  s1 -> s4 [label="check_never / holds=False found=suspected_bug | b1:?,b2:?"];
+  s2 -> s5 [label="bug1 / judged=b1:bug | b1:bug"];
+  s2 -> s2 [label="bug2 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:?\ncheck_never / holds=False found=suspected_bug | b1:?\njoin12 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:?\njoin21 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:?\nrestart / restarted | b1:?"];
+  s2 -> s6 [label="check / holds=False found=suspected_bug | b1:?,b2:?"];
+  s3 -> s3 [label="bug1 / judged=b1:bug | b1:bug\nbug2 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:bug\ncheck / holds=False judged=bug found=none | b1:bug\njoin12 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:bug\njoin21 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:bug\nrestart / restarted | b1:bug"];
+  s3 -> s7 [label="check_never / holds=False found=suspected_bug | b1:bug,b2:?"];
+  s4 -> s7 [label="bug1 / judged=b1:bug | b1:bug,b2:?"];
+  s4 -> s8 [label="bug2 / judged=b2:bug | b1:?,b2:bug"];
+  s4 -> s4 [label="check / holds=False found=suspected_bug | b1:?,b2:?\ncheck_never / holds=False found=suspected_bug | b1:?,b2:?\njoin12 / ERR ValueError: bTWO has no category yet: judge it first | b1:?,b2:?\njoin21 / ERR ValueError: bONE has no category yet: judge it first | b1:?,b2:?\nrestart / restarted | b1:?,b2:?"];
+  s5 -> s5 [label="bug1 / judged=b1:bug | b1:bug\nbug2 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:bug\ncheck_never / holds=False judged=bug found=none | b1:bug\njoin12 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:bug\njoin21 / ERR ValueError: no suspected bug bTWO: project_summary(section='suspected_ | b1:bug\nrestart / restarted | b1:bug"];
+  s5 -> s9 [label="check / holds=False found=suspected_bug | b1:bug,b2:?"];
+  s6 -> s9 [label="bug1 / judged=b1:bug | b1:bug,b2:?"];
+  s6 -> s10 [label="bug2 / judged=b2:bug | b1:?,b2:bug"];
+  s6 -> s6 [label="check / holds=False found=suspected_bug | b1:?,b2:?\ncheck_never / holds=False found=suspected_bug | b1:?,b2:?\njoin12 / ERR ValueError: bTWO has no category yet: judge it first | b1:?,b2:?\njoin21 / ERR ValueError: bONE has no category yet: judge it first | b1:?,b2:?\nrestart / restarted | b1:?,b2:?"];
+  s7 -> s7 [label="bug1 / judged=b1:bug | b1:bug,b2:?\ncheck / holds=False judged=bug found=none | b1:bug,b2:?\ncheck_never / holds=False found=suspected_bug | b1:bug,b2:?\njoin12 / ERR ValueError: bTWO has no category yet: judge it first | b1:bug,b2:?\nrestart / restarted | b1:bug,b2:?"];
+  s7 -> s11 [label="bug2 / judged=b2:bug | b1:bug,b2:bug"];
+  s7 -> s12 [label="join21 / judged=b2:bug | b1:bug,b2:bug>b1"];
+  s8 -> s11 [label="bug1 / judged=b1:bug | b1:bug,b2:bug"];
+  s8 -> s8 [label="bug2 / judged=b2:bug | b1:?,b2:bug\ncheck / holds=False found=suspected_bug | b1:?,b2:bug\ncheck_never / holds=False judged=bug found=none | b1:?,b2:bug\njoin21 / ERR ValueError: bONE has no category yet: judge it first | b1:?,b2:bug\nrestart / restarted | b1:?,b2:bug"];
+  s8 -> s13 [label="join12 / judged=b1:bug | b1:bug>b2,b2:bug"];
+  s9 -> s9 [label="bug1 / judged=b1:bug | b1:bug,b2:?\ncheck / holds=False found=suspected_bug | b1:bug,b2:?\ncheck_never / holds=False judged=bug found=none | b1:bug,b2:?\njoin12 / ERR ValueError: bTWO has no category yet: judge it first | b1:bug,b2:?\nrestart / restarted | b1:bug,b2:?"];
+  s9 -> s11 [label="bug2 / judged=b2:bug | b1:bug,b2:bug"];
+  s9 -> s12 [label="join21 / judged=b2:bug | b1:bug,b2:bug>b1"];
+  s10 -> s11 [label="bug1 / judged=b1:bug | b1:bug,b2:bug"];
+  s10 -> s10 [label="bug2 / judged=b2:bug | b1:?,b2:bug\ncheck / holds=False judged=bug found=none | b1:?,b2:bug\ncheck_never / holds=False found=suspected_bug | b1:?,b2:bug\njoin21 / ERR ValueError: bONE has no category yet: judge it first | b1:?,b2:bug\nrestart / restarted | b1:?,b2:bug"];
+  s10 -> s13 [label="join12 / judged=b1:bug | b1:bug>b2,b2:bug"];
+  s11 -> s11 [label="bug1 / judged=b1:bug | b1:bug,b2:bug\nbug2 / judged=b2:bug | b1:bug,b2:bug\ncheck / holds=False judged=bug found=none | b1:bug,b2:bug\ncheck_never / holds=False judged=bug found=none | b1:bug,b2:bug\nrestart / restarted | b1:bug,b2:bug"];
+  s11 -> s13 [label="join12 / judged=b1:bug | b1:bug>b2,b2:bug"];
+  s11 -> s12 [label="join21 / judged=b2:bug | b1:bug,b2:bug>b1"];
+  s12 -> s12 [label="bug1 / judged=b1:bug | b1:bug,b2:bug>b1\ncheck / holds=False judged=bug found=none | b1:bug,b2:bug>b1\ncheck_never / holds=False judged=bug found=none | b1:bug,b2:bug>b1\njoin12 / ERR ValueError: bONE cannot be the same as itself, and bTWO follows its ju | b1:bug,b2:bug>b1\njoin21 / judged=b2:bug | b1:bug,b2:bug>b1\nrestart / restarted | b1:bug,b2:bug>b1"];
+  s12 -> s11 [label="bug2 / judged=b2:bug | b1:bug,b2:bug"];
+  s13 -> s11 [label="bug1 / judged=b1:bug | b1:bug,b2:bug"];
+  s13 -> s13 [label="bug2 / judged=b2:bug | b1:bug>b2,b2:bug\ncheck / holds=False judged=bug found=none | b1:bug>b2,b2:bug\ncheck_never / holds=False judged=bug found=none | b1:bug>b2,b2:bug\njoin12 / judged=b1:bug | b1:bug>b2,b2:bug\njoin21 / ERR ValueError: bTWO cannot be the same as itself, and bONE follows its ju | b1:bug>b2,b2:bug\nrestart / restarted | b1:bug>b2,b2:bug"];
+}

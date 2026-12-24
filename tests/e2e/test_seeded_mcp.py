@@ -85,12 +85,12 @@ def test_seeded_mealy_learns_the_reference(project, tmp_path, algorithm, seed, s
             await tool("set_input_adapter", path=str(FIXTURES / "mealy_adapter.py"), config=config)
             await tool("set_output_mapper", path=str(mapper))
             await tool("propose_scenarios", scenarios=[{"inputs": list(word)} for word in words])
-            job = await tool("start_learning", algorithm=algorithm, limits={"max_states": states},
-                             oracle={"kind": "combined", "seed": seed, "walks_per_state": 3,
-                                     "walk_len": 5, "walks_per_scenario": 0})
-            status = await tool.wait(job["job_id"])
+            experiment = await tool("start_learning", algorithm=algorithm, limits={"max_states": states},
+                                    oracle={"kind": "combined", "seed": seed, "walks_per_state": 3,
+                                            "walk_len": 5})
+            status = await tool.wait(experiment["experiment_id"])
             assert status["status"] == "done", status
-            learned = await tool("get_hypothesis", job_id=job["job_id"], format="json")
+            learned = await tool("get_hypothesis", experiment_id=experiment["experiment_id"], format="json")
             _assert_equivalent(config["initial"], config["table"], learned)
 
     anyio.run(run)
@@ -107,7 +107,7 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
     for path, outputs in zip(mappers, symbols, strict=True):
         path.write_text(f'def abstract(raw): return {outputs!r}[raw["ok"]]\n')
     operations = ["split", "split", "merge", "adapter", "adapter", "adapter", "mapper", "mapper",
-                  "run", "run", "run", "invalid_group", "invalid_word", "invalid_job"]
+                  "run", "run", "run", "invalid_group", "invalid_word", "invalid_experiment"]
     rng.shuffle(operations)
 
     async def run():
@@ -141,9 +141,9 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                         for letter in word:
                             state, ok = VAULT_TABLE[state][CONCRETE[letter]]
                             outputs.append(symbols[mapper][ok])
-                        observed = await tool("run_word", inputs=word)
+                        observed = await tool("query_sul", inputs=word)
                         assert [step["output"] for step in observed["steps"]] == outputs
-                        stored = await tool("runs", run_id=observed["run_id"])
+                        stored = await tool("queries", query_id=observed["query_id"])
                         choices = [{"code": letter.removeprefix("open(code=").removesuffix(")")}
                                    if letter.startswith("open(code=") else {} for letter in word]
                         assert [step.get("params", {}) for step in stored["steps"]] == choices
@@ -154,11 +154,11 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                         await tool("input_partitioning", split="open", groups=malformed,
                                    error="each combination must be an object")
                     case "invalid_word":
-                        await tool("run_word", inputs=["open(code=right)", f"missing_{seed}"], error="unknown input")
-                    case "invalid_job":
+                        await tool("query_sul", inputs=["open(code=right)", f"missing_{seed}"], error="unknown input")
+                    case "invalid_experiment":
                         await tool("start_learning", alphabet=[f"missing_{seed}"], algorithm=algorithm,
                                    error="unknown inputs")
-                        assert (await tool("project_summary", section="jobs"))["jobs"] == []
+                        assert (await tool("project_summary", section="experiments"))["experiments"] == []
 
                 assert (await tool("input_partitioning"))["groups"] == partitions[active]
                 used = (await tool("project_summary", section="budget"))["budget"]["used"]
@@ -168,11 +168,11 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                 "good": {"code": ["right", "right_spaced"]}, "bad": {"code": ["wrong"]},
             })
             await tool("propose_scenarios", scenarios=[{"inputs": ["open[good]", "take", "close", "take"]}])
-            job = await tool("start_learning", algorithm=algorithm,
-                             oracle={"kind": "scenarios", "seed": seed})
-            status = await tool.wait(job["job_id"])
+            experiment = await tool("start_learning", algorithm=algorithm,
+                                    oracle={"kind": "scenarios", "seed": seed})
+            status = await tool.wait(experiment["experiment_id"])
             assert status["status"] == "done", status
-            learned = await tool("get_hypothesis", job_id=job["job_id"], format="json")
+            learned = await tool("get_hypothesis", experiment_id=experiment["experiment_id"], format="json")
             table = {state: {letter: (dest, symbols[mapper][ok]) for letter, (dest, ok) in row.items()}
                      for state, row in VAULT_TABLE.items()}
             _assert_equivalent("closed", table, learned)

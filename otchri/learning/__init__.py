@@ -1,1 +1,1 @@
-"""Learning jobs, equivalence oracles, and refinement evidence."""
+"""Learning experiments, equivalence oracles, and refinement evidence."""

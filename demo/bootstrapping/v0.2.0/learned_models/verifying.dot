@@ -1,0 +1,33 @@
+// Otchri 0.2.0 learned by Otchri: a verification that is stopped or killed
+// Learned 2026-12-24T11:13:26+01:00, 10 states, 268 live queries, verified with 120 more
+// Edge labels: input / reply | experiments with their states, suspected bugs (? = not judged, > = follows)
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="check / holds=False found=suspected_bug | done2 b1:?"];
+  s0 -> s0 [label="finish / openeddone | done2 -\nkill / restarted | done2 -\nlabel_last / 2 states, inputs: fi | done2 -\nq_take / out=taken complete error=None | done2 -\nstop / done | done2 -"];
+  s0 -> s2 [label="start_verify / running | done2,running2 -"];
+  s0 -> s3 [label="verify / verified | done2,verified2 -"];
+  s1 -> s1 [label="check / holds=False found=suspected_bug | done2 b1:?\nfinish / openeddone | done2 b1:?\nkill / restarted | done2 b1:?\nlabel_last / 2 states, inputs: fi | done2 b1:?\nq_take / out=taken complete error=None | done2 b1:?\nstop / done | done2 b1:?"];
+  s1 -> s4 [label="start_verify / running | done2,running2 b1:?"];
+  s1 -> s5 [label="verify / verified | done2,verified2 b1:?"];
+  s2 -> s2 [label="check / holds=None found=not_confirmed | done2,running2 -\nlabel_last / ERR ValueError: the experiment is still running and its states can change: | done2,running2 -\nq_take / ERR ValueError: learning experiment is running and owns the target; wait o | done2,running2 -\nstart_verify / ERR ValueError: learning experiment is running and owns the target; wait o | done2,running2 -\nverify / (bounded)"];
+  s2 -> s3 [label="finish / openedverified | done2,verified2 -"];
+  s2 -> s6 [label="kill / restarted | done2,interrupted2 -"];
+  s2 -> s7 [label="stop / stopped | done2,stopped2 -"];
+  s3 -> s5 [label="check / holds=False found=suspected_bug | done2,verified2 b1:?"];
+  s3 -> s3 [label="finish / openedverified | done2,verified2 -\nkill / restarted | done2,verified2 -\nlabel_last / 2 states, inputs: fi | done2,verified2 -\nq_take / out=taken complete error=None | done2,verified2 -\nstart_verify / (bounded)\nstop / verified | done2,verified2 -\nverify / (bounded)"];
+  s4 -> s4 [label="check / holds=False found=suspected_bug | done2,running2 b1:?\nlabel_last / ERR ValueError: the experiment is still running and its states can change: | done2,running2 b1:?\nq_take / ERR ValueError: learning experiment is running and owns the target; wait o | done2,running2 b1:?\nstart_verify / ERR ValueError: learning experiment is running and owns the target; wait o | done2,running2 b1:?\nverify / (bounded)"];
+  s4 -> s5 [label="finish / openedverified | done2,verified2 b1:?"];
+  s4 -> s8 [label="kill / restarted | done2,interrupted2 b1:?"];
+  s4 -> s9 [label="stop / stopped | done2,stopped2 b1:?"];
+  s5 -> s5 [label="check / holds=False found=suspected_bug | done2,verified2 b1:?\nfinish / openedverified | done2,verified2 b1:?\nkill / restarted | done2,verified2 b1:?\nlabel_last / 2 states, inputs: fi | done2,verified2 b1:?\nq_take / out=taken complete error=None | done2,verified2 b1:?\nstart_verify / (bounded)\nstop / verified | done2,verified2 b1:?\nverify / (bounded)"];
+  s6 -> s8 [label="check / holds=False found=suspected_bug | done2,interrupted2 b1:?"];
+  s6 -> s6 [label="finish / openedinterrupted | done2,interrupted2 -\nkill / restarted | done2,interrupted2 -\nlabel_last / 2 states, inputs: fi | done2,interrupted2 -\nq_take / out=taken complete error=None | done2,interrupted2 -\nstart_verify / (bounded)\nstop / interrupted | done2,interrupted2 -\nverify / (bounded)"];
+  s7 -> s9 [label="check / holds=False found=suspected_bug | done2,stopped2 b1:?"];
+  s7 -> s7 [label="finish / openedstopped(stopped/None) | done2,stopped2 -\nkill / restarted | done2,stopped2 -\nlabel_last / 2 states, inputs: fi | done2,stopped2 -\nq_take / out=taken complete error=None | done2,stopped2 -\nstart_verify / (bounded)\nstop / stopped | done2,stopped2 -\nverify / (bounded)"];
+  s8 -> s8 [label="check / holds=False found=suspected_bug | done2,interrupted2 b1:?\nfinish / openedinterrupted | done2,interrupted2 b1:?\nkill / restarted | done2,interrupted2 b1:?\nlabel_last / 2 states, inputs: fi | done2,interrupted2 b1:?\nq_take / out=taken complete error=None | done2,interrupted2 b1:?\nstart_verify / (bounded)\nstop / interrupted | done2,interrupted2 b1:?\nverify / (bounded)"];
+  s9 -> s9 [label="check / holds=False found=suspected_bug | done2,stopped2 b1:?\nfinish / openedstopped(stopped/None) | done2,stopped2 b1:?\nkill / restarted | done2,stopped2 b1:?\nlabel_last / 2 states, inputs: fi | done2,stopped2 b1:?\nq_take / out=taken complete error=None | done2,stopped2 b1:?\nstart_verify / (bounded)\nstop / stopped | done2,stopped2 b1:?\nverify / (bounded)"];
+}

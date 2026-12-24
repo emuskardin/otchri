@@ -1,4 +1,4 @@
-"""Safety properties on models: arguments, witnesses, and the shop's two bugs."""
+"""Safety properties on models: arguments, every violation, and the shop's two bugs."""
 
 
 import pytest
@@ -18,22 +18,22 @@ DOOR = mealy("s0", [*DOOR_ROWS, ("s1", "lock", "ok", "s0")])
 BROKEN_LOCK = mealy("s0", [*DOOR_ROWS, ("s1", "lock", "ok", "s1")])
 
 
-def test_properties_find_both_bugs(shop_job):
-    # Check shop safety properties and verify witnesses for both planted bugs and the expected never verdicts.
-    learned = shop_job.model
+def test_properties_find_both_bugs(shop_experiment):
+    # Check shop safety properties and verify a violation for both planted bugs and the expected never verdicts.
+    learned = shop_experiment.model
     b1 = properties.check(learned, "absent_after", r"^(orders|add_item|checkout|pay|cancel|confirm) / 2",
                           trigger=r"^logout / 200", release=r"^login / 200")
     assert not b1["holds"]
-    word = b1["witness"]["word"]
-    assert word[:2] == ["login", "logout"] and len(word) == 3  # any authenticated action right after logout
-    assert b1["witness"]["steps"][-1]["output"].startswith("20")
+    first = b1["violations"][0]
+    assert first["word"][:2] == ["login", "logout"] and len(first["word"]) == 3  # any action right after logout
+    assert first["outputs"][-1].startswith("20")
 
     b2 = properties.check(learned, "requires", r"^confirm / 200", requires=r"^pay / 200", reset=r"^checkout / 201")
     assert not b2["holds"]
-    steps = b2["witness"]["steps"]
-    assert len(steps) == len(EXPLOIT) and steps[-1]["output"] == "200 confirmed"
-    last_checkout = max(i for i, st in enumerate(steps) if st["input"] == "checkout" and st["output"] == "201 pending")
-    assert not any(st["input"] == "pay" and st["output"] == "200 paid" for st in steps[last_checkout:])
+    steps = list(zip(b2["violations"][0]["word"], b2["violations"][0]["outputs"], strict=True))
+    assert len(steps) == len(EXPLOIT) and steps[-1] == ("confirm", "200 confirmed")
+    last_checkout = max(i for i, step in enumerate(steps) if step == ("checkout", "201 pending"))
+    assert ("pay", "200 paid") not in steps[last_checkout:]
 
     assert properties.check(learned, "never", r"/ 500")["holds"]
     assert not properties.check(learned, "never", r"^confirm / 200")["holds"]
@@ -50,19 +50,19 @@ def test_property_arguments():
 
 
 def test_requires_is_cleared_by_reset():
-    # Compare working and broken door locks and verify the witness for opening after a reset without a new key.
+    # Compare working and broken door locks and verify the word for opening after a reset without a new key.
     for model in (DOOR, BROKEN_LOCK):
         assert properties.check(model, "requires", r"^open / opened", requires=r"^key")["holds"]
     since_lock = {"requires": r"^key", "reset": r"^lock"}
     assert properties.check(DOOR, "requires", r"^open / opened", **since_lock)["holds"]
     res = properties.check(BROKEN_LOCK, "requires", r"^open / opened", **since_lock)
-    assert not res["holds"] and res["witness"]["word"] == ["key", "lock", "open"]
+    assert not res["holds"] and [violation["word"] for violation in res["violations"]] == [["key", "lock", "open"]]
 
 
 def test_absent_after_is_released():
     # Check that an open violates the armed restriction until the release action clears it.
     res = properties.check(DOOR, "absent_after", r"^open / opened", trigger=r"^key", release=r"^lock")
-    assert not res["holds"] and res["witness"]["word"] == ["key", "open"]
+    assert not res["holds"] and [violation["word"] for violation in res["violations"]] == [["key", "open"]]
     # armed by lock, released by key: an open between them would be a violation, and there is none
     assert properties.check(DOOR, "absent_after", r"^open / opened", trigger=r"^lock", release=r"^key")["holds"]
     # the monitor doubles some states; the count is of model states
@@ -70,11 +70,13 @@ def test_absent_after_is_released():
     assert res["checked_states"] == len(DOOR["states"])
 
 
-def test_never_reports_the_shortest_witness():
-    # Check that a forbidden door output has the shortest witness and that an unreachable pattern passes.
-    res = properties.check(DOOR, "never", r"opened")
-    assert res["witness"]["word"] == ["key", "open"]
-    assert [s["state"] for s in res["witness"]["steps"]] == ["s1", "s1"]
+def test_every_violation_is_listed():
+    # Forbid every ok: it breaks in each state and with each input that gives it, also after another violation, with a
+    # shortest word for each. An output that no state gives breaks nothing.
+    res = properties.check(DOOR, "never", r"/ ok$")
+    assert res["violations"] == [{"word": ["key"], "outputs": ["ok"]}, {"word": ["lock"], "outputs": ["ok"]},
+                                 {"word": ["key", "key"], "outputs": ["ok", "ok"]},
+                                 {"word": ["key", "lock"], "outputs": ["ok", "ok"]}]
     assert properties.check(DOOR, "never", r"/ boom")["holds"]
     # a pattern whose input part names no input of the model can never fire: it holds without testing anything
     renamed = properties.check(DOOR, "never", r"^unlock / opened")

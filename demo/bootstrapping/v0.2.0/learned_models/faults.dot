@@ -1,0 +1,133 @@
+// Otchri 0.2.0 learned by Otchri: a target that is down or whose worker dies
+// Learned 2026-12-24T10:29:24+01:00, 32 states, 974 live queries, verified with 427 more
+// Edge labels: input / reply | current adapter, experiments with their states, suspected bugs (? = not judged, > = follows), switches of the target
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="check / holds=False found=suspected_bug | a done2 b1:? buggy"];
+  s0 -> s2 [label="dies / world | a done2 - buggy,die"];
+  s0 -> s3 [label="down / world | a done2 - buggy,raise"];
+  s0 -> s4 [label="learn_box / done | a done2,done2 - buggy"];
+  s0 -> s0 [label="load_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 - buggy\nq_take / out=taken complete error=None | a done2 - buggy\nup / world | a done2 - buggy"];
+  s0 -> s5 [label="verify / verified | a done2,verified2 - buggy"];
+  s1 -> s1 [label="check / holds=False found=suspected_bug | a done2 b1:? buggy\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 b1:? buggy\nq_take / out=taken complete error=None | a done2 b1:? buggy\nup / world | a done2 b1:? buggy"];
+  s1 -> s6 [label="dies / world | a done2 b1:? buggy,die"];
+  s1 -> s7 [label="down / world | a done2 b1:? buggy,raise"];
+  s1 -> s8 [label="learn_box / done | a done2,done2 b1:? buggy"];
+  s1 -> s9 [label="verify / verified | a done2,verified2 b1:? buggy"];
+  s2 -> s2 [label="check / holds=None found=not_confirmed | a done2 - buggy,die\ndies / world | a done2 - buggy,die\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 - buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2 - buggy,die"];
+  s2 -> s10 [label="down / world | a done2 - buggy,die,raise"];
+  s2 -> s11 [label="learn_box / done | a done2,done2 - buggy,die"];
+  s2 -> s0 [label="up / world | a done2 - buggy"];
+  s2 -> s12 [label="verify / failed error=AdapterError: adapter worker exited during 'step'; see PATH | a done2,failed2 - buggy,die"];
+  s3 -> s3 [label="check / holds=None found=not_confirmed | a done2 - buggy,raise\ndown / world | a done2 - buggy,raise\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 - buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2 - buggy,raise"];
+  s3 -> s10 [label="dies / world | a done2 - buggy,die,raise"];
+  s3 -> s13 [label="learn_box / done | a done2,done2 - buggy,raise"];
+  s3 -> s0 [label="up / world | a done2 - buggy"];
+  s3 -> s14 [label="verify / failed error=AdapterError: RuntimeError: the target is down | a done2,failed2 - buggy,raise"];
+  s4 -> s8 [label="check / holds=False found=suspected_bug | a done2,done2 b1:? buggy"];
+  s4 -> s11 [label="dies / world | a done2,done2 - buggy,die"];
+  s4 -> s13 [label="down / world | a done2,done2 - buggy,raise"];
+  s4 -> s4 [label="learn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 - buggy\nq_take / out=taken complete error=None | a done2,done2 - buggy\nup / world | a done2,done2 - buggy\nverify / (bounded)"];
+  s5 -> s9 [label="check / holds=False found=suspected_bug | a done2,verified2 b1:? buggy"];
+  s5 -> s15 [label="dies / world | a done2,verified2 - buggy,die"];
+  s5 -> s16 [label="down / world | a done2,verified2 - buggy,raise"];
+  s5 -> s5 [label="learn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 - buggy\nq_take / out=taken complete error=None | a done2,verified2 - buggy\nup / world | a done2,verified2 - buggy\nverify / (bounded)"];
+  s6 -> s6 [label="check / holds=False found=suspected_bug | a done2 b1:? buggy,die\ndies / world | a done2 b1:? buggy,die\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 b1:? buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2 b1:? buggy,die"];
+  s6 -> s17 [label="down / world | a done2 b1:? buggy,die,raise"];
+  s6 -> s18 [label="learn_box / done | a done2,done2 b1:? buggy,die"];
+  s6 -> s1 [label="up / world | a done2 b1:? buggy"];
+  s6 -> s19 [label="verify / failed error=AdapterError: adapter worker exited during 'step'; see PATH | a done2,failed2 b1:? buggy,die"];
+  s7 -> s7 [label="check / holds=False found=suspected_bug | a done2 b1:? buggy,raise\ndown / world | a done2 b1:? buggy,raise\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 b1:? buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2 b1:? buggy,raise"];
+  s7 -> s17 [label="dies / world | a done2 b1:? buggy,die,raise"];
+  s7 -> s20 [label="learn_box / done | a done2,done2 b1:? buggy,raise"];
+  s7 -> s1 [label="up / world | a done2 b1:? buggy"];
+  s7 -> s21 [label="verify / failed error=AdapterError: RuntimeError: the target is down | a done2,failed2 b1:? buggy,raise"];
+  s8 -> s8 [label="check / holds=False found=suspected_bug | a done2,done2 b1:? buggy\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 b1:? buggy\nq_take / out=taken complete error=None | a done2,done2 b1:? buggy\nup / world | a done2,done2 b1:? buggy\nverify / (bounded)"];
+  s8 -> s18 [label="dies / world | a done2,done2 b1:? buggy,die"];
+  s8 -> s20 [label="down / world | a done2,done2 b1:? buggy,raise"];
+  s9 -> s9 [label="check / holds=False found=suspected_bug | a done2,verified2 b1:? buggy\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 b1:? buggy\nq_take / out=taken complete error=None | a done2,verified2 b1:? buggy\nup / world | a done2,verified2 b1:? buggy\nverify / (bounded)"];
+  s9 -> s22 [label="dies / world | a done2,verified2 b1:? buggy,die"];
+  s9 -> s23 [label="down / world | a done2,verified2 b1:? buggy,raise"];
+  s10 -> s10 [label="check / holds=None found=not_confirmed | a done2 - buggy,die,raise\ndies / world | a done2 - buggy,die,raise\ndown / world | a done2 - buggy,die,raise\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 - buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2 - buggy,die,raise"];
+  s10 -> s24 [label="learn_box / done | a done2,done2 - buggy,die,raise"];
+  s10 -> s0 [label="up / world | a done2 - buggy"];
+  s10 -> s25 [label="verify / failed error=AdapterError: RuntimeError: the target is down | a done2,failed2 - buggy,die,raise"];
+  s11 -> s11 [label="check / holds=None found=not_confirmed | a done2,done2 - buggy,die\ndies / world | a done2,done2 - buggy,die\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 - buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2,done2 - buggy,die\nverify / (bounded)"];
+  s11 -> s24 [label="down / world | a done2,done2 - buggy,die,raise"];
+  s11 -> s4 [label="up / world | a done2,done2 - buggy"];
+  s12 -> s12 [label="check / holds=None found=not_confirmed | a done2,failed2 - buggy,die\ndies / world | a done2,failed2 - buggy,die\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 - buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2,failed2 - buggy,die\nverify / (bounded)"];
+  s12 -> s25 [label="down / world | a done2,failed2 - buggy,die,raise"];
+  s12 -> s26 [label="up / world | a done2,failed2 - buggy"];
+  s13 -> s13 [label="check / holds=None found=not_confirmed | a done2,done2 - buggy,raise\ndown / world | a done2,done2 - buggy,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 - buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,done2 - buggy,raise\nverify / (bounded)"];
+  s13 -> s24 [label="dies / world | a done2,done2 - buggy,die,raise"];
+  s13 -> s4 [label="up / world | a done2,done2 - buggy"];
+  s14 -> s14 [label="check / holds=None found=not_confirmed | a done2,failed2 - buggy,raise\ndown / world | a done2,failed2 - buggy,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 - buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,failed2 - buggy,raise\nverify / (bounded)"];
+  s14 -> s25 [label="dies / world | a done2,failed2 - buggy,die,raise"];
+  s14 -> s26 [label="up / world | a done2,failed2 - buggy"];
+  s15 -> s15 [label="check / holds=None found=not_confirmed | a done2,verified2 - buggy,die\ndies / world | a done2,verified2 - buggy,die\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 - buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2,verified2 - buggy,die\nverify / (bounded)"];
+  s15 -> s27 [label="down / world | a done2,verified2 - buggy,die,raise"];
+  s15 -> s5 [label="up / world | a done2,verified2 - buggy"];
+  s16 -> s16 [label="check / holds=None found=not_confirmed | a done2,verified2 - buggy,raise\ndown / world | a done2,verified2 - buggy,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 - buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,verified2 - buggy,raise\nverify / (bounded)"];
+  s16 -> s27 [label="dies / world | a done2,verified2 - buggy,die,raise"];
+  s16 -> s5 [label="up / world | a done2,verified2 - buggy"];
+  s17 -> s17 [label="check / holds=False found=suspected_bug | a done2 b1:? buggy,die,raise\ndies / world | a done2 b1:? buggy,die,raise\ndown / world | a done2 b1:? buggy,die,raise\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2 b1:? buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2 b1:? buggy,die,raise"];
+  s17 -> s28 [label="learn_box / done | a done2,done2 b1:? buggy,die,raise"];
+  s17 -> s1 [label="up / world | a done2 b1:? buggy"];
+  s17 -> s29 [label="verify / failed error=AdapterError: RuntimeError: the target is down | a done2,failed2 b1:? buggy,die,raise"];
+  s18 -> s18 [label="check / holds=False found=suspected_bug | a done2,done2 b1:? buggy,die\ndies / world | a done2,done2 b1:? buggy,die\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 b1:? buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2,done2 b1:? buggy,die\nverify / (bounded)"];
+  s18 -> s28 [label="down / world | a done2,done2 b1:? buggy,die,raise"];
+  s18 -> s8 [label="up / world | a done2,done2 b1:? buggy"];
+  s19 -> s19 [label="check / holds=False found=suspected_bug | a done2,failed2 b1:? buggy,die\ndies / world | a done2,failed2 b1:? buggy,die\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 b1:? buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2,failed2 b1:? buggy,die\nverify / (bounded)"];
+  s19 -> s29 [label="down / world | a done2,failed2 b1:? buggy,die,raise"];
+  s19 -> s30 [label="up / world | a done2,failed2 b1:? buggy"];
+  s20 -> s20 [label="check / holds=False found=suspected_bug | a done2,done2 b1:? buggy,raise\ndown / world | a done2,done2 b1:? buggy,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 b1:? buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,done2 b1:? buggy,raise\nverify / (bounded)"];
+  s20 -> s28 [label="dies / world | a done2,done2 b1:? buggy,die,raise"];
+  s20 -> s8 [label="up / world | a done2,done2 b1:? buggy"];
+  s21 -> s21 [label="check / holds=False found=suspected_bug | a done2,failed2 b1:? buggy,raise\ndown / world | a done2,failed2 b1:? buggy,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 b1:? buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,failed2 b1:? buggy,raise\nverify / (bounded)"];
+  s21 -> s29 [label="dies / world | a done2,failed2 b1:? buggy,die,raise"];
+  s21 -> s30 [label="up / world | a done2,failed2 b1:? buggy"];
+  s22 -> s22 [label="check / holds=False found=suspected_bug | a done2,verified2 b1:? buggy,die\ndies / world | a done2,verified2 b1:? buggy,die\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 b1:? buggy,die\nq_take / error error=step # (take): adapter worker exited during 'step'; see PATH | a done2,verified2 b1:? buggy,die\nverify / (bounded)"];
+  s22 -> s31 [label="down / world | a done2,verified2 b1:? buggy,die,raise"];
+  s22 -> s9 [label="up / world | a done2,verified2 b1:? buggy"];
+  s23 -> s23 [label="check / holds=False found=suspected_bug | a done2,verified2 b1:? buggy,raise\ndown / world | a done2,verified2 b1:? buggy,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 b1:? buggy,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,verified2 b1:? buggy,raise\nverify / (bounded)"];
+  s23 -> s31 [label="dies / world | a done2,verified2 b1:? buggy,die,raise"];
+  s23 -> s9 [label="up / world | a done2,verified2 b1:? buggy"];
+  s24 -> s24 [label="check / holds=None found=not_confirmed | a done2,done2 - buggy,die,raise\ndies / world | a done2,done2 - buggy,die,raise\ndown / world | a done2,done2 - buggy,die,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 - buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,done2 - buggy,die,raise\nverify / (bounded)"];
+  s24 -> s4 [label="up / world | a done2,done2 - buggy"];
+  s25 -> s25 [label="check / holds=None found=not_confirmed | a done2,failed2 - buggy,die,raise\ndies / world | a done2,failed2 - buggy,die,raise\ndown / world | a done2,failed2 - buggy,die,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 - buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,failed2 - buggy,die,raise\nverify / (bounded)"];
+  s25 -> s26 [label="up / world | a done2,failed2 - buggy"];
+  s26 -> s30 [label="check / holds=False found=suspected_bug | a done2,failed2 b1:? buggy"];
+  s26 -> s12 [label="dies / world | a done2,failed2 - buggy,die"];
+  s26 -> s14 [label="down / world | a done2,failed2 - buggy,raise"];
+  s26 -> s26 [label="learn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 - buggy\nq_take / out=taken complete error=None | a done2,failed2 - buggy\nup / world | a done2,failed2 - buggy\nverify / (bounded)"];
+  s27 -> s27 [label="check / holds=None found=not_confirmed | a done2,verified2 - buggy,die,raise\ndies / world | a done2,verified2 - buggy,die,raise\ndown / world | a done2,verified2 - buggy,die,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 - buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,verified2 - buggy,die,raise\nverify / (bounded)"];
+  s27 -> s5 [label="up / world | a done2,verified2 - buggy"];
+  s28 -> s28 [label="check / holds=False found=suspected_bug | a done2,done2 b1:? buggy,die,raise\ndies / world | a done2,done2 b1:? buggy,die,raise\ndown / world | a done2,done2 b1:? buggy,die,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,done2 b1:? buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,done2 b1:? buggy,die,raise\nverify / (bounded)"];
+  s28 -> s8 [label="up / world | a done2,done2 b1:? buggy"];
+  s29 -> s29 [label="check / holds=False found=suspected_bug | a done2,failed2 b1:? buggy,die,raise\ndies / world | a done2,failed2 b1:? buggy,die,raise\ndown / world | a done2,failed2 b1:? buggy,die,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 b1:? buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,failed2 b1:? buggy,die,raise\nverify / (bounded)"];
+  s29 -> s30 [label="up / world | a done2,failed2 b1:? buggy"];
+  s30 -> s30 [label="check / holds=False found=suspected_bug | a done2,failed2 b1:? buggy\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,failed2 b1:? buggy\nq_take / out=taken complete error=None | a done2,failed2 b1:? buggy\nup / world | a done2,failed2 b1:? buggy\nverify / (bounded)"];
+  s30 -> s19 [label="dies / world | a done2,failed2 b1:? buggy,die"];
+  s30 -> s21 [label="down / world | a done2,failed2 b1:? buggy,raise"];
+  s31 -> s31 [label="check / holds=False found=suspected_bug | a done2,verified2 b1:? buggy,die,raise\ndies / world | a done2,verified2 b1:? buggy,die,raise\ndown / world | a done2,verified2 b1:? buggy,die,raise\nlearn_box / (bounded)\nload_a2 / ERR ValueError: no adapter none: project_summary(section='adapters') shows | a done2,verified2 b1:? buggy,die,raise\nq_take / error error=step # (take): RuntimeError: the target is down
+Traceback (m | a done2,verified2 b1:? buggy,die,raise\nverify / (bounded)"];
+  s31 -> s9 [label="up / world | a done2,verified2 b1:? buggy"];
+}

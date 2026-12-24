@@ -10,8 +10,8 @@ Kinds:
   absent_after  after ``trigger``, ``target`` does not happen until ``release``. A step that is ``target`` and
                 ``release`` violates it; one that is ``trigger`` and ``release`` releases.
 
-A violated property comes with its shortest witness word, ready to confirm on the system with run_word. Properties
-given to a learning job are checked on every hypothesis and confirmed on the system right away.
+A violated property comes with every place where the model breaks it: each state and input, with a shortest word. One
+word would not do, since a property can be broken in several ways, and each may be a bug of its own.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ import re
 from collections import deque
 from typing import Any
 
-from otchri.analysis.model import _backtrack, _run, model_from_dict
-from otchri.learning.heuristics.bounds import Bounds
+from otchri.analysis.model import _backtrack, model_from_dict
+from otchri.core.bounds import Bounds
 
 KINDS = ("never", "requires", "absent_after")
 PATTERNS = ("target", "requires", "reset", "trigger", "release")
@@ -68,7 +68,7 @@ def unknown_inputs(spec: dict[str, Any], inputs: list[str]) -> dict[str, str]:
     brackets, which a regular expression reads as one character of a set, where escaping them names an input.
 
     :param spec: The property's patterns by field.
-    :param inputs: The model's or job's inputs.
+    :param inputs: The model's or experiment's inputs.
     :return: The input part (or the whole pattern) of each such pattern, by field.
     """
     out = {}
@@ -134,7 +134,7 @@ def _validate(kind: str, requires: str | None, trigger: str | None) -> None:
 
 
 def parse(specs: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """Validate the properties of a learning job and give each a unique name.
+    """Validate the properties of a learning experiment and give each a unique name.
 
     :param specs: Arguments of ``check`` without the model, each with an optional ``name``.
     :return: The specifications with a name and without empty patterns.
@@ -167,9 +167,49 @@ def parse(specs: list[dict[str, Any]]) -> list[dict[str, str]]:
     return out
 
 
+class _Monitor:
+    """Follows a rule along a word, with one flag: for ``requires``, whether the prerequisite is met; for
+    ``absent_after``, whether the target is forbidden now. ``never`` does not use it."""
+
+    def __init__(self, kind: str, target: str, *, requires: str | None, reset: str | None, trigger: str | None,
+                 release: str | None):
+        """Compile the patterns of a rule (see ``check``).
+
+        :param kind: Rule type.
+        :param target: Pattern for the steps subject to the rule.
+        :param requires: Pattern that satisfies a prerequisite.
+        :param reset: Pattern that clears it.
+        :param trigger: Pattern that starts a period in which the target is forbidden.
+        :param release: Pattern that ends it.
+        """
+        self.kind = kind
+        self.is_target = _matcher(target)
+        if kind == "requires":
+            self.sets_flag, self.clears_flag = _matcher(requires), _matcher(reset)
+        else:
+            self.sets_flag, self.clears_flag = _matcher(trigger), _matcher(release)
+
+    def violated(self, label: str, flag: bool) -> bool:
+        """:return: Whether a step breaks the rule."""
+        if not self.is_target(label):
+            return False
+        if self.kind == "requires":
+            return not flag
+        return self.kind == "never" or flag
+
+    def advance(self, label: str, flag: bool) -> bool:
+        """:return: The flag after a step."""
+        if self.kind == "never":
+            return False
+        sets, clears = self.sets_flag(label), self.clears_flag(label)
+        if sets and clears:  # a step that matches both: the prerequisite is met, or the period has ended
+            return self.kind == "requires"
+        return bool(sets) or (flag and not clears)
+
+
 def check(model: dict[str, Any], kind: str, target: str, *, requires: str | None = None, reset: str | None = None,
           trigger: str | None = None, release: str | None = None, bounds: Bounds | None = None) -> dict[str, Any]:
-    """Check a safety property by exploring the machine and its monitor.
+    """Check a safety property by exploring the machine and its monitor completely.
 
     :param model: Persisted model snapshot.
     :param kind: Rule type, one of ``never``, ``requires``, or ``absent_after``.
@@ -179,41 +219,35 @@ def check(model: dict[str, Any], kind: str, target: str, *, requires: str | None
     :param trigger: Pattern that starts a period in which the target is forbidden.
     :param release: Pattern that ends the forbidden period.
     :param bounds: Limits on the inputs that reach the system, if any.
-    :return: Whether the rule holds, with a shortest witness on violation.
+    :return: Whether the rule holds. If not, ``violations``: per state, monitor flag and input that break it the
+        shortest word and its outputs, shortest first.
     """
     _validate(kind, requires, trigger)
-    is_target, is_req, is_reset = _matcher(target), _matcher(requires), _matcher(reset)
-    is_trigger, is_release = _matcher(trigger), _matcher(release)
+    monitor = _Monitor(kind, target, requires=requires, reset=reset, trigger=trigger, release=release)
     machine = model_from_dict(model)
-
-    # monitor flag: requires -> "precondition seen"; absent_after -> "armed"; never -> unused
     # A model state can represent several depths, for example after an absorbing output.
     start = (machine.initial_state, False, bounds.initial_depth if bounds else ())
     prev = {start: None}
     queue = deque([start])
+    violations: dict[tuple, dict[str, Any]] = {}
     while queue:
         node = queue.popleft()
         state, flag, depth = node
-        for a in model["inputs"]:
-            next_depth = bounds.advance(depth, a) if bounds else depth
+        for letter in model["inputs"]:
+            next_depth = bounds.advance(depth, letter) if bounds else depth
             if next_depth is None:
                 continue
-            label = f"{a} / {state.output_fun[a]}"
-            violated = is_target(label) and (kind == "never" or (kind == "requires" and not flag)
-                                             or (kind == "absent_after" and flag))
-            if violated:
-                word = _backtrack(prev, node) + [a]
-                return {"holds": False, "kind": kind, "witness": {"word": word, **_run(machine, word, start[0])}}
-            if kind == "requires":
-                nflag = True if is_req(label) else (False if is_reset(label) else flag)
-            elif kind == "absent_after":
-                nflag = False if is_release(label) else (True if is_trigger(label) else flag)
-            else:
-                nflag = False
-            nxt = (state.transitions[a], nflag, next_depth)
-            if nxt not in prev:
-                prev[nxt] = (node, a)
-                queue.append(nxt)
+            label = f"{letter} / {state.output_fun[letter]}"
+            if monitor.violated(label, flag) and (state, flag, letter) not in violations:
+                word = _backtrack(prev, node) + [letter]
+                violations[state, flag, letter] = {
+                    "word": word, "outputs": machine.compute_output_seq(machine.initial_state, word)}
+            following = (state.transitions[letter], monitor.advance(label, flag), next_depth)
+            if following not in prev:
+                prev[following] = (node, letter)
+                queue.append(following)
+    if violations:
+        return {"holds": False, "kind": kind, "violations": list(violations.values())}
     patterns = {"target": target, "requires": requires, "reset": reset, "trigger": trigger, "release": release}
     # prev holds (state, monitor flag, depth) nodes: one model state can appear more than once
     return {"holds": True, "kind": kind, "checked_states": len({node[0] for node in prev}),

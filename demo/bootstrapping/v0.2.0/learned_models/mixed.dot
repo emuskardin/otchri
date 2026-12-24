@@ -1,0 +1,63 @@
+// Otchri 0.2.0 learned by Otchri: comparing models of different adapters and mappers
+// Learned 2026-12-24T10:38:30+01:00, 20 states, 559 live queries, verified with 128 more
+// Edge labels: input / reply | current adapter, mapper, experiments with their states, suspected bugs (? = not judged, > = follows)
+// Render: dot -Tsvg FILE -o model.svg
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="check / holds=True | a fine done2 -\ncompare / ERR ValueError: compare_models needs the experiments of at least two imple | a fine done2 -\nmap_fine / ok | a fine done2 -\nrestart / restarted | a fine done2 -"];
+  s0 -> s1 [label="learn_box / done | a fine done2,done2 -"];
+  s0 -> s2 [label="load_b / valid | b fine done2 -"];
+  s0 -> s3 [label="map_coarse / ok | a coarse done2 -"];
+  s1 -> s1 [label="check / holds=True | a fine done2,done2 -\ncompare / equiv=True found=none | a fine done2,done2 -\nlearn_box / (bounded)\nmap_fine / ok | a fine done2,done2 -\nrestart / restarted | a fine done2,done2 -"];
+  s1 -> s4 [label="load_b / valid | b fine done2,done2 -"];
+  s1 -> s5 [label="map_coarse / ok | a coarse done2,done2 -"];
+  s2 -> s2 [label="check / holds=True | b fine done2 -\ncompare / ERR ValueError: compare_models needs the experiments of at least two imple | b fine done2 -\nload_b / valid | b fine done2 -\nmap_fine / ok | b fine done2 -\nrestart / restarted | b fine done2 -"];
+  s2 -> s6 [label="learn_box / done | b fine done2,done2 -"];
+  s2 -> s7 [label="map_coarse / ok | b coarse done2 -"];
+  s3 -> s3 [label="check / holds=True | a coarse done2 -\ncompare / ERR ValueError: compare_models needs the experiments of at least two imple | a coarse done2 -\nmap_coarse / ok | a coarse done2 -\nrestart / restarted | a coarse done2 -"];
+  s3 -> s8 [label="learn_box / done | a coarse done2,done2 -"];
+  s3 -> s7 [label="load_b / valid | b coarse done2 -"];
+  s3 -> s0 [label="map_fine / ok | a fine done2 -"];
+  s4 -> s4 [label="check / holds=True | b fine done2,done2 -\ncompare / equiv=True found=none | b fine done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b fine done2,done2 -\nmap_fine / ok | b fine done2,done2 -\nrestart / restarted | b fine done2,done2 -"];
+  s4 -> s9 [label="map_coarse / ok | b coarse done2,done2 -"];
+  s5 -> s5 [label="check / holds=True | a coarse done2,done2 -\ncompare / equiv=True found=none | a coarse done2,done2 -\nlearn_box / (bounded)\nmap_coarse / ok | a coarse done2,done2 -\nrestart / restarted | a coarse done2,done2 -"];
+  s5 -> s9 [label="load_b / valid | b coarse done2,done2 -"];
+  s5 -> s1 [label="map_fine / ok | a fine done2,done2 -"];
+  s6 -> s6 [label="check / holds=True | b fine done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b fine done2,done2 -\nmap_fine / ok | b fine done2,done2 -\nrestart / restarted | b fine done2,done2 -"];
+  s6 -> s10 [label="compare / equiv=False found=suspected_bug | b fine done2,done2 b1:?"];
+  s6 -> s11 [label="map_coarse / ok | b coarse done2,done2 -"];
+  s7 -> s7 [label="check / holds=True | b coarse done2 -\ncompare / ERR ValueError: compare_models needs the experiments of at least two imple | b coarse done2 -\nload_b / valid | b coarse done2 -\nmap_coarse / ok | b coarse done2 -\nrestart / restarted | b coarse done2 -"];
+  s7 -> s12 [label="learn_box / done | b coarse done2,done2 -"];
+  s7 -> s2 [label="map_fine / ok | b fine done2 -"];
+  s8 -> s8 [label="check / holds=True | a coarse done2,done2 -\ncompare / equiv=False found=not_confirmed | a coarse done2,done2 -\nlearn_box / (bounded)\nmap_coarse / ok | a coarse done2,done2 -\nrestart / restarted | a coarse done2,done2 -"];
+  s8 -> s13 [label="load_b / valid | b coarse done2,done2 -"];
+  s8 -> s14 [label="map_fine / ok | a fine done2,done2 -"];
+  s9 -> s9 [label="check / holds=True | b coarse done2,done2 -\ncompare / equiv=True found=none | b coarse done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b coarse done2,done2 -\nmap_coarse / ok | b coarse done2,done2 -\nrestart / restarted | b coarse done2,done2 -"];
+  s9 -> s4 [label="map_fine / ok | b fine done2,done2 -"];
+  s10 -> s10 [label="check / holds=True | b fine done2,done2 b1:?\ncompare / equiv=False found=suspected_bug | b fine done2,done2 b1:?\nlearn_box / (bounded)\nload_b / valid | b fine done2,done2 b1:?\nmap_fine / ok | b fine done2,done2 b1:?\nrestart / restarted | b fine done2,done2 b1:?"];
+  s10 -> s15 [label="map_coarse / ok | b coarse done2,done2 b1:?"];
+  s11 -> s11 [label="check / holds=True | b coarse done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b coarse done2,done2 -\nmap_coarse / ok | b coarse done2,done2 -\nrestart / restarted | b coarse done2,done2 -"];
+  s11 -> s15 [label="compare / equiv=False found=suspected_bug | b coarse done2,done2 b1:?"];
+  s11 -> s6 [label="map_fine / ok | b fine done2,done2 -"];
+  s12 -> s12 [label="check / holds=True | b coarse done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b coarse done2,done2 -\nmap_coarse / ok | b coarse done2,done2 -\nrestart / restarted | b coarse done2,done2 -"];
+  s12 -> s16 [label="compare / equiv=False found=suspected_bug | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?"];
+  s12 -> s17 [label="map_fine / ok | b fine done2,done2 -"];
+  s13 -> s13 [label="check / holds=True | b coarse done2,done2 -\ncompare / equiv=False found=not_confirmed | b coarse done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b coarse done2,done2 -\nmap_coarse / ok | b coarse done2,done2 -\nrestart / restarted | b coarse done2,done2 -"];
+  s13 -> s18 [label="map_fine / ok | b fine done2,done2 -"];
+  s14 -> s14 [label="check / holds=True | a fine done2,done2 -\ncompare / equiv=False found=not_confirmed | a fine done2,done2 -\nlearn_box / (bounded)\nmap_fine / ok | a fine done2,done2 -\nrestart / restarted | a fine done2,done2 -"];
+  s14 -> s18 [label="load_b / valid | b fine done2,done2 -"];
+  s14 -> s8 [label="map_coarse / ok | a coarse done2,done2 -"];
+  s15 -> s15 [label="check / holds=True | b coarse done2,done2 b1:?\ncompare / equiv=False found=suspected_bug | b coarse done2,done2 b1:?\nlearn_box / (bounded)\nload_b / valid | b coarse done2,done2 b1:?\nmap_coarse / ok | b coarse done2,done2 b1:?\nrestart / restarted | b coarse done2,done2 b1:?"];
+  s15 -> s10 [label="map_fine / ok | b fine done2,done2 b1:?"];
+  s16 -> s16 [label="check / holds=True | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?\ncompare / equiv=False found=suspected_bug | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?\nlearn_box / (bounded)\nload_b / valid | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?\nmap_coarse / ok | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?\nrestart / restarted | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?"];
+  s16 -> s19 [label="map_fine / ok | b fine done2,done2 b1:?,b2:?,b3:?,b4:?"];
+  s17 -> s17 [label="check / holds=True | b fine done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b fine done2,done2 -\nmap_fine / ok | b fine done2,done2 -\nrestart / restarted | b fine done2,done2 -"];
+  s17 -> s19 [label="compare / equiv=False found=suspected_bug | b fine done2,done2 b1:?,b2:?,b3:?,b4:?"];
+  s17 -> s12 [label="map_coarse / ok | b coarse done2,done2 -"];
+  s18 -> s18 [label="check / holds=True | b fine done2,done2 -\ncompare / equiv=False found=not_confirmed | b fine done2,done2 -\nlearn_box / (bounded)\nload_b / valid | b fine done2,done2 -\nmap_fine / ok | b fine done2,done2 -\nrestart / restarted | b fine done2,done2 -"];
+  s18 -> s13 [label="map_coarse / ok | b coarse done2,done2 -"];
+  s19 -> s19 [label="check / holds=True | b fine done2,done2 b1:?,b2:?,b3:?,b4:?\ncompare / equiv=False found=suspected_bug | b fine done2,done2 b1:?,b2:?,b3:?,b4:?\nlearn_box / (bounded)\nload_b / valid | b fine done2,done2 b1:?,b2:?,b3:?,b4:?\nmap_fine / ok | b fine done2,done2 b1:?,b2:?,b3:?,b4:?\nrestart / restarted | b fine done2,done2 b1:?,b2:?,b3:?,b4:?"];
+  s19 -> s16 [label="map_coarse / ok | b coarse done2,done2 b1:?,b2:?,b3:?,b4:?"];
+}

@@ -12,8 +12,9 @@ from typing import Any
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from otchri.core.project import Project, ProjectBusy
-from otchri.learning.jobs.registry import JobRegistry
+from otchri.core.project.project import Project
+from otchri.core.project.target import ProjectBusy
+from otchri.learning.experiments.registry import ExperimentRegistry
 from otchri.server.context import Tools
 from otchri.server.tools import abstraction, evidence, guide, learning, model
 
@@ -50,7 +51,7 @@ class StrictServer(MCPServer):
         if schema is not None:
             known = schema.get("properties", {})
             unknown = sorted(set(arguments) - set(known))
-            if unknown:  # dropped silently, a misspelled job_id would check another job's model
+            if unknown:  # dropped silently, a misspelled experiment_id would check another experiment's model
                 near = {u: m for u in unknown if (m := [k for k in sorted(known) if k.startswith(u) or u.startswith(k)]
                                                   or difflib.get_close_matches(u, known, n=1))}
                 hint = "".join(f"; for {u!r}, did you mean {' or '.join(map(repr, m))}?" for u, m in near.items())
@@ -64,7 +65,7 @@ def build_server(project: Project) -> MCPServer:
     :param project: Project shared by the tools.
     :return: The configured MCP server.
     """
-    tools = Tools(StrictServer(name="otchri", instructions=INSTRUCTIONS), project, JobRegistry(project))
+    tools = Tools(StrictServer(name="otchri", instructions=INSTRUCTIONS), project, ExperimentRegistry(project))
     for group in GROUPS:
         group.register(tools)
     return tools.server
