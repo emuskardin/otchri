@@ -21,17 +21,12 @@ unsatisfiable.
 
 Smaller observations:
 
-- `--freeze-installed` changes installed packages, against its help text. A code comment suggests that `libmamba`
-  does this on purpose for conflicting packages. No report found.
+- `--freeze-installed` changes installed packages, against its help text. No report found.
 - `rattler` removes an installed package that is not among the requested specs, although a downgrade would do. Seen
   after a rollback, or with the history file emptied by hand. Not searched upstream.
 - After a rollback, 26.11.1 records exact builds as requested, including a dependency. Not searched upstream.
 - `classic`: `update --all` can ignore a pin, or a requested version in favour of the higher channel; `remove` after a
   rollback keeps a dependency. Not searched upstream.
-
-For the first row, the cause is that `post_solve` in `conda-libmamba-solver` neuters specs against the history from
-before the command, also for names requested in it. For the third, `conda env update` runs the solver only if the file
-requests a package. A fix for each was tried on a temporary copy of 26.11.1; conda's test suite was not run.
 
 ## Experiments
 
