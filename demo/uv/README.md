@@ -54,7 +54,6 @@ name. `uv_path_adapter.py` needs uv 0.14, whose bundled build backend it uses. T
 earlier and the current version of `uv_adapter.py`.
 
 The job ids name jobs in the local Otchri project, which is not committed, and no learned models are included.
-`TODO.md` is the working list of the sessions.
 
 ## Not tested
 

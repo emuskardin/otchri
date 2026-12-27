@@ -61,4 +61,4 @@ requests a package. A fix for each was tried on a temporary copy of 26.11.1; con
 `conda_mapper.py`; `conda_channels_adapter.py` takes `root` and `solver` with `conda_channels_mapper.py`. Both need
 `bwrap`. The 26.11.1 installation was temporary and has to be installed again to repeat those runs.
 
-Experiment ids and details are in [TODO.md](TODO.md). Nothing has been reported upstream.
+Nothing has been reported upstream.
