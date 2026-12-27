@@ -15,13 +15,13 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 ## 2026-12-27
 
 - add: `demo/conda`, adapters and mappers for conda 25.5.1 and 26.11.1 with a report: pins, update flags, environment
-  files, revisions and channel priority, all against local channels. No learned models.
+  files, revisions and channel priority, all against local channels, with the learned models.
 
 ## 2026-12-24
 
 - add: `demo/uv`, adapters and mappers for uv 0.11.2 and 0.14.0 with a report: project commands and their flags, extras
-  and groups, conflicting packages, workspaces and path dependencies, all offline. No learned models. Findings are in
-  `FINDINGS.md`.
+  and groups, conflicting packages, workspaces and path dependencies, all offline, with the learned models. Findings
+  are in `FINDINGS.md`.
 - change: `start_learning(verify=...)` loads the adapter version the model was learned with, from its saved source. It was
   refused while another version was loaded: in the transactions demo, 15 of 15 calls. That version stays current. If the
   verification cannot start, the adapter from before is current again, also when its target is down. `adapter_loaded` in

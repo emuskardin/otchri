@@ -42,6 +42,9 @@ Smaller observations:
 
 `classic` 26.11.1 ran only on two channels: 10 states, the same as 25.5.1 apart from one renamed error class.
 
+The models are in [learned_models/](learned_models/), named by experiment, solver and version, for example
+`revisions_classic_25.5.1.dot`.
+
 ## How much to trust this
 
 - No model has a verify job. All passed the tests of their learning jobs.

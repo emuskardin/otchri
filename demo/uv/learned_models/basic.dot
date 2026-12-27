@@ -1,0 +1,37 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="add / ok decl=y lock=dep env=dep"];
+  s0 -> s0 [label="check / exit2 decl=n lock=none env=none\nremove / exit2 decl=n lock=none env=none"];
+  s0 -> s2 [label="edit / ok decl=y lock=none env=none"];
+  s0 -> s3 [label="lock / ok decl=n lock=empty env=none"];
+  s0 -> s4 [label="sync / ok decl=n lock=empty env=empty"];
+  s1 -> s1 [label="add / ok decl=y lock=dep env=dep\ncheck / ok decl=y lock=dep env=dep\nedit / ok decl=y lock=dep env=dep\nlock / ok decl=y lock=dep env=dep\nsync / ok decl=y lock=dep env=dep"];
+  s1 -> s4 [label="remove / ok decl=n lock=empty env=empty"];
+  s2 -> s1 [label="add / ok decl=y lock=dep env=dep\nsync / ok decl=y lock=dep env=dep"];
+  s2 -> s2 [label="check / exit2 decl=y lock=none env=none\nedit / ok decl=y lock=none env=none"];
+  s2 -> s5 [label="lock / ok decl=y lock=dep env=none"];
+  s2 -> s4 [label="remove / ok decl=n lock=empty env=empty"];
+  s3 -> s1 [label="add / ok decl=y lock=dep env=dep"];
+  s3 -> s3 [label="check / ok decl=n lock=empty env=none\nlock / ok decl=n lock=empty env=none\nremove / exit2 decl=n lock=empty env=none"];
+  s3 -> s6 [label="edit / ok decl=y lock=empty env=none"];
+  s3 -> s4 [label="sync / ok decl=n lock=empty env=empty"];
+  s4 -> s1 [label="add / ok decl=y lock=dep env=dep"];
+  s4 -> s4 [label="check / ok decl=n lock=empty env=empty\nlock / ok decl=n lock=empty env=empty\nremove / exit2 decl=n lock=empty env=empty\nsync / ok decl=n lock=empty env=empty"];
+  s4 -> s7 [label="edit / ok decl=y lock=empty env=empty"];
+  s5 -> s1 [label="add / ok decl=y lock=dep env=dep\nsync / ok decl=y lock=dep env=dep"];
+  s5 -> s5 [label="check / ok decl=y lock=dep env=none\nedit / ok decl=y lock=dep env=none\nlock / ok decl=y lock=dep env=none"];
+  s5 -> s4 [label="remove / ok decl=n lock=empty env=empty"];
+  s6 -> s1 [label="add / ok decl=y lock=dep env=dep\nsync / ok decl=y lock=dep env=dep"];
+  s6 -> s6 [label="check / exit1 decl=y lock=empty env=none\nedit / ok decl=y lock=empty env=none"];
+  s6 -> s5 [label="lock / ok decl=y lock=dep env=none"];
+  s6 -> s4 [label="remove / ok decl=n lock=empty env=empty"];
+  s7 -> s1 [label="add / ok decl=y lock=dep env=dep\nsync / ok decl=y lock=dep env=dep"];
+  s7 -> s7 [label="check / exit1 decl=y lock=empty env=empty\nedit / ok decl=y lock=empty env=empty"];
+  s7 -> s8 [label="lock / ok decl=y lock=dep env=empty"];
+  s7 -> s4 [label="remove / ok decl=n lock=empty env=empty"];
+  s8 -> s1 [label="add / ok decl=y lock=dep env=dep\nsync / ok decl=y lock=dep env=dep"];
+  s8 -> s8 [label="check / ok decl=y lock=dep env=empty\nedit / ok decl=y lock=dep env=empty\nlock / ok decl=y lock=dep env=empty"];
+  s8 -> s4 [label="remove / ok decl=n lock=empty env=empty"];
+}

@@ -1,0 +1,35 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="create / ok env={}"];
+  s0 -> s0 [label="env_remove / EnvironmentLocationNotFound env=none\ninstall_a / EnvironmentLocationNotFound env=none\ninstall_a1 / EnvironmentLocationNotFound env=none\ninstall_b / EnvironmentLocationNotFound env=none\nremove_a / EnvironmentLocationNotFound env=none\nremove_b / EnvironmentLocationNotFound env=none\nupdate_all / EnvironmentLocationNotFound env=none"];
+  s1 -> s1 [label="create / ok env={}\nremove_a / PackagesNotFoundError env={}\nremove_b / PackagesNotFoundError env={}\nupdate_all / ok env={}"];
+  s1 -> s0 [label="env_remove / ok env=none"];
+  s1 -> s2 [label="install_a / ok env={ota2,otcore2}"];
+  s1 -> s3 [label="install_a1 / ok env={ota1,otcore1}"];
+  s1 -> s4 [label="install_b / ok env={otb1,otcore1}"];
+  s2 -> s1 [label="create / ok env={}\nremove_a / ok env={}"];
+  s2 -> s0 [label="env_remove / ok env=none"];
+  s2 -> s2 [label="install_a / ok env={ota2,otcore2}\nremove_b / PackagesNotFoundError env={ota2,otcore2}\nupdate_all / ok env={ota2,otcore2}"];
+  s2 -> s3 [label="install_a1 / ok env={ota1,otcore1}"];
+  s2 -> s5 [label="install_b / ok env={ota1,otb1,otcore1}"];
+  s3 -> s1 [label="create / ok env={}\nremove_a / ok env={}"];
+  s3 -> s0 [label="env_remove / ok env=none"];
+  s3 -> s3 [label="install_a / ok env={ota1,otcore1}\ninstall_a1 / ok env={ota1,otcore1}\nremove_b / PackagesNotFoundError env={ota1,otcore1}"];
+  s3 -> s5 [label="install_b / ok env={ota1,otb1,otcore1}"];
+  s3 -> s6 [label="update_all / ok env={ota2,otcore2}"];
+  s4 -> s1 [label="create / ok env={}\nremove_b / ok env={}"];
+  s4 -> s0 [label="env_remove / ok env=none"];
+  s4 -> s5 [label="install_a / ok env={ota1,otb1,otcore1}\ninstall_a1 / ok env={ota1,otb1,otcore1}"];
+  s4 -> s4 [label="install_b / ok env={otb1,otcore1}\nremove_a / PackagesNotFoundError env={otb1,otcore1}\nupdate_all / ok env={otb1,otcore1}"];
+  s5 -> s1 [label="create / ok env={}"];
+  s5 -> s0 [label="env_remove / ok env=none"];
+  s5 -> s5 [label="install_a / ok env={ota1,otb1,otcore1}\ninstall_a1 / ok env={ota1,otb1,otcore1}\ninstall_b / ok env={ota1,otb1,otcore1}\nupdate_all / ok env={ota1,otb1,otcore1}"];
+  s5 -> s4 [label="remove_a / ok env={otb1,otcore1}"];
+  s5 -> s3 [label="remove_b / ok env={ota1,otcore1}"];
+  s6 -> s1 [label="create / ok env={}\nremove_a / ok env={}"];
+  s6 -> s0 [label="env_remove / ok env=none"];
+  s6 -> s6 [label="install_a / ok env={ota2,otcore2}\ninstall_b / LibMambaUnsatisfiableError env={ota2,otcore2}\nremove_b / PackagesNotFoundError env={ota2,otcore2}\nupdate_all / ok env={ota2,otcore2}"];
+  s6 -> s3 [label="install_a1 / ok env={ota1,otcore1}"];
+}

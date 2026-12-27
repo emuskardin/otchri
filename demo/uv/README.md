@@ -53,7 +53,9 @@ Load an adapter with `config={"uv": "/path/to/uv"}` (default: the `uv` on `PATH`
 name. `uv_path_adapter.py` needs uv 0.14, whose bundled build backend it uses. The first two experiments ran on an
 earlier and the current version of `uv_adapter.py`.
 
-The job ids name jobs in the local Otchri project, which is not committed, and no learned models are included.
+The job ids name jobs in the local Otchri project, which is not committed. The model of each learning job is in
+[learned_models/](learned_models/): `basic`, `removed_by_hand`, `flags`, `flags_0_11_2`, `flags_0_14_0`, `versions`,
+`extras`, `conflict`, `workspace`, `members`, `path_dependencies` and `path_version`, in the order of the table.
 
 ## Not tested
 
