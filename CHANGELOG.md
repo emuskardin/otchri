@@ -12,6 +12,10 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 - fix: `test_tools_end_to_end` looked for `Input mapper` in the `input_mapper` guide topic, which never has it. The
   rename had turned its check for the class name `Adapter` into prose; it checks for `InputMapper` again
   (`tests/server/test_tools.py`).
+## 2026-12-27
+
+- add: `demo/conda`, adapters and mappers for conda 25.5.1 and 26.11.1 with a report: pins, update flags, environment
+  files, revisions and channel priority, all against local channels. No learned models.
 
 ## 2026-12-24
 
