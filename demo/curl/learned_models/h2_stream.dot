@@ -1,0 +1,19 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="data_chunk / HUNG(GOAWAY(PROTOCOL_ERROR))\ndata_end / HUNG(GOAWAY(PROTOCOL_ERROR))\npush_promise / HUNG(GOAWAY(PROTOCOL_ERROR))\ntrailers_end / EXIT(1,empty,RST_STREAM(PROTOCOL_ERROR))"];
+  s0 -> s2 [label="hdr_100 / ALIVE\nhdr_103 / ALIVE"];
+  s0 -> s3 [label="hdr_200 / ALIVE"];
+  s0 -> s4 [label="hdr_204 / ALIVE"];
+  s1 -> s1 [label="data_chunk / DONE\ndata_end / DONE\nhdr_100 / DONE\nhdr_103 / DONE\nhdr_200 / DONE\nhdr_204 / DONE\npush_promise / DONE\ntrailers_end / DONE"];
+  s2 -> s1 [label="data_chunk / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\ndata_end / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\npush_promise / HUNG(GOAWAY(PROTOCOL_ERROR))\ntrailers_end / EXIT(1,empty,RST_STREAM(PROTOCOL_ERROR))"];
+  s2 -> s2 [label="hdr_100 / ALIVE\nhdr_103 / ALIVE"];
+  s2 -> s3 [label="hdr_200 / ALIVE"];
+  s2 -> s4 [label="hdr_204 / ALIVE"];
+  s3 -> s5 [label="data_chunk / ALIVE"];
+  s3 -> s1 [label="data_end / EXIT(0,body)\nhdr_100 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_103 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_200 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_204 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\npush_promise / HUNG(GOAWAY(PROTOCOL_ERROR))\ntrailers_end / EXIT(0,empty)"];
+  s4 -> s1 [label="data_chunk / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\ndata_end / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_100 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_103 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_200 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nhdr_204 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\npush_promise / HUNG(GOAWAY(PROTOCOL_ERROR))\ntrailers_end / EXIT(0,empty)"];
+  s5 -> s5 [label="data_chunk / ALIVE"];
+  s5 -> s1 [label="data_end / EXIT(0,body)\nhdr_100 / EXIT(92,body,RST_STREAM(PROTOCOL_ERROR))\nhdr_103 / EXIT(92,body,RST_STREAM(PROTOCOL_ERROR))\nhdr_200 / EXIT(92,body,RST_STREAM(PROTOCOL_ERROR))\nhdr_204 / EXIT(92,body,RST_STREAM(PROTOCOL_ERROR))\npush_promise / HUNG(GOAWAY(PROTOCOL_ERROR))\ntrailers_end / EXIT(0,body)"];
+}
