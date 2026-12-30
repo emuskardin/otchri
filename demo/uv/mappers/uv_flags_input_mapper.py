@@ -6,7 +6,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 PYPROJECT = """[project]
 name = "app"
@@ -36,7 +36,7 @@ def wheel(directory: Path, name: str, version: str) -> None:
         z.writestr(f"{info}/RECORD", f"{name}.py,,\n{info}/METADATA,,\n{info}/WHEEL,,\n{info}/RECORD,,\n")
 
 
-class Uv(Adapter):
+class Uv(InputMapper):
     def setup(self):
         self.root = Path(tempfile.mkdtemp(prefix=f"otchri-uv-{self.worker}-"))
         self.links = self.root / "links"
@@ -61,6 +61,7 @@ class Uv(Adapter):
         lock = self.project / "uv.lock"
         return {
             "declared": "otdep" in (self.project / "pyproject.toml").read_text(),
+            "bounded": "otdep>=" in (self.project / "pyproject.toml").read_text(),
             "lock": None if not lock.exists() else ("with_dep" if 'name = "otdep"' in lock.read_text() else "empty"),
             "venv": (self.project / ".venv").exists(),
             "installed": any(self.project.glob(".venv/lib/python*/site-packages/otdep-*.dist-info")),
@@ -109,3 +110,35 @@ class Uv(Adapter):
     @action(doc="uv sync")
     def sync(self):
         return self.run("sync")
+
+    @action(doc="uv add otdep --no-sync")
+    def add_no_sync(self):
+        return self.run("add", "otdep", "--no-sync")
+
+    @action(doc="uv add otdep --frozen")
+    def add_frozen(self):
+        return self.run("add", "otdep", "--frozen")
+
+    @action(doc="uv add otdep --locked")
+    def add_locked(self):
+        return self.run("add", "otdep", "--locked")
+
+    @action(doc="uv remove otdep --no-sync")
+    def remove_no_sync(self):
+        return self.run("remove", "otdep", "--no-sync")
+
+    @action(doc="uv remove otdep --frozen")
+    def remove_frozen(self):
+        return self.run("remove", "otdep", "--frozen")
+
+    @action(doc="uv remove otdep --locked")
+    def remove_locked(self):
+        return self.run("remove", "otdep", "--locked")
+
+    @action(doc="uv sync --frozen")
+    def sync_frozen(self):
+        return self.run("sync", "--frozen")
+
+    @action(doc="uv sync --locked")
+    def sync_locked(self):
+        return self.run("sync", "--locked")

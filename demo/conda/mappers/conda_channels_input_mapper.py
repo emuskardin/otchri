@@ -2,7 +2,7 @@
 
 first: ota 1.0, otcore 1.0. second: the same two, plus ota 2.0 (needs otcore 2), otcore 2.0 and otb 1.0
 (needs otcore 2).
-Sandbox as in conda_adapter.py: no network, only the adapter's temporary directory is writable.
+Sandbox as in conda_input_mapper.py: no network, only the input mapper's temporary directory is writable.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 CHANNELS = {
     "first": [("otcore", "1.0", []), ("ota", "1.0", ["otcore 1.*"])],
@@ -55,7 +55,7 @@ def package(directory: Path, name: str, version: str, depends: list) -> tuple:
                               "size": len(blob)}
 
 
-class CondaChannels(Adapter):
+class CondaChannels(InputMapper):
     def setup(self):
         self.install = Path(self.config["root"])
         self.root = Path(tempfile.mkdtemp(prefix=f"otchri-conda-{self.worker}-"))

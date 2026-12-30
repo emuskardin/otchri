@@ -1,13 +1,13 @@
-"""uv driven as a CLI: one package in an extra and a dependency group, offline, in a temporary directory."""
+"""uv driven as a CLI: one project, one dependency with two versions, offline, in a temporary directory."""
 
+import re
 import shutil
 import subprocess
 import tempfile
-import tomllib
 import zipfile
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 PYPROJECT = """[project]
 name = "app"
@@ -37,19 +37,18 @@ def wheel(directory: Path, name: str, version: str) -> None:
         z.writestr(f"{info}/RECORD", f"{name}.py,,\n{info}/METADATA,,\n{info}/WHEEL,,\n{info}/RECORD,,\n")
 
 
-class Uv(Adapter):
+class Uv(InputMapper):
     def setup(self):
         self.root = Path(tempfile.mkdtemp(prefix=f"otchri-uv-{self.worker}-"))
         self.links = self.root / "links"
-        self.links.mkdir()
-        wheel(self.links, "otdep", "1.0.0")
         self.project = self.root / "app"
         self.uv = self.config.get("uv", shutil.which("uv"))
 
     def reset(self):
-        for name in ("app", "cache", "home"):
+        for name in ("app", "cache", "home", "links"):
             shutil.rmtree(self.root / name, ignore_errors=True)
             (self.root / name).mkdir()
+        wheel(self.links, "otdep", "1.0.0")
         self.write("")
 
     def teardown(self):
@@ -59,24 +58,21 @@ class Uv(Adapter):
         (self.project / "pyproject.toml").write_text(PYPROJECT.format(deps=deps, links=self.links))
 
     def state(self):
-        def kind(table, name):
-            return "none" if name not in table else ("dep" if table[name] else "empty")
-
-        toml = tomllib.loads((self.project / "pyproject.toml").read_text())
-        path = self.project / "uv.lock"
-        lock = None
-        if path.exists():
-            app = next(p for p in tomllib.loads(path.read_text())["package"] if p["name"] == "app")
-            meta = app.get("metadata", {})
-            extras = {name: [] for name in meta.get("provides-extras", [])} | app.get("optional-dependencies", {})
-            groups = {name: [] for name in meta.get("requires-dev", {})} | app.get("dev-dependencies", {})
-            lock = {"extra": kind(extras, "x"), "group": kind(groups, "lint")}
+        toml = (self.project / "pyproject.toml").read_text()
+        spec = re.search(r'"otdep([^"]*)"', toml)
+        lock = self.project / "uv.lock"
+        locked = None
+        if lock.exists():
+            found = re.search(r'name = "otdep"\nversion = "([^"]+)"', lock.read_text())
+            locked = found.group(1) if found else "empty"
+        installed = [p.name.split("-")[1].removesuffix(".dist") for p in
+                     self.project.glob(".venv/lib/python*/site-packages/otdep-*.dist-info")]
         return {
-            "extra": kind(toml["project"].get("optional-dependencies", {}), "x"),
-            "group": kind(toml.get("dependency-groups", {}), "lint"),
-            "lock": lock,
+            "published": sorted(p.name.split("-")[1] for p in self.links.glob("*.whl")),
+            "spec": None if spec is None else spec.group(1),
+            "lock": locked,
             "venv": (self.project / ".venv").exists(),
-            "installed": any(self.project.glob(".venv/lib/python*/site-packages/otdep-*.dist-info")),
+            "installed": sorted(installed),
         }
 
     def run(self, *args):
@@ -91,38 +87,40 @@ class Uv(Adapter):
         r = subprocess.run([self.uv, *args], cwd=self.project, env=env, capture_output=True, text=True, timeout=60)
         return {"exit": r.returncode, "stderr": r.stderr[-1500:], **self.state()}
 
-    @action(doc="uv add --optional x otdep")
-    def add_extra(self):
-        return self.run('add', '--optional', 'x', 'otdep')
+    @action(doc="release otdep 2.0.0 into the local index, no uv command")
+    def publish(self):
+        wheel(self.links, "otdep", "2.0.0")
+        return {"exit": 0, "stderr": "", **self.state()}
 
-    @action(doc="uv add --group lint otdep")
-    def add_group(self):
-        return self.run('add', '--group', 'lint', 'otdep')
+    @action(doc="hand edit: require otdep>=2.0.0 in pyproject.toml, no uv command")
+    def edit_new(self):
+        self.write('"otdep>=2.0.0"')
+        return {"exit": 0, "stderr": "", **self.state()}
 
-    @action(doc="uv remove --optional x otdep")
-    def remove_extra(self):
-        return self.run('remove', '--optional', 'x', 'otdep')
+    @action(doc="uv add otdep")
+    def add(self):
+        return self.run("add", "otdep")
 
-    @action(doc="uv remove --group lint otdep")
-    def remove_group(self):
-        return self.run('remove', '--group', 'lint', 'otdep')
+    @action(doc="uv add otdep<2")
+    def add_old(self):
+        return self.run("add", "otdep<2")
+
+    @action(doc="uv remove otdep")
+    def remove(self):
+        return self.run("remove", "otdep")
 
     @action(doc="uv lock")
     def lock(self):
-        return self.run('lock')
+        return self.run("lock")
+
+    @action(doc="uv lock --upgrade")
+    def upgrade(self):
+        return self.run("lock", "--upgrade")
 
     @action(doc="uv lock --check")
     def check(self):
-        return self.run('lock', '--check')
+        return self.run("lock", "--check")
 
     @action(doc="uv sync")
     def sync(self):
-        return self.run('sync')
-
-    @action(doc="uv sync --extra x")
-    def sync_extra(self):
-        return self.run('sync', '--extra', 'x')
-
-    @action(doc="uv sync --group lint")
-    def sync_group(self):
-        return self.run('sync', '--group', 'lint')
+        return self.run("sync")

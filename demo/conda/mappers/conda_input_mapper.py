@@ -1,7 +1,7 @@
 """conda driven as a CLI: one environment and a local channel, in a sandbox without network.
 
 ota 1.0 needs otcore 1, ota 2.0 needs otcore 2 and otb 1.0 needs otcore 1. The installation given by the config's
-"root" is read-only in the sandbox; only the adapter's temporary directory can be written.
+"root" is read-only in the sandbox; only the input mapper's temporary directory can be written.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 PACKAGES = [
     ("otcore", "1.0", []),
@@ -57,7 +57,7 @@ def package(directory: Path, name: str, version: str, depends: list) -> tuple:
                               "size": len(blob)}
 
 
-class Conda(Adapter):
+class Conda(InputMapper):
     def setup(self):
         self.install = Path(self.config["root"])
         self.root = Path(tempfile.mkdtemp(prefix=f"otchri-conda-{self.worker}-"))

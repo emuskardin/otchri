@@ -10,7 +10,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 PYPROJECT = """[project]
 name = "app"
@@ -52,7 +52,7 @@ def wheel(directory: Path, name: str, version: str, requires: str | None) -> Non
         z.writestr(f"{info}/RECORD", f"{name}.py,,\n{info}/METADATA,,\n{info}/WHEEL,,\n{info}/RECORD,,\n")
 
 
-class Uv(Adapter):
+class Uv(InputMapper):
     def setup(self):
         self.root = Path(tempfile.mkdtemp(prefix=f"otchri-uv-{self.worker}-"))
         self.links = self.root / "links"

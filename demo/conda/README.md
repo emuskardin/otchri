@@ -1,8 +1,11 @@
 # conda: solving, pins, environment files, revisions and channel priority
 
-Mealy machines of `conda` used as a command-line tool, learned from 2026-12-24 to 2026-12-27. Each adapter runs `conda`
-on one environment against local channels of tiny packages, in a sandbox without network. A mapper reduces each command
+Mealy machines of `conda` used as a command-line tool, learned from 2026-12-24 to 2026-12-27. Each input mapper runs
+`conda` on one environment against local channels of tiny packages, in a sandbox without network. An output mapper reduces each command
 to its result, the installed packages and, where needed, the requested specs.
+
+**Target:** unmodified `conda` releases (BSD-3-Clause), used through their command line. The demo contains no part of
+them and no packages from a public channel; the input mappers write the packages.
 
 Versions: **25.5.1** (the Anaconda and Miniconda on this machine) and **26.11.1** (installed in a temporary directory).
 Solvers: `libmamba`, `classic` and, on 26.11.1, `rattler` (its default).
@@ -55,8 +58,8 @@ The models are in [learned_models/](learned_models/), named by experiment, solve
 
 ## Running
 
-`conda_adapter.py` takes `config={"root": "/path/to/conda", "solver": ..., "empty_env": true}` with
-`conda_mapper.py`; `conda_channels_adapter.py` takes `root` and `solver` with `conda_channels_mapper.py`. Both need
-`bwrap`. The 26.11.1 installation was temporary and has to be installed again to repeat those runs.
+The files are in [mappers/](mappers/). `conda_input_mapper.py` takes
+`config={"root": "/path/to/conda", "solver": ..., "empty_env": true}` with `conda_output_mapper.py`;
+`conda_channels_input_mapper.py` takes `root` and `solver` with `conda_channels_output_mapper.py`. Both need `bwrap`. The 26.11.1 installation was temporary and has to be installed again to repeat those runs.
 
 Nothing has been reported upstream.

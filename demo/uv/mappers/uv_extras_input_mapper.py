@@ -1,12 +1,13 @@
-"""uv driven as a CLI: one project, one dependency from a local wheel, offline, in a temporary directory."""
+"""uv driven as a CLI: one package in an extra and a dependency group, offline, in a temporary directory."""
 
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 PYPROJECT = """[project]
 name = "app"
@@ -36,7 +37,7 @@ def wheel(directory: Path, name: str, version: str) -> None:
         z.writestr(f"{info}/RECORD", f"{name}.py,,\n{info}/METADATA,,\n{info}/WHEEL,,\n{info}/RECORD,,\n")
 
 
-class Uv(Adapter):
+class Uv(InputMapper):
     def setup(self):
         self.root = Path(tempfile.mkdtemp(prefix=f"otchri-uv-{self.worker}-"))
         self.links = self.root / "links"
@@ -58,11 +59,22 @@ class Uv(Adapter):
         (self.project / "pyproject.toml").write_text(PYPROJECT.format(deps=deps, links=self.links))
 
     def state(self):
-        lock = self.project / "uv.lock"
+        def kind(table, name):
+            return "none" if name not in table else ("dep" if table[name] else "empty")
+
+        toml = tomllib.loads((self.project / "pyproject.toml").read_text())
+        path = self.project / "uv.lock"
+        lock = None
+        if path.exists():
+            app = next(p for p in tomllib.loads(path.read_text())["package"] if p["name"] == "app")
+            meta = app.get("metadata", {})
+            extras = {name: [] for name in meta.get("provides-extras", [])} | app.get("optional-dependencies", {})
+            groups = {name: [] for name in meta.get("requires-dev", {})} | app.get("dev-dependencies", {})
+            lock = {"extra": kind(extras, "x"), "group": kind(groups, "lint")}
         return {
-            "declared": "otdep" in (self.project / "pyproject.toml").read_text(),
-            "bounded": "otdep>=" in (self.project / "pyproject.toml").read_text(),
-            "lock": None if not lock.exists() else ("with_dep" if 'name = "otdep"' in lock.read_text() else "empty"),
+            "extra": kind(toml["project"].get("optional-dependencies", {}), "x"),
+            "group": kind(toml.get("dependency-groups", {}), "lint"),
+            "lock": lock,
             "venv": (self.project / ".venv").exists(),
             "installed": any(self.project.glob(".venv/lib/python*/site-packages/otdep-*.dist-info")),
         }
@@ -79,66 +91,38 @@ class Uv(Adapter):
         r = subprocess.run([self.uv, *args], cwd=self.project, env=env, capture_output=True, text=True, timeout=60)
         return {"exit": r.returncode, "stderr": r.stderr[-1500:], **self.state()}
 
-    @action(doc="uv add otdep")
-    def add(self):
-        return self.run("add", "otdep")
+    @action(doc="uv add --optional x otdep")
+    def add_extra(self):
+        return self.run('add', '--optional', 'x', 'otdep')
 
-    @action(doc="hand edit: declare otdep in pyproject.toml, no uv command")
-    def edit(self):
-        if not self.state()["declared"]:
-            self.write('"otdep>=1.0.0"')
-        return {"exit": 0, "stderr": "", **self.state()}
+    @action(doc="uv add --group lint otdep")
+    def add_group(self):
+        return self.run('add', '--group', 'lint', 'otdep')
 
-    @action(doc="hand edit: drop otdep from pyproject.toml, no uv command")
-    def unedit(self):
-        if self.state()["declared"]:
-            self.write("")
-        return {"exit": 0, "stderr": "", **self.state()}
+    @action(doc="uv remove --optional x otdep")
+    def remove_extra(self):
+        return self.run('remove', '--optional', 'x', 'otdep')
 
-    @action(doc="uv remove otdep")
-    def remove(self):
-        return self.run("remove", "otdep")
+    @action(doc="uv remove --group lint otdep")
+    def remove_group(self):
+        return self.run('remove', '--group', 'lint', 'otdep')
 
     @action(doc="uv lock")
     def lock(self):
-        return self.run("lock")
+        return self.run('lock')
 
     @action(doc="uv lock --check")
     def check(self):
-        return self.run("lock", "--check")
+        return self.run('lock', '--check')
 
     @action(doc="uv sync")
     def sync(self):
-        return self.run("sync")
+        return self.run('sync')
 
-    @action(doc="uv add otdep --no-sync")
-    def add_no_sync(self):
-        return self.run("add", "otdep", "--no-sync")
+    @action(doc="uv sync --extra x")
+    def sync_extra(self):
+        return self.run('sync', '--extra', 'x')
 
-    @action(doc="uv add otdep --frozen")
-    def add_frozen(self):
-        return self.run("add", "otdep", "--frozen")
-
-    @action(doc="uv add otdep --locked")
-    def add_locked(self):
-        return self.run("add", "otdep", "--locked")
-
-    @action(doc="uv remove otdep --no-sync")
-    def remove_no_sync(self):
-        return self.run("remove", "otdep", "--no-sync")
-
-    @action(doc="uv remove otdep --frozen")
-    def remove_frozen(self):
-        return self.run("remove", "otdep", "--frozen")
-
-    @action(doc="uv remove otdep --locked")
-    def remove_locked(self):
-        return self.run("remove", "otdep", "--locked")
-
-    @action(doc="uv sync --frozen")
-    def sync_frozen(self):
-        return self.run("sync", "--frozen")
-
-    @action(doc="uv sync --locked")
-    def sync_locked(self):
-        return self.run("sync", "--locked")
+    @action(doc="uv sync --group lint")
+    def sync_group(self):
+        return self.run('sync', '--group', 'lint')
