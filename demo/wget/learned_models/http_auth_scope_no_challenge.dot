@@ -1,0 +1,11 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="auth_basic / EXIT:6\nok / EXIT:0"];
+  s0 -> s2 [label="redir_a1_priv / REQ:A1:priv:Basic\nredir_a1_pub / REQ:A1:other:Basic\nredir_a2_port / REQ:A2_PORT:other:Basic\nredir_b_host / REQ:B_HOST:other:Basic"];
+  s1 -> s1 [label="auth_basic / DONE\nok / DONE\nredir_a1_priv / DONE\nredir_a1_pub / DONE\nredir_a2_port / DONE\nredir_b_host / DONE"];
+  s2 -> s1 [label="auth_basic / EXIT:6\nok / EXIT:0"];
+  s2 -> s3 [label="redir_a1_priv / REQ:A1:priv:Basic\nredir_a1_pub / REQ:A1:other:Basic\nredir_a2_port / REQ:A2_PORT:other:Basic\nredir_b_host / REQ:B_HOST:other:Basic"];
+  s3 -> s1 [label="auth_basic / EXIT:6\nok / EXIT:0\nredir_a1_priv / EXIT:8\nredir_a1_pub / EXIT:8\nredir_a2_port / EXIT:8\nredir_b_host / EXIT:8"];
+}

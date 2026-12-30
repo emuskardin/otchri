@@ -1,0 +1,14 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="ok_100_then_200 / EXIT:0:hello\nok_chunked / EXIT:0:hello\nok_cl / EXIT:0:hello\nok_dup_cl / EXIT:0:TRUNC(hel)\nok_eof / EXIT:0:hello"];
+  s0 -> s2 [label="redir_302 / REQ:GET:nobody:reused"];
+  s0 -> s3 [label="redir_307 / REQ:POST:body:reused"];
+  s1 -> s1 [label="ok_100_then_200 / DONE\nok_chunked / DONE\nok_cl / DONE\nok_dup_cl / DONE\nok_eof / DONE\nredir_302 / DONE\nredir_307 / DONE"];
+  s2 -> s1 [label="ok_100_then_200 / EXIT:0:hello\nok_chunked / EXIT:0:hello\nok_cl / EXIT:0:hello\nok_dup_cl / EXIT:0:TRUNC(hel)\nok_eof / EXIT:0:hello"];
+  s2 -> s4 [label="redir_302 / REQ:GET:nobody:reused\nredir_307 / REQ:GET:nobody:reused"];
+  s3 -> s1 [label="ok_100_then_200 / EXIT:0:hello\nok_chunked / EXIT:0:hello\nok_cl / EXIT:0:hello\nok_dup_cl / EXIT:0:TRUNC(hel)\nok_eof / EXIT:0:hello"];
+  s3 -> s4 [label="redir_302 / REQ:GET:nobody:reused\nredir_307 / REQ:POST:body:reused"];
+  s4 -> s1 [label="ok_100_then_200 / EXIT:0:hello\nok_chunked / EXIT:0:hello\nok_cl / EXIT:0:hello\nok_dup_cl / EXIT:0:TRUNC(hel)\nok_eof / EXIT:0:hello\nredir_302 / EXIT:8:empty\nredir_307 / EXIT:8:empty"];
+}

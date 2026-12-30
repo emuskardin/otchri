@@ -1,0 +1,16 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="http_diff_port / PLAIN|db=empty\nhttp_plain_sts / PLAIN|db=empty\nhttp_same_port / PLAIN|db=empty"];
+  s0 -> s1 [label="https_sts_clear / TLS|db=P1:0"];
+  s0 -> s2 [label="https_sts_dup / TLS|db=P1:7200"];
+  s0 -> s3 [label="https_sts_set / TLS|db=P1:3600\nhttps_untrusted_sts / TLS|db=P1:3600"];
+  s1 -> s1 [label="http_diff_port / PLAIN|db=P1:0\nhttp_plain_sts / PLAIN|db=P1:0\nhttp_same_port / PLAIN|db=P1:0\nhttps_sts_clear / TLS|db=P1:0"];
+  s1 -> s2 [label="https_sts_dup / TLS|db=P1:7200"];
+  s1 -> s3 [label="https_sts_set / TLS|db=P1:3600\nhttps_untrusted_sts / TLS|db=P1:3600"];
+  s2 -> s2 [label="http_diff_port / PLAIN|db=P1:7200\nhttp_plain_sts / PLAIN|db=P1:7200\nhttp_same_port / TLS|db=P1:7200\nhttps_sts_clear / TLS|db=P1:7200\nhttps_sts_dup / TLS|db=P1:7200"];
+  s2 -> s3 [label="https_sts_set / TLS|db=P1:3600\nhttps_untrusted_sts / TLS|db=P1:3600"];
+  s3 -> s3 [label="http_diff_port / PLAIN|db=P1:3600\nhttp_plain_sts / PLAIN|db=P1:3600\nhttp_same_port / TLS|db=P1:3600\nhttps_sts_clear / TLS|db=P1:3600\nhttps_sts_set / TLS|db=P1:3600\nhttps_untrusted_sts / TLS|db=P1:3600"];
+  s3 -> s2 [label="https_sts_dup / TLS|db=P1:7200"];
+}
