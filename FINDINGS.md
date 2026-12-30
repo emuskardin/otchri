@@ -210,3 +210,12 @@ of the 18 also affect Wget2 2.3.0 (10 are fixed in Wget2).
   RFC 1945). Also affects Wget2 2.3.0. Not filed.
 - Underspecified: plain HTTP can set and overwrite a `Secure` cookie with a non-`Secure` cookie (allowed by RFC 6265
   (2011) §5.3, disallowed by RFC 6265bis §5.6; also occurs in Wget2 2.3.0).
+
+## uv: lockfile and environment (`demo/uv/`)
+
+uv 0.11.2 and 0.14.0, models of up to 68 states.
+
+- **0.11.2: a failed `uv remove --locked` leaves `pyproject.toml` modified.** Already fixed upstream in 0.12.18:
+  https://github.com/astral-sh/uv/issues/21854
+- **`uv remove` uninstalls packages that another extra, group or workspace member still declares.** Known upstream and
+  open: https://github.com/astral-sh/uv/issues/9012 (reported there for groups).
