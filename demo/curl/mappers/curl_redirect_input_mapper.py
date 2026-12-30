@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 def _read_http_request(sock, timeout=2.0):
@@ -70,7 +70,7 @@ def _read_http_request(sock, timeout=2.0):
     }
 
 
-class CurlRedirectAdapter(Adapter):
+class CurlRedirectInputMapper(InputMapper):
     """Drives curl -L as an interactive HTTP client against local loopback origins."""
 
     def setup(self):

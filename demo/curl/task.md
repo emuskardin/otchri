@@ -2,7 +2,7 @@ Use the otchri MCP server to learn finite-state Mealy models of the system's `cu
 for behaviour that violates the HTTP specifications or `curl`'s own documentation. Start with `guide`.
 
 The target is the unmodified `curl` binary on `PATH`, run as a separate process against local loopback servers
-that your adapters start on ephemeral ports (and self-signed certificates with `-k` for HTTPS). Never touch the
+that your input mappers start on ephemeral ports (and self-signed certificates with `-k` for HTTPS). Never touch the
 network beyond `127.0.0.1`, never read or modify user configuration files, and study behaviour through `curl`'s
 public command-line and wire interfaces only.
 
@@ -50,5 +50,5 @@ properties with `check_model`, compare `-u` and `-H Authorization` with `compare
 `fuzz_values`, and judge every suspected bug with `judge_suspected_bug` citing the relevant RFC or documentation
 until `to_judge` is 0.
 
-Write your adapters and mappers in `{WORK}` using absolute paths. Report the `curl` version, every model's size
+Write your input and output mappers in `{WORK}` using absolute paths. Report the `curl` version, every model's size
 and verification count, and every confirmed violation or inconsistency with its input sequence and observed output.

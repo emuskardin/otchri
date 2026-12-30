@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import threading
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 SET_COOKIE_HTTP = {
@@ -61,7 +61,7 @@ class _CookieHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"ok")
 
 
-class CurlCookieAdapter(Adapter):
+class CurlCookieInputMapper(InputMapper):
     """Drives curl -b/-c against local HTTP and HTTPS servers to learn cookie state."""
 
     def setup(self):

@@ -4,7 +4,7 @@ import struct
 import subprocess
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 CLIENT_PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
@@ -123,7 +123,7 @@ BAD_HEADERS = {
 }
 
 
-class CurlH2StreamAdapter(Adapter):
+class CurlH2StreamInputMapper(InputMapper):
     """Drives curl --http2-prior-knowledge as an interactive HTTP/2 client."""
 
     def setup(self):

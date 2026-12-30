@@ -6,7 +6,7 @@ HTTP/1.0 vs HTTP/1.1 framing—checked them against the HTTP RFCs and `man wget`
 the real binary.
 
 **Target:** unmodified `GNU Wget 1.21.4` (`+https +digest +ntlm +psl +ssl/openssl`, Ubuntu package
-`1.21.4-1ubuntu4.6`, GPLv3+), run as a subprocess against local loopback servers on `127.0.0.1` and `127.0.0.2`
+`1.21.4-1ubuntu4.6`, GPL-3.0-or-later), run as a subprocess against local loopback servers on `127.0.0.1` and `127.0.0.2`
 on ephemeral ports. No network access beyond loopback. All 18 distinct bugs (and the 1 underspecified behaviour)
 were re-verified with `repro/repro.py` against `GNU Wget 1.25.0` (`+ssl/gnutls`, all 18 bugs still reproduce)
 and `GNU Wget2 2.3.0` (`+ssl/gnutls`, 8 of 18 still reproduce, 10 fixed).
@@ -65,9 +65,9 @@ are never sent preemptively across redirects; `Secure` cookies are not sent on H
   On `fetch_v1_trunc, cont_v2_200`, with a 5-byte local file (`AAAAA`), when an RFC 9110 server ignores `Range`
   and replies `200 OK` with a full 10-byte body (`BBBBB22222`), `wget -c` skips the first 5 bytes of the `200 OK`
   body and appends the tail (`22222`) to `AAAAA`, producing a corrupted file (`AAAAA22222`) in an absorbing trap
-  state and exiting `0`. This directly contradicts `man wget` (`-c`: *"If you use -c on a non-empty file, and the
-  server does not support continued downloading, Wget will restart the download from scratch and overwrite the
-  existing file entirely"*) and RFC 9110 §14.2.
+  state and exiting `0`. This directly contradicts `man wget` (`-c`, which states that when a server does not
+  support continued downloads on a non-empty file, Wget restarts from scratch and overwrites the existing file)
+  and RFC 9110 §14.2.
 - **`wget -N` leaves a truncated file with a fresh mtime, causing subsequent `-N` retries to `304` and exit `0`
   (`b128`).** On `fetch_v1_trunc, fetch_v1_ts`, when `wget -N` aborts mid-transfer (exit `4`, 5 of 10
   `Content-Length` bytes received), it leaves the truncated file on disk with wall-clock mtime (`> Last-Modified`).
@@ -154,16 +154,16 @@ python3 repro/repro.py
 python3 repro/repro.py --case resume_200_corrupts_file
 ```
 
-Adapters and mappers from this session:
+Input and output mappers from this session live in [mappers/](mappers):
 
-| feature | adapter | mapper |
+| feature | input mapper | output mapper |
 |---|---|---|
-| Redirects & authentication | [wget_redir_auth_adapter.py](wget_redir_auth_adapter.py) | [wget_redir_auth_mapper.py](wget_redir_auth_mapper.py) |
-| Basic auth scoping | [wget_auth_scope_adapter.py](wget_auth_scope_adapter.py) | [wget_auth_scope_mapper.py](wget_auth_scope_mapper.py) |
-| HTTPS ↔ HTTP downgrade | [wget_https_downgrade_adapter.py](wget_https_downgrade_adapter.py) | [wget_https_downgrade_mapper.py](wget_https_downgrade_mapper.py) |
-| Resume & timestamping | [wget_resume_adapter.py](wget_resume_adapter.py) | [wget_resume_mapper.py](wget_resume_mapper.py) |
-| Cookies | [wget_cookies_adapter.py](wget_cookies_adapter.py) | [wget_cookies_mapper.py](wget_cookies_mapper.py) |
-| HSTS | [wget_hsts_adapter.py](wget_hsts_adapter.py) | [wget_hsts_mapper.py](wget_hsts_mapper.py) |
-| HTTP/1.0 vs HTTP/1.1 | [wget_http_version_adapter.py](wget_http_version_adapter.py) | [wget_http_version_mapper.py](wget_http_version_mapper.py) |
+| Redirects & authentication | [wget_redir_auth_input_mapper.py](mappers/wget_redir_auth_input_mapper.py) | [wget_redir_auth_output_mapper.py](mappers/wget_redir_auth_output_mapper.py) |
+| Basic auth scoping | [wget_auth_scope_input_mapper.py](mappers/wget_auth_scope_input_mapper.py) | [wget_auth_scope_output_mapper.py](mappers/wget_auth_scope_output_mapper.py) |
+| HTTPS ↔ HTTP downgrade | [wget_https_downgrade_input_mapper.py](mappers/wget_https_downgrade_input_mapper.py) | [wget_https_downgrade_output_mapper.py](mappers/wget_https_downgrade_output_mapper.py) |
+| Resume & timestamping | [wget_resume_input_mapper.py](mappers/wget_resume_input_mapper.py) | [wget_resume_output_mapper.py](mappers/wget_resume_output_mapper.py) |
+| Cookies | [wget_cookies_input_mapper.py](mappers/wget_cookies_input_mapper.py) | [wget_cookies_output_mapper.py](mappers/wget_cookies_output_mapper.py) |
+| HSTS | [wget_hsts_input_mapper.py](mappers/wget_hsts_input_mapper.py) | [wget_hsts_output_mapper.py](mappers/wget_hsts_output_mapper.py) |
+| HTTP/1.0 vs HTTP/1.1 | [wget_http_version_input_mapper.py](mappers/wget_http_version_input_mapper.py) | [wget_http_version_output_mapper.py](mappers/wget_http_version_output_mapper.py) |
 
 [learned_models/](learned_models) holds all nine verified `.dot` models.

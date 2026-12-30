@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import threading
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 STS_HEADERS = {
@@ -52,7 +52,7 @@ class _HstsHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"ok")
 
 
-class CurlHstsAdapter(Adapter):
+class CurlHstsInputMapper(InputMapper):
     """Drives curl --hsts against local HTTP and HTTPS servers via --connect-to."""
 
     def setup(self):

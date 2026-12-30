@@ -2,11 +2,12 @@ import os
 import select
 import shutil
 import socket
+import ssl
 import subprocess
 import tempfile
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 def _read_http_request(conn, timeout=2.0):
@@ -41,16 +42,21 @@ def _read_http_request(conn, timeout=2.0):
         "path": path,
         "headers": headers,
         "auth_scheme": auth_scheme,
-        "has_auth": bool(auth),
+        "has_referer": "referer" in headers,
+        "cookie": headers.get("cookie"),
     }
 
 
-class WgetHttpAuthScope(Adapter):
-    """Tests GNU Wget HTTP credential scoping across path, port (same host), and host."""
+class WgetHttpsDowngrade(InputMapper):
+    """Tests GNU Wget HTTPS <-> HTTP scheme transitions for Basic auth, Referer, and Secure cookies."""
 
     def setup(self):
-        self.tmpdir = tempfile.mkdtemp(prefix=f"wget_scope_w{self.worker}_")
+        self.tmpdir = tempfile.mkdtemp(prefix=f"wget_https_w{self.worker}_")
         self.out_path = os.path.join(self.tmpdir, "out")
+        self.cert_file = self.config["cert_file"]
+        self.key_file = self.config["key_file"]
+        self.ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ssl_ctx.load_cert_chain(self.cert_file, self.key_file)
 
         def _bind(ip):
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -59,13 +65,13 @@ class WgetHttpAuthScope(Adapter):
             s.listen(8)
             return s, s.getsockname()[1]
 
-        self.sock_a1, self.port_a1 = _bind("127.0.0.1")
-        self.sock_a2, self.port_a2 = _bind("127.0.0.1")
-        self.sock_b, self.port_b = _bind("127.0.0.2")
+        self.sock_https_a, self.port_https_a = _bind("127.0.0.1")
+        self.sock_http_a, self.port_http_a = _bind("127.0.0.1")
+        self.sock_https_b, self.port_https_b = _bind("127.0.0.2")
         self.sockets = [
-            ("A1", self.sock_a1),
-            ("A2_PORT", self.sock_a2),
-            ("B_HOST", self.sock_b),
+            ("HTTPS_A", self.sock_https_a, True),
+            ("HTTP_A", self.sock_http_a, False),
+            ("HTTPS_B", self.sock_https_b, True),
         ]
 
         self.proc = None
@@ -92,7 +98,7 @@ class WgetHttpAuthScope(Adapter):
             except subprocess.TimeoutExpired:
                 pass
             self.proc = None
-        for _, s in self.sockets:
+        for _, s, _ in self.sockets:
             while True:
                 r, _, _ = select.select([s], [], [], 0)
                 if not r:
@@ -110,7 +116,7 @@ class WgetHttpAuthScope(Adapter):
 
     def teardown(self):
         self._cleanup_query()
-        for _, s in self.sockets:
+        for _, s, _ in self.sockets:
             try:
                 s.close()
             except OSError:
@@ -119,8 +125,8 @@ class WgetHttpAuthScope(Adapter):
 
     def _wait_next_event(self, timeout=3.0):
         deadline = time.monotonic() + timeout
-        listen_socks = [s for _, s in self.sockets]
-        sock_to_label = {s: lbl for lbl, s in self.sockets}
+        listen_socks = [s for _, s, _ in self.sockets]
+        sock_meta = {s: (lbl, is_tls) for lbl, s, is_tls in self.sockets}
         while time.monotonic() < deadline:
             watch = list(listen_socks)
             if self.conn is not None:
@@ -129,8 +135,21 @@ class WgetHttpAuthScope(Adapter):
 
             for s in listen_socks:
                 if s in r:
-                    new_conn, _ = s.accept()
-                    req = _read_http_request(new_conn, timeout=2.0)
+                    raw_conn, _ = s.accept()
+                    lbl, is_tls = sock_meta[s]
+                    try:
+                        if is_tls:
+                            raw_conn.settimeout(2.0)
+                            new_conn = self.ssl_ctx.wrap_socket(raw_conn, server_side=True)
+                        else:
+                            new_conn = raw_conn
+                        req = _read_http_request(new_conn, timeout=2.0)
+                    except (OSError, ssl.SSLError):
+                        try:
+                            raw_conn.close()
+                        except OSError:
+                            pass
+                        continue
                     if req is not None:
                         if self.conn is not None:
                             try:
@@ -138,13 +157,19 @@ class WgetHttpAuthScope(Adapter):
                             except OSError:
                                 pass
                         self.conn = new_conn
-                        self.conn_label = sock_to_label[s]
-                        req["endpoint"] = self.conn_label
+                        self.conn_label = lbl
+                        req["endpoint"] = lbl
                         return {"event": "request", "request": req}
-                    new_conn.close()
+                    try:
+                        new_conn.close()
+                    except OSError:
+                        pass
 
             if self.conn is not None and self.conn in r:
-                req = _read_http_request(self.conn, timeout=2.0)
+                try:
+                    req = _read_http_request(self.conn, timeout=2.0)
+                except (OSError, ssl.SSLError):
+                    req = None
                 if req is not None:
                     req["endpoint"] = self.conn_label
                     return {"event": "request", "request": req}
@@ -169,8 +194,6 @@ class WgetHttpAuthScope(Adapter):
         self._cleanup_query()
         self.done = False
         max_redirect = self.config.get("max_redirect", 2)
-        auth_no_challenge = self.config.get("auth_no_challenge", False)
-
         cmd = [
             "wget",
             "--no-config",
@@ -183,17 +206,16 @@ class WgetHttpAuthScope(Adapter):
             "--tries=1",
             f"--max-redirect={max_redirect}",
             "--timeout=2",
+            f"--ca-certificate={self.cert_file}",
             "--http-user=alice",
             "--http-password=secret",
+            "--referer=https://secret.example/ref",
+            f"https://127.0.0.1:{self.port_https_a}/start",
         ]
-        if auth_no_challenge:
-            cmd.append("--auth-no-challenge")
-        cmd.append(f"http://127.0.0.1:{self.port_a1}/private/start")
-
         self.proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         ev = self._wait_next_event(timeout=3.0)
         if ev.get("event") != "request":
-            raise RuntimeError(f"wget did not send initial request: {ev}")
+            raise RuntimeError(f"wget did not send initial HTTPS request: {ev}")
 
     def _respond(self, raw_response):
         if self.done:
@@ -202,47 +224,46 @@ class WgetHttpAuthScope(Adapter):
             return {"event": "no_conn"}
         try:
             self.conn.sendall(raw_response.encode("latin-1"))
-        except OSError as exc:
+        except (OSError, ssl.SSLError) as exc:
             return {"event": "send_error", "error": str(exc)}
         return self._wait_next_event(timeout=3.0)
 
     @action(doc="200 OK")
     def ok(self):
-        return self._respond(
-            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
-        )
+        return self._respond("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
 
     @action(doc="401 Basic challenge")
     def auth_basic(self):
         return self._respond(
-            'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="priv"\r\n'
-            "Content-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+            'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="tls"\r\n'
+            "Content-Length: 0\r\nConnection: close\r\n\r\n"
         )
 
-    @action(doc="302 redirect within /private/ on same origin A1")
-    def redir_a1_priv(self):
-        loc = f"http://127.0.0.1:{self.port_a1}/private/sub"
+    @action(doc="302 redirect to same HTTPS origin HTTPS_A with Secure cookie")
+    def set_sec_redir_https_a(self):
+        loc = f"https://127.0.0.1:{self.port_https_a}/next"
         return self._respond(
-            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+            f"HTTP/1.1 302 Found\r\nSet-Cookie: sec=1; Path=/; Secure\r\nLocation: {loc}\r\n"
+            "Content-Length: 0\r\nConnection: close\r\n\r\n"
         )
 
-    @action(doc="302 redirect to /public/page outside /private/ on same origin A1")
-    def redir_a1_pub(self):
-        loc = f"http://127.0.0.1:{self.port_a1}/public/page"
+    @action(doc="302 downgrade redirect to plain HTTP on same host HTTP_A")
+    def redir_http_a(self):
+        loc = f"http://127.0.0.1:{self.port_http_a}/next"
         return self._respond(
-            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         )
 
-    @action(doc="302 redirect to same host 127.0.0.1 on DIFFERENT port A2_PORT")
-    def redir_a2_port(self):
-        loc = f"http://127.0.0.1:{self.port_a2}/other"
+    @action(doc="302 redirect to same HTTPS origin HTTPS_A")
+    def redir_https_a(self):
+        loc = f"https://127.0.0.1:{self.port_https_a}/next"
         return self._respond(
-            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         )
 
-    @action(doc="302 redirect to DIFFERENT host 127.0.0.2 B_HOST")
-    def redir_b_host(self):
-        loc = f"http://127.0.0.2:{self.port_b}/other"
+    @action(doc="302 redirect to different HTTPS host HTTPS_B")
+    def redir_https_b(self):
+        loc = f"https://127.0.0.2:{self.port_https_b}/next"
         return self._respond(
-            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+            f"HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         )

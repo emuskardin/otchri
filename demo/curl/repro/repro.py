@@ -8,6 +8,7 @@ Usage: python3 repro/repro.py [--curl PATH] [--case NAME]
 """
 
 import argparse
+import contextlib
 import http.server
 import os
 import select
@@ -202,10 +203,8 @@ def _run_anyauth_sequence(challenges: list[str]) -> list[str | None]:
             auth = req.get("authorization")
             schemes.append(auth.split(" ", 1)[0] if auth else "noauth")
         if proc.poll() is None:
-            try:
+            with contextlib.suppress(OSError):
                 conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            except OSError:
-                pass
             proc.wait(timeout=3)
         conn.close()
         return schemes
@@ -243,7 +242,11 @@ def redirect_bounce_header_vs_user() -> bool:
         ctx = _make_ssl_ctx(tmp)
         port = srv.getsockname()[1]
         results = {}
-        for label, flag in [("user", ["-u", "alice:secret"]), ("header", ["-H", "Authorization: Basic YWxpY2U6c2VjcmV0"])]:
+        auth_variants = [
+            ("user", ["-u", "alice:secret"]),
+            ("header", ["-H", "Authorization: Basic YWxpY2U6c2VjcmV0"]),
+        ]
+        for label, flag in auth_variants:
             proc = subprocess.Popen(
                 [
                     CURL_BIN, "-sS", "-k", "-L", "--http1.1", "--no-alpn", *flag, "-d", "k=v",
@@ -255,10 +258,16 @@ def redirect_bounce_header_vs_user() -> bool:
             )
             c1 = ctx.wrap_socket(srv.accept()[0], server_side=True)
             _read_http1(c1)
-            c1.sendall(f"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://b.example:{port}/b\r\nContent-Length: 0\r\n\r\n".encode())
+            c1.sendall(
+                f"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://b.example:{port}/b\r\n"
+                "Content-Length: 0\r\n\r\n".encode()
+            )
             c2 = ctx.wrap_socket(srv.accept()[0], server_side=True)
             _read_http1(c2)
-            c2.sendall(f"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://a.example:{port}/back\r\nContent-Length: 0\r\n\r\n".encode())
+            c2.sendall(
+                f"HTTP/1.1 307 Temporary Redirect\r\nLocation: https://a.example:{port}/back\r\n"
+                "Content-Length: 0\r\n\r\n".encode()
+            )
             req3 = _read_http1(c1)
             c1.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
             proc.wait(timeout=3)
@@ -333,8 +342,10 @@ def cookie_leave_secure_alone_bypass() -> bool:
         print(f"    HTTPS /p/check after HTTP Domain+Path=/: {got_dom!r}; after HTTP Path=/: {got_root!r}")
         return got_dom == "c=https_sec; c=http_dom" and got_root == "c=https_sec; c=http_root"
     finally:
-        http_s.shutdown(); http_s.server_close()
-        https_s.shutdown(); https_s.server_close()
+        http_s.shutdown()
+        http_s.server_close()
+        https_s.shutdown()
+        https_s.server_close()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -345,23 +356,35 @@ def cookie_max_age_invalid_persists() -> bool:
     try:
         p_http = http_s.server_address[1]
         got = {}
-        for label, sc in [("trail", "c=val_trail; Path=/p; Max-Age=3600abc"), ("plus", "c=val_plus; Path=/p; Max-Age=+3600")]:
+        cases = [
+            ("trail", "c=val_trail; Path=/p; Max-Age=3600abc"),
+            ("plus", "c=val_plus; Path=/p; Max-Age=+3600"),
+        ]
+        for label, sc in cases:
             jar = os.path.join(tmp, f"{label}.txt")
             http_s.next_sc = sc
             subprocess.run(
-                [CURL_BIN, "-sS", "--http1.1", "-b", jar, "-c", jar, "--resolve", f"a.example:{p_http}:127.0.0.1", f"http://a.example:{p_http}/p/set"],
+                [
+                    CURL_BIN, "-sS", "--http1.1", "-b", jar, "-c", jar,
+                    "--resolve", f"a.example:{p_http}:127.0.0.1", f"http://a.example:{p_http}/p/set",
+                ],
                 check=True, stdout=subprocess.DEVNULL,
             )
             subprocess.run(
-                [CURL_BIN, "-sS", "--http1.1", "-j", "-b", jar, "-c", jar, "--resolve", f"a.example:{p_http}:127.0.0.1", f"http://a.example:{p_http}/p/check"],
+                [
+                    CURL_BIN, "-sS", "--http1.1", "-j", "-b", jar, "-c", jar,
+                    "--resolve", f"a.example:{p_http}:127.0.0.1", f"http://a.example:{p_http}/p/check",
+                ],
                 check=True, stdout=subprocess.DEVNULL,
             )
             got[label] = http_s.last_cookie
         print(f"    survived -j: Max-Age=3600abc -> {got['trail']!r}, Max-Age=+3600 -> {got['plus']!r}")
         return got["trail"] == "c=val_trail" and got["plus"] == "c=val_plus"
     finally:
-        http_s.shutdown(); http_s.server_close()
-        https_s.shutdown(); https_s.server_close()
+        http_s.shutdown()
+        http_s.server_close()
+        https_s.shutdown()
+        https_s.server_close()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -410,8 +433,10 @@ def _hsts_test(sts_header: str, check_url: str) -> str:
         subprocess.run(common + [check_url], check=True, stdout=subprocess.DEVNULL)
         return https_s.hit or http_s.hit or "none"
     finally:
-        http_s.shutdown(); http_s.server_close()
-        https_s.shutdown(); https_s.server_close()
+        http_s.shutdown()
+        http_s.server_close()
+        https_s.shutdown()
+        https_s.server_close()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -451,7 +476,7 @@ def hsts_comma_separated() -> bool:
 
 
 def h2_hang_after_goaway() -> bool:
-    """b97: HTTP/2 client sends GOAWAY(PROTOCOL_ERROR) on DATA before HEADERS and hangs without closing TCP (RFC 9113 §5.4.1)."""
+    """b97: HTTP/2 sends GOAWAY(PROTOCOL_ERROR) on DATA before HEADERS and hangs without closing TCP."""
     srv = _listen()
     try:
         port = srv.getsockname()[1]
@@ -471,8 +496,12 @@ def h2_hang_after_goaway() -> bool:
         if r:
             closed = conn.recv(4096) == b""
         still_running = proc.poll() is None
-        print(f"    sent GOAWAY(PROTOCOL_ERROR)={got_goaway}, closed_tcp={closed}, still_running_after_400ms={still_running}")
-        proc.kill(); proc.wait()
+        print(
+            f"    sent GOAWAY(PROTOCOL_ERROR)={got_goaway}, "
+            f"closed_tcp={closed}, still_running_after_400ms={still_running}"
+        )
+        proc.kill()
+        proc.wait()
         conn.close()
         return got_goaway and not closed and still_running
     finally:
@@ -480,7 +509,7 @@ def h2_hang_after_goaway() -> bool:
 
 
 def h2_post_retried_after_200_http11_req() -> bool:
-    """b104: POST over TLS ALPN h2 receiving 200 HEADERS then RST_STREAM(HTTP_1_1_REQUIRED) retries POST over HTTP/1.1 (RFC 9113 §8.7)."""
+    """b104: POST over h2 receiving 200 HEADERS then HTTP_1_1_REQUIRED retries POST over HTTP/1.1 (RFC 9113 §8.7)."""
     tmp = tempfile.mkdtemp(prefix="repro-curl-")
     srv = _listen()
     try:
@@ -508,9 +537,12 @@ def h2_post_retried_after_200_http11_req() -> bool:
         req2 = _read_http1(c2)
         c2.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nh1ok")
         out, _ = proc.communicate(timeout=3)
-        c1.close(); c2.close()
-        print(f"    2nd connection ALPN={alpn2!r}, method={(req2 or {}).get('_method')!r}, body={(req2 or {}).get('_body')!r}, rc={proc.returncode}")
-        return alpn2 == "http/1.1" and (req2 or {}).get("_method") == "POST" and (req2 or {}).get("_body") == "k=v" and proc.returncode == 0
+        c1.close()
+        c2.close()
+        method2 = (req2 or {}).get("_method")
+        body2 = (req2 or {}).get("_body")
+        print(f"    2nd connection ALPN={alpn2!r}, method={method2!r}, body={body2!r}, rc={proc.returncode}")
+        return alpn2 == "http/1.1" and method2 == "POST" and body2 == "k=v" and proc.returncode == 0
     finally:
         srv.close()
         shutil.rmtree(tmp, ignore_errors=True)
@@ -538,14 +570,15 @@ def h2c_upgrade_ignores_protocol() -> bool:
             data = b""
         sent_preface = data.startswith(CLIENT_PREFACE)
         if sent_preface:
-            try:
-                conn.sendall(_h2_frame(0x4, 0x1, 0, b"") + _h2_frame(0x1, 0x5, 1, _encode_headers([(":status", "200")])))
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                conn.sendall(
+                    _h2_frame(0x4, 0x1, 0, b"") + _h2_frame(0x1, 0x5, 1, _encode_headers([(":status", "200")]))
+                )
         try:
             proc.wait(timeout=1.5)
         except subprocess.TimeoutExpired:
-            proc.kill(); proc.wait()
+            proc.kill()
+            proc.wait()
         conn.close()
         print(f"    sent HTTP/2 preface on 'Upgrade: foo'={sent_preface}, exit_code={proc.returncode}")
         return sent_preface and proc.returncode == 0

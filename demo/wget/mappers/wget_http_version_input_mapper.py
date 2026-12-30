@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 def _read_http_request(conn, timeout=2.0):
@@ -43,7 +43,7 @@ def _read_http_request(conn, timeout=2.0):
     }
 
 
-class WgetHttpVersion(Adapter):
+class WgetHttpVersion(InputMapper):
     """Tests GNU Wget against HTTP/1.0 vs HTTP/1.1 responses (framing, redirects, persistence)."""
 
     def setup(self):
@@ -230,7 +230,7 @@ class WgetHttpVersion(Adapter):
             close_after=False,
         )
 
-    @action(doc="307 Temporary Redirect to /next without Connection header (tests persistence default and POST preservation)")
+    @action(doc="307 Temporary Redirect to /next without Connection header (persistence and POST preservation)")
     def redir_307(self):
         loc = f"http://127.0.0.1:{self.port}/next"
         return self._respond(

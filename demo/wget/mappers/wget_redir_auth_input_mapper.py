@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 def _read_http_request(conn, timeout=2.0):
@@ -54,7 +54,7 @@ def _read_http_request(conn, timeout=2.0):
     }
 
 
-class WgetHttpRedirAuth(Adapter):
+class WgetHttpRedirAuth(InputMapper):
     """Drives GNU Wget as an HTTP client against two local origins (Host A and Host B)."""
 
     def setup(self):

@@ -5,10 +5,10 @@ import subprocess
 import tempfile
 import threading
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
-class WgetHttpCookies(Adapter):
+class WgetHttpCookies(InputMapper):
     """Drives GNU Wget cookie jar (--load-cookies / --save-cookies / --keep-session-cookies) over HTTP."""
 
     def setup(self):
@@ -122,11 +122,11 @@ class WgetHttpCookies(Adapter):
     def set_path_a(self):
         return self._request("/a", "k=v1; Path=/a")
 
-    @action(doc="GET /a with Set-Cookie: k=v2; Path=/a; Expires=1970; Max-Age=3600 (Max-Age must win per RFC 6265 §5.3)")
+    @action(doc="GET /a with Expires=1970; Max-Age=3600 (Max-Age must win per RFC 6265 §5.3)")
     def set_maxage_vs_exp(self):
         return self._request("/a", "k=v2; Path=/a; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=3600")
 
-    @action(doc="GET /a/page with Set-Cookie: k=v3; Path=other (relative Path must use default-path /a per RFC 6265 §5.2.4)")
+    @action(doc="GET /a/page with Path=other (relative Path must use default-path /a per RFC 6265 §5.2.4)")
     def set_rel_path(self):
         return self._request("/a/page", "k=v3; Path=other")
 

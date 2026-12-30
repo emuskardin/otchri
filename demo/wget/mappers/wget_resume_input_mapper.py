@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import threading
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 V1_BODY = b"AAAAA11111"
 V1_LM = "Mon, 01 Jan 2024 00:00:00 GMT"
@@ -50,7 +50,7 @@ def _ims_not_modified(ims_hdr, lm_dt):
     return ims_dt >= lm_dt
 
 
-class WgetHttpResume(Adapter):
+class WgetHttpResume(InputMapper):
     """Drives repeated GNU Wget -c / -N downloads against RFC 9110 compliant HTTP servers."""
 
     def setup(self):

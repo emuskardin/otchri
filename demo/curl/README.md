@@ -114,15 +114,15 @@ python3 repro/repro.py
 python3 repro/repro.py --case h2_hang_after_goaway
 ```
 
-Adapters and mappers from this session:
+Input and output mappers from this session live in [mappers/](mappers):
 
-| feature | adapter | mapper |
+| feature | input mapper | output mapper |
 |---|---|---|
-| Redirects & authentication | [curl_redirect_adapter.py](curl_redirect_adapter.py) | [curl_redirect_mapper.py](curl_redirect_mapper.py) |
-| Cookies | [curl_cookie_adapter.py](curl_cookie_adapter.py) | [curl_cookie_mapper.py](curl_cookie_mapper.py) |
-| HSTS | [curl_hsts_adapter.py](curl_hsts_adapter.py) | [curl_hsts_mapper.py](curl_hsts_mapper.py) |
-| HTTP/2 stream framing | [curl_h2_stream_adapter.py](curl_h2_stream_adapter.py) | [curl_h2_stream_mapper.py](curl_h2_stream_mapper.py) |
-| HTTP/2 TLS ALPN `h2` retries & headers | [curl_h2_conn_adapter.py](curl_h2_conn_adapter.py) | [curl_h2_stream_mapper.py](curl_h2_stream_mapper.py) |
-| HTTP/2 `h2c` upgrade & redirects | [curl_h2c_upgrade_adapter.py](curl_h2c_upgrade_adapter.py) | [curl_h2c_upgrade_mapper.py](curl_h2c_upgrade_mapper.py) |
+| Redirects & authentication | [curl_redirect_input_mapper.py](mappers/curl_redirect_input_mapper.py) | [curl_redirect_output_mapper.py](mappers/curl_redirect_output_mapper.py) |
+| Cookies | [curl_cookie_input_mapper.py](mappers/curl_cookie_input_mapper.py) | [curl_cookie_output_mapper.py](mappers/curl_cookie_output_mapper.py) |
+| HSTS | [curl_hsts_input_mapper.py](mappers/curl_hsts_input_mapper.py) | [curl_hsts_output_mapper.py](mappers/curl_hsts_output_mapper.py) |
+| HTTP/2 stream framing | [curl_h2_stream_input_mapper.py](mappers/curl_h2_stream_input_mapper.py) | [curl_h2_stream_output_mapper.py](mappers/curl_h2_stream_output_mapper.py) |
+| HTTP/2 TLS ALPN `h2` retries & headers | [curl_h2_conn_input_mapper.py](mappers/curl_h2_conn_input_mapper.py) | [curl_h2_stream_output_mapper.py](mappers/curl_h2_stream_output_mapper.py) |
+| HTTP/2 `h2c` upgrade & redirects | [curl_h2c_upgrade_input_mapper.py](mappers/curl_h2c_upgrade_input_mapper.py) | [curl_h2c_upgrade_output_mapper.py](mappers/curl_h2c_upgrade_output_mapper.py) |
 
 [learned_models/](learned_models) holds all eight verified `.dot` models.

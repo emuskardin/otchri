@@ -2,7 +2,7 @@ Use the otchri MCP server to learn finite-state Mealy models of the system's `wg
 for behaviour that violates the HTTP specifications or `wget`'s own documentation. Start with `guide`.
 
 The target is the unmodified `wget` binary on `PATH`, run as a separate process against local loopback servers
-that your adapters start on ephemeral ports on `127.0.0.1` and `127.0.0.2` (with a local self-signed CA
+that your input mappers start on ephemeral ports on `127.0.0.1` and `127.0.0.2` (with a local self-signed CA
 certificate passed via `--ca-certificate` for HTTPS). Never touch the network beyond loopback, never read or
 modify user configuration files (`--no-config --no-netrc --no-proxy`), and study behaviour through `wget`'s
 public command-line and wire interfaces only.

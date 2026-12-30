@@ -10,7 +10,6 @@ Usage: python3 repro/repro.py [--wget PATH] [--case NAME]
 import argparse
 import os
 import select
-import shutil
 import socket
 import ssl
 import subprocess
@@ -292,10 +291,23 @@ def basic_auth_persists_after_digest() -> bool:
 
     def srv():
         responses = [
-            'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="r"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
-            f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{p}/n1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-            'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Digest realm="r", nonce="deadbeef", qop="auth", algorithm=MD5\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
-            f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{p}/n2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            (
+                'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="r"\r\n'
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+            (
+                f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{p}/n1\r\n"
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+            (
+                'HTTP/1.1 401 Unauthorized\r\n'
+                'WWW-Authenticate: Digest realm="r", nonce="deadbeef", qop="auth", algorithm=MD5\r\n'
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
+            (
+                f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{p}/n2\r\n"
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"
+            ),
             "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
         ]
         for resp in responses:
@@ -478,7 +490,10 @@ def resume_timestamping_ims_304_exit0() -> bool:
         )
         t.join(timeout=3)
         s.close()
-        body = open(fp, "rb").read() if os.path.exists(fp) else b""
+        body = b""
+        if os.path.exists(fp):
+            with open(fp, "rb") as f:
+                body = f.read()
     has_both = bool(hdrs_seen and "if-modified-since" in hdrs_seen[0] and "range" in hdrs_seen[0])
     print(f"    sent_both_ims_and_range={has_both}, rc={proc.returncode}, file={body!r}")
     return has_both and proc.returncode == 0 and body == b"AAAAA"
@@ -599,7 +614,8 @@ def _hsts_req(
     t.join(timeout=3)
     entries = []
     if os.path.exists(hsts_path):
-        entries = [l for l in open(hsts_path, encoding="latin-1").read().splitlines() if l and not l.startswith("#")]
+        with open(hsts_path, encoding="latin-1") as f:
+            entries = [line for line in f.read().splitlines() if line and not line.startswith("#")]
     return (tr[0] if tr else "NONE"), entries
 
 
@@ -711,7 +727,10 @@ def http_duplicate_content_length_truncates() -> bool:
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "o")
         proc = subprocess.run(_base_cmd(out) + [f"http://127.0.0.1:{p}/f"], timeout=5)
-        body = open(out, "rb").read() if os.path.exists(out) else b""
+        body = b""
+        if os.path.exists(out):
+            with open(out, "rb") as f:
+                body = f.read()
     t.join(timeout=3)
     s.close()
     print(f"    rc={proc.returncode}, saved={body!r} (expected non-zero exit)")
@@ -766,7 +785,10 @@ def http10_chunked_decoded() -> bool:
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "o")
         proc = subprocess.run(_base_cmd(out) + [f"http://127.0.0.1:{p}/f"], timeout=5)
-        body = open(out, "rb").read() if os.path.exists(out) else b""
+        body = b""
+        if os.path.exists(out):
+            with open(out, "rb") as f:
+                body = f.read()
     t.join(timeout=3)
     s.close()
     print(f"    HTTP/1.0 chunked rc={proc.returncode}, saved={body!r}")

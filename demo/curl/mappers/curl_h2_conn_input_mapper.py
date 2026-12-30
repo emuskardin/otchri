@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 CLIENT_PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
@@ -124,7 +124,7 @@ EDGE_CASES = [
 ]
 
 
-class CurlH2ConnAdapter(Adapter):
+class CurlH2ConnInputMapper(InputMapper):
     """Drives curl HTTP/2 (TLS ALPN h2 or prior-knowledge, GET or POST) for connection/retry/edge tests."""
 
     def setup(self):
@@ -489,23 +489,38 @@ class CurlH2ConnAdapter(Adapter):
             frame = _build_frame(0xFF, 0, sid, b"abcd")
         elif kind == "hdr_ctl_nul":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("x-b", "a\x00b")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("x-b", "a\x00b")]),
             )
         elif kind == "hdr_ctl_cr":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("x-b", "a\rb")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("x-b", "a\rb")]),
             )
         elif kind == "hdr_lead_space":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("x-b", " val")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("x-b", " val")]),
             )
         elif kind == "hdr_trail_space":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("x-b", "val ")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("x-b", "val ")]),
             )
         elif kind == "hdr_empty_name":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("", "val")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("", "val")]),
             )
         elif kind == "hdr_status_099":
             frame = _build_frame(
@@ -517,11 +532,17 @@ class CurlH2ConnAdapter(Adapter):
             )
         elif kind == "hdr_te_trailers":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("te", "trailers")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("te", "trailers")]),
             )
         elif kind == "hdr_transfer_enc":
             frame = _build_frame(
-                FTYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, sid, _encode_headers([(":status", "200"), ("transfer-encoding", "chunked")])
+                FTYPE_HEADERS,
+                FLAG_END_HEADERS | FLAG_END_STREAM,
+                sid,
+                _encode_headers([(":status", "200"), ("transfer-encoding", "chunked")]),
             )
         else:
             raise ValueError(kind)

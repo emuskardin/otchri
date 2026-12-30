@@ -4,7 +4,7 @@ import struct
 import subprocess
 import time
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 CLIENT_PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
@@ -55,7 +55,7 @@ def _build_frame(ftype, flags, stream_id, payload=b""):
     return hdr + payload
 
 
-class CurlH2cUpgradeAdapter(Adapter):
+class CurlH2cUpgradeInputMapper(InputMapper):
     """Drives curl -L --http2 over plain HTTP (h2c Upgrade + redirects + h2 frames)."""
 
     def setup(self):

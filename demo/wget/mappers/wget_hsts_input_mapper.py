@@ -6,14 +6,14 @@ import subprocess
 import tempfile
 import threading
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
 def _set_safe_umask():
     os.umask(0o022)
 
 
-class WgetHttpsHsts(Adapter):
+class WgetHttpsHsts(InputMapper):
     """Drives GNU Wget HSTS database (--hsts-file) across HTTPS and HTTP requests to localhost."""
 
     def setup(self):
@@ -183,7 +183,7 @@ class WgetHttpsHsts(Adapter):
             sts_header="max-age=3600; max-age=7200",
         )
 
-    @action(doc="Untrusted HTTPS (--no-check-certificate) to localhost:P1 with max-age=3600 (RFC 6797 §8.1 forbids storing)")
+    @action(doc="Untrusted HTTPS (--no-check-certificate) with max-age=3600 (RFC 6797 §8.1 forbids storing)")
     def https_untrusted_sts(self):
         return self._run_wget(
             self.sock_tls,
