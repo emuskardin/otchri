@@ -9,6 +9,9 @@ or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
   topics are `input_mapper` and `output_mapper`, and tool arguments and results use names such as
   `input_mappers`, `input_mapper_id` and `output_mapper_id`. New Python sources subclass
   `otchri.input_mapper.InputMapper`. Existing projects keep their version IDs and can still load their saved sources.
+- fix: `test_tools_end_to_end` looked for `Input mapper` in the `input_mapper` guide topic, which never has it. The
+  rename had turned its check for the class name `Adapter` into prose; it checks for `InputMapper` again
+  (`tests/server/test_tools.py`).
 
 ## 2026-12-24
 

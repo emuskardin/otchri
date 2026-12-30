@@ -24,7 +24,7 @@ def test_tools_end_to_end(shop_project):
         ("query_sul", {"inputs": ["login", "logout", "orders"]}),
         ("project_summary", {"section": "budget"}),
     ])
-    assert "Input mapper" in contract.content[0].text and "reset() must restore" in contract.content[0].text
+    assert "InputMapper" in contract.content[0].text and "reset() must restore" in contract.content[0].text
     assert "abstract(raw) -> str" in output_mapper.content[0].text
     res = queries.structured_content
     assert [s["raw"]["status"] for s in res["steps"]] == [200, 200, 200]
