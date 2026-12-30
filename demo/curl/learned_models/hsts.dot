@@ -1,0 +1,14 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s0 [label="fetch_http_root / HTTP a.example\nfetch_http_sub / HTTP sub.a.example\nhttp_sts / HTTP a.example\nhttps_sts[dup_max_age] / HTTPS a.example\nhttps_sts[zero] / HTTPS a.example\nhttps_sub_zero / HTTPS sub.a.example"];
+  s0 -> s1 [label="https_sts[include_sub] / HTTPS a.example"];
+  s0 -> s2 [label="https_sts[max_age] / HTTPS a.example"];
+  s1 -> s1 [label="fetch_http_root / HTTPS a.example\nfetch_http_sub / HTTPS sub.a.example\nhttp_sts / HTTPS a.example\nhttps_sts[dup_max_age] / HTTPS a.example\nhttps_sts[include_sub] / HTTPS a.example\nhttps_sub_zero / HTTPS sub.a.example"];
+  s1 -> s2 [label="https_sts[max_age] / HTTPS a.example"];
+  s1 -> s0 [label="https_sts[zero] / HTTPS a.example"];
+  s2 -> s2 [label="fetch_http_root / HTTPS a.example\nfetch_http_sub / HTTP sub.a.example\nhttp_sts / HTTPS a.example\nhttps_sts[dup_max_age] / HTTPS a.example\nhttps_sts[max_age] / HTTPS a.example\nhttps_sub_zero / HTTPS sub.a.example"];
+  s2 -> s1 [label="https_sts[include_sub] / HTTPS a.example"];
+  s2 -> s0 [label="https_sts[zero] / HTTPS a.example"];
+}

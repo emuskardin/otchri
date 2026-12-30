@@ -1,0 +1,31 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="data_end / HUNG(GOAWAY(PROTOCOL_ERROR))\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)"];
+  s0 -> s0 [label="goaway_one / ALIVE"];
+  s0 -> s2 [label="goaway_zero / RECONN\nrst_refused / RECONN"];
+  s0 -> s3 [label="hdr_200 / ALIVE"];
+  s1 -> s1 [label="data_end / DONE\ngoaway_one / DONE\ngoaway_zero / DONE\nhdr_200 / DONE\nrst_http11 / DONE\nrst_internal / DONE\nrst_refused / DONE"];
+  s2 -> s1 [label="data_end / HUNG(GOAWAY(PROTOCOL_ERROR))\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)"];
+  s2 -> s2 [label="goaway_one / ALIVE"];
+  s2 -> s4 [label="goaway_zero / RECONN\nrst_refused / RECONN"];
+  s2 -> s3 [label="hdr_200 / ALIVE"];
+  s3 -> s1 [label="data_end / EXIT(0,body)\ngoaway_zero / EXIT(56,empty)\nhdr_200 / EXIT(92,empty,RST_STREAM(PROTOCOL_ERROR))\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)\nrst_refused / EXIT(56,empty)"];
+  s3 -> s3 [label="goaway_one / ALIVE"];
+  s4 -> s1 [label="data_end / HUNG(GOAWAY(PROTOCOL_ERROR))\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)"];
+  s4 -> s4 [label="goaway_one / ALIVE"];
+  s4 -> s5 [label="goaway_zero / RECONN\nrst_refused / RECONN"];
+  s4 -> s3 [label="hdr_200 / ALIVE"];
+  s5 -> s1 [label="data_end / HUNG(GOAWAY(PROTOCOL_ERROR))\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)"];
+  s5 -> s5 [label="goaway_one / ALIVE"];
+  s5 -> s6 [label="goaway_zero / RECONN\nrst_refused / RECONN"];
+  s5 -> s3 [label="hdr_200 / ALIVE"];
+  s6 -> s1 [label="data_end / HUNG(GOAWAY(PROTOCOL_ERROR))\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)"];
+  s6 -> s6 [label="goaway_one / ALIVE"];
+  s6 -> s7 [label="goaway_zero / RECONN\nrst_refused / RECONN"];
+  s6 -> s3 [label="hdr_200 / ALIVE"];
+  s7 -> s1 [label="data_end / HUNG(GOAWAY(PROTOCOL_ERROR))\ngoaway_zero / EXIT(56,empty)\nrst_http11 / H1_FALLBACK(0,body)\nrst_internal / EXIT(92,empty)\nrst_refused / EXIT(56,empty)"];
+  s7 -> s7 [label="goaway_one / ALIVE"];
+  s7 -> s3 [label="hdr_200 / ALIVE"];
+}

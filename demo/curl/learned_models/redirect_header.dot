@@ -1,0 +1,16 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="auth_401_basic / EXIT(0)\nok_200 / EXIT(0)"];
+  s0 -> s0 [label="redir_host_b[keep] / POST b.example@tls1 body noauth ref_https cust\nredir_origin[keep] / POST a.example@tls1 body Basic ref_https cust"];
+  s0 -> s2 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth ref_https cust\nredir_origin[to_get] / GET a.example@tls1 nobody Basic ref_https cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth ref_https cust"];
+  s0 -> s3 [label="redir_http[to_get] / GET a.example@http nobody noauth ref_https cust"];
+  s1 -> s1 [label="auth_401_basic / DONE\nok_200 / DONE\nredir_host_b[keep] / DONE\nredir_host_b[to_get] / DONE\nredir_http[to_get] / DONE\nredir_origin[keep] / DONE\nredir_origin[to_get] / DONE\nredir_port_2[to_get] / DONE"];
+  s2 -> s1 [label="auth_401_basic / EXIT(0)\nok_200 / EXIT(0)"];
+  s2 -> s2 [label="redir_host_b[keep] / GET b.example@tls1 nobody noauth ref_https cust\nredir_host_b[to_get] / GET b.example@tls1 nobody noauth ref_https cust\nredir_origin[keep] / GET a.example@tls1 nobody Basic ref_https cust\nredir_origin[to_get] / GET a.example@tls1 nobody Basic ref_https cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth ref_https cust"];
+  s2 -> s3 [label="redir_http[to_get] / GET a.example@http nobody noauth ref_https cust"];
+  s3 -> s1 [label="auth_401_basic / EXIT(0)\nok_200 / EXIT(0)"];
+  s3 -> s2 [label="redir_host_b[keep] / GET b.example@tls1 nobody noauth ref_http cust\nredir_host_b[to_get] / GET b.example@tls1 nobody noauth ref_http cust\nredir_origin[keep] / GET a.example@tls1 nobody Basic ref_http cust\nredir_origin[to_get] / GET a.example@tls1 nobody Basic ref_http cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth ref_http cust"];
+  s3 -> s3 [label="redir_http[to_get] / GET a.example@http nobody noauth ref_http cust"];
+}

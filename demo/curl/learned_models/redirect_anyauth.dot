@@ -1,0 +1,32 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="auth_401_basic / GET a.example@tls1 nobody Basic noref cust"];
+  s0 -> s2 [label="auth_401_digest / GET a.example@tls1 nobody Digest(n1) noref cust"];
+  s0 -> s3 [label="auth_401_digest_stale / GET a.example@tls1 nobody Digest(n2) noref cust"];
+  s0 -> s4 [label="ok_200 / EXIT(0)"];
+  s0 -> s5 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth noref cust\nredir_http[to_get] / GET a.example@http nobody noauth noref cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth noref cust"];
+  s0 -> s0 [label="redir_origin[to_get] / GET a.example@tls1 nobody noauth noref cust"];
+  s1 -> s4 [label="auth_401_basic / EXIT(0)\nok_200 / EXIT(0)"];
+  s1 -> s2 [label="auth_401_digest / GET a.example@tls1 nobody Digest(n1) noref cust"];
+  s1 -> s3 [label="auth_401_digest_stale / GET a.example@tls1 nobody Digest(n2) noref cust"];
+  s1 -> s5 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth noref cust\nredir_http[to_get] / GET a.example@http nobody noauth noref cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth noref cust"];
+  s1 -> s1 [label="redir_origin[to_get] / GET a.example@tls1 nobody Basic noref cust"];
+  s2 -> s6 [label="auth_401_basic / GET a.example@tls1 nobody Basic noref cust"];
+  s2 -> s4 [label="auth_401_digest / EXIT(0)\nok_200 / EXIT(0)"];
+  s2 -> s3 [label="auth_401_digest_stale / GET a.example@tls1 nobody Digest(n2) noref cust"];
+  s2 -> s5 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth noref cust\nredir_http[to_get] / GET a.example@http nobody noauth noref cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth noref cust"];
+  s2 -> s2 [label="redir_origin[to_get] / GET a.example@tls1 nobody Digest(n1) noref cust"];
+  s3 -> s6 [label="auth_401_basic / GET a.example@tls1 nobody Basic noref cust"];
+  s3 -> s4 [label="auth_401_digest / EXIT(0)\nok_200 / EXIT(0)"];
+  s3 -> s3 [label="auth_401_digest_stale / GET a.example@tls1 nobody Digest(n2) noref cust\nredir_origin[to_get] / GET a.example@tls1 nobody Digest(n2) noref cust"];
+  s3 -> s5 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth noref cust\nredir_http[to_get] / GET a.example@http nobody noauth noref cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth noref cust"];
+  s4 -> s4 [label="auth_401_basic / DONE\nauth_401_digest / DONE\nauth_401_digest_stale / DONE\nok_200 / DONE\nredir_host_b[to_get] / DONE\nredir_http[to_get] / DONE\nredir_origin[to_get] / DONE\nredir_port_2[to_get] / DONE"];
+  s5 -> s4 [label="auth_401_basic / EXIT(0)\nauth_401_digest / EXIT(0)\nauth_401_digest_stale / EXIT(0)\nok_200 / EXIT(0)"];
+  s5 -> s5 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth noref cust\nredir_http[to_get] / GET a.example@http nobody noauth noref cust\nredir_origin[to_get] / GET a.example@tls1 nobody noauth noref cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth noref cust"];
+  s6 -> s4 [label="auth_401_basic / EXIT(0)\nauth_401_digest / EXIT(0)\nok_200 / EXIT(0)"];
+  s6 -> s3 [label="auth_401_digest_stale / GET a.example@tls1 nobody Digest(n2) noref cust"];
+  s6 -> s5 [label="redir_host_b[to_get] / GET b.example@tls1 nobody noauth noref cust\nredir_http[to_get] / GET a.example@http nobody noauth noref cust\nredir_port_2[to_get] / GET a.example@tls2 nobody noauth noref cust"];
+  s6 -> s6 [label="redir_origin[to_get] / GET a.example@tls1 nobody Basic noref cust"];
+}

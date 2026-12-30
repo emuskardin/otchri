@@ -1,0 +1,19 @@
+digraph learned {
+  rankdir=LR;
+  node [shape=circle, fontname="Helvetica"];
+  __start [shape=point]; __start -> s0;
+  s0 -> s1 [label="h1_ok_200 / EXIT(0)"];
+  s0 -> s0 [label="h1_redir_302 / H1_REQ(upg=h2c)\nh2_goaway_zero / NOT_H2\nh2_ok_200 / NOT_H2\nh2_redir_302 / NOT_H2\nh2_rst_http11 / NOT_H2"];
+  s0 -> s2 [label="upgrade_101_h2c / UPGRADED_H2\nupgrade_101_wrong / UPGRADED_H2"];
+  s1 -> s1 [label="h1_ok_200 / DONE\nh1_redir_302 / DONE\nh2_goaway_zero / DONE\nh2_ok_200 / DONE\nh2_redir_302 / DONE\nh2_rst_http11 / DONE\nupgrade_101_h2c / DONE\nupgrade_101_wrong / DONE"];
+  s2 -> s2 [label="h1_ok_200 / NOT_H1\nh1_redir_302 / NOT_H1\nupgrade_101_h2c / NOT_H1\nupgrade_101_wrong / NOT_H1"];
+  s2 -> s1 [label="h2_goaway_zero / EXIT(56)\nh2_ok_200 / EXIT(0)"];
+  s2 -> s3 [label="h2_redir_302 / H2_REQ(reused=True)"];
+  s2 -> s4 [label="h2_rst_http11 / H1_REQ(upg=none)"];
+  s3 -> s3 [label="h1_ok_200 / NOT_H1\nh1_redir_302 / NOT_H1\nh2_redir_302 / H2_REQ(reused=True)\nupgrade_101_h2c / NOT_H1\nupgrade_101_wrong / NOT_H1"];
+  s3 -> s0 [label="h2_goaway_zero / H1_REQ(upg=h2c)"];
+  s3 -> s1 [label="h2_ok_200 / EXIT(0)"];
+  s3 -> s4 [label="h2_rst_http11 / H1_REQ(upg=none)"];
+  s4 -> s1 [label="h1_ok_200 / EXIT(0)\nupgrade_101_h2c / HUNG\nupgrade_101_wrong / HUNG"];
+  s4 -> s4 [label="h1_redir_302 / H1_REQ(upg=none)\nh2_goaway_zero / NOT_H2\nh2_ok_200 / NOT_H2\nh2_redir_302 / NOT_H2\nh2_rst_http11 / NOT_H2"];
+}
