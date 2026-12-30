@@ -7,10 +7,11 @@ When the classes differ at several steps, a few more queries then find one that 
 (``deciding_class``).
 
 Otherwise the same concrete inputs gave different outputs. On a deterministic target the same concrete inputs from
-reset give the same raw outputs, so a mapper that merges too much makes the model smaller but never causes a
+reset give the same raw outputs, so an output mapper that merges too much makes the model smaller but never causes a
 conflict. What is left:
 
-  modelling   the mapper keeps a value that is new in every query (an id, a timestamp, a counter), the adapter varies
+  modelling   the output mapper keeps a value that is new in every query (an id, a timestamp, a counter), the input
+  mapper varies
               its concrete inputs without declaring them as parameters, or reset() does not restore the initial state
   system      the target answers identical inputs differently: a bug (a race, a timing dependence, state that leaks
               between sessions) or nondeterminism it documents
@@ -19,7 +20,7 @@ conflict. What is left:
 observations at the first differing symbol. A value that is new in every query points at modelling. A few outcomes
 that recur point at the system. Replays that all agree against a query made next to other workers point at the
 workers: they share something. When a full check reproduces only one side, the other trace can be excluded from this
-adapter's evidence and remains available for inspection.
+input mapper's evidence and remains available for inspection.
 """
 
 from __future__ import annotations
@@ -28,13 +29,13 @@ import json
 from collections.abc import Callable, Collection
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.core.inputs import Combo, concrete_name
 from otchri.core.obstree import Conflict
 from otchri.core.project.budget import BudgetExceeded
-from otchri.core.project.current import require_mapper
+from otchri.core.project.current import require_output_mapper
 from otchri.core.project.project import TARGET_CHANGED, Project
 from otchri.core.store import INTERFERED, NOT_REPRODUCED
+from otchri.input_mapper.host import WorkerError, WorkerTimeout
 from otchri.learning.checks.pipeline import Stop
 from otchri.learning.refinement.deciding_class import narrow
 
@@ -73,13 +74,13 @@ def _short(text: str, limit: int = 80) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def _replay(project: Project, steps: list[tuple[str, Combo]], mapper_id: str,
+def _replay(project: Project, steps: list[tuple[str, Combo]], output_mapper_id: str,
             check_running: Callable[[], None] | None, experiment_id: str | None) -> tuple[int, list[str], list[Any]]:
     """Run concrete steps from reset on the project's own worker and record the query.
 
     :param project: Project that runs and records the query.
     :param steps: Actions and parameter classes in order.
-    :param mapper_id: Version that produced the output symbols.
+    :param output_mapper_id: Version that produced the output symbols.
     :param check_running: Optional callback that raises when the experiment must stop.
     :param experiment_id: Experiment that asked for the replay.
     :return: Query ID, abstract outputs, and raw outputs.
@@ -94,7 +95,7 @@ def _replay(project: Project, steps: list[tuple[str, Combo]], mapper_id: str,
             query.step(action, combo)
         query_id = query.finish()
         outputs = project.map_raws(query.raws)
-        project.evidence.remember_symbols(mapper_id, query_id, outputs)
+        project.evidence.remember_symbols(output_mapper_id, query_id, outputs)
         return query_id, outputs, query.raws
 
 
@@ -119,7 +120,7 @@ def _raw_difference(queries: list[dict[str, Any]], step: int) -> dict[str, Any] 
             "all_new_in_every_query": all(field["new_in_every_query"] for field in described)}
 
 
-CUT_SHORT = (BudgetExceeded, AdapterError, AdapterTimeout, Stop)
+CUT_SHORT = (BudgetExceeded, WorkerError, WorkerTimeout, Stop)
 
 
 def _reason(exc: Exception) -> str:
@@ -129,7 +130,7 @@ def _reason(exc: Exception) -> str:
     return f"{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:200]
 
 
-def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, mapper_id: str,
+def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, output_mapper_id: str,
               check_running: Callable[[], None] | None, experiment_id: str | None
               ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Replay the concrete inputs that some stored queries share, and group all their queries by outputs.
@@ -137,7 +138,7 @@ def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, mapp
     :param project: Project that runs and records the queries.
     :param stored: Stored queries of the same concrete inputs.
     :param replays: How many times to replay them.
-    :param mapper_id: Version that produced the output symbols.
+    :param output_mapper_id: Version that produced the output symbols.
     :param check_running: Optional callback that raises when the experiment must stop; that ends the replays early too.
     :param experiment_id: Experiment that asked for the replays.
     :return: The stored queries followed by the replays, and the evidence: the replays made and planned, the outcomes
@@ -146,7 +147,9 @@ def _replayed(project: Project, stored: list[dict[str, Any]], replays: int, mapp
     queries, error = list(stored), None
     for _ in range(replays):
         try:
-            query_id, outputs, raws = _replay(project, stored[0]["steps"], mapper_id, check_running, experiment_id)
+            query_id, outputs, raws = _replay(
+                project, stored[0]["steps"], output_mapper_id, check_running, experiment_id
+            )
         except CUT_SHORT as exc:
             error = _reason(exc)
             break
@@ -205,16 +208,16 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
         discarded.
     :return: The conflict report with replay evidence and the resulting diagnosis, when available.
     """
-    mapper_id = require_mapper(project.store)
+    output_mapper_id = require_output_mapper(project.store)
     stored: list[dict[str, Any]] = []
     for query_id, symbol in ((conflict.known_query, conflict.known), (conflict.observed_query, conflict.observed)):
-        query = _stored_query(project, query_id, len(conflict.inputs), mapper_id, experiment_id)
+        query = _stored_query(project, query_id, len(conflict.inputs), output_mapper_id, experiment_id)
         if query is None or query["outputs"][-1] != symbol:
             return report
         stored.append(query)
     shared = any(query["query_id"] in parallel for query in stored)
     if report["cause"] != "input":
-        queries, evidence = _replayed(project, stored, replays, mapper_id, check_running, experiment_id)
+        queries, evidence = _replayed(project, stored, replays, output_mapper_id, check_running, experiment_id)
         if "replays_stopped" in evidence:
             return _incomplete(report, evidence, shared)
         return _diagnose(project, queries, report, evidence, parallel)
@@ -223,7 +226,7 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
     known, observed = stored
     stored.sort(key=lambda query: query["query_id"] not in parallel)
     for i, query in enumerate(stored):
-        queries, evidence = _replayed(project, [query], replays, mapper_id, check_running, experiment_id)
+        queries, evidence = _replayed(project, [query], replays, output_mapper_id, check_running, experiment_id)
         repeats = len(evidence["outcomes"]) == 1
         if "replays_stopped" in evidence:
             evidence |= {"replays": i * replays + evidence["replays"], "replays_planned": planned}
@@ -249,12 +252,12 @@ def check(project: Project, conflict: Conflict, report: dict[str, Any], *,
         "explanation": report["explanation"] + (f" Each query was replayed {replays} times from reset with its "
                                                 "own classes and gave its own outputs every time."),
     }
-    return report | _deciding_class(project, conflict, report, known, observed, mapper_id, check_running,
+    return report | _deciding_class(project, conflict, report, known, observed, output_mapper_id, check_running,
                                     experiment_id)
 
 
 def _deciding_class(project: Project, conflict: Conflict, report: dict[str, Any], known: dict[str, Any],
-                    observed: dict[str, Any], mapper_id: str, check_running: Callable[[], None] | None,
+                    observed: dict[str, Any], output_mapper_id: str, check_running: Callable[[], None] | None,
                     experiment_id: str | None) -> dict[str, Any]:
     """Find one step of a conflict whose class alone changes the outputs.
 
@@ -263,7 +266,7 @@ def _deciding_class(project: Project, conflict: Conflict, report: dict[str, Any]
     :param report: The conflict report, for its explanation.
     :param known: The query stored first; it repeats its outputs.
     :param observed: The query that disagrees; it repeats its outputs too.
-    :param mapper_id: Version that produced the output symbols.
+    :param output_mapper_id: Version that produced the output symbols.
     :param check_running: Optional callback that raises when the experiment must stop.
     :param experiment_id: Experiment that met the conflict.
     :return: ``deciding_class``, and the explanation and next step that name it; when the queries were cut short, the
@@ -273,7 +276,7 @@ def _deciding_class(project: Project, conflict: Conflict, report: dict[str, Any]
 
     def send(steps: list[tuple[str, Combo]]) -> dict[str, Any] | None:
         try:
-            query_id, outputs, _ = _replay(project, steps, mapper_id, check_running, experiment_id)
+            query_id, outputs, _ = _replay(project, steps, output_mapper_id, check_running, experiment_id)
         except CUT_SHORT as exc:
             stopped.append(_reason(exc))
             return None
@@ -303,25 +306,25 @@ def _deciding_class(project: Project, conflict: Conflict, report: dict[str, Any]
     }
 
 
-def _stored_query(project: Project, query_id: int | None, steps: int, mapper_id: str, experiment_id: str | None
+def _stored_query(project: Project, query_id: int | None, steps: int, output_mapper_id: str, experiment_id: str | None
                   ) -> dict[str, Any] | None:
     """Read a conflicting query up to the conflict.
 
     :param project: Project holding the query.
     :param query_id: The query, if known.
     :param steps: Number of steps up to the conflict.
-    :param mapper_id: Version that produced the output symbols.
+    :param output_mapper_id: Version that produced the output symbols.
     :param experiment_id: Experiment that met the conflict.
     :return: Its concrete steps, observations and outputs, or None when they are not all stored.
     """
     record = project.store.query(query_id) if query_id is not None else None
     if record is None:
         return None
-    outputs = project.evidence.symbols(mapper_id, query_id)[:steps]
+    outputs = project.evidence.symbols(output_mapper_id, query_id)[:steps]
     if len(record["steps"]) < steps or len(outputs) < steps:
         return None
     prefix = record["steps"][:steps]
-    return {"query_id": query_id, "adapter_id": record["adapter_id"], "replay": False,
+    return {"query_id": query_id, "input_mapper_id": record["input_mapper_id"], "replay": False,
             "older": record.get("experiment_id") != experiment_id,
             "raws": [step["raw"] for step in prefix], "outputs": outputs,
             "steps": [(step["input"], step.get("params", {})) for step in prefix]}
@@ -355,9 +358,12 @@ def _incomplete(report: dict[str, Any], evidence: dict[str, Any], shared: bool) 
     return report | {
         "determinism_check": evidence,
         "explanation": explanation,
-        "next": (split + "Resolve what stopped the replays (determinism_check.replays_stopped): an adapter or mapper "
-                 "error, the project budget, or the experiment's time limit. Then restart learning"
-                 + (" with one worker." if shared else ".")),
+        "next": (
+            split
+            + "Resolve what stopped the replays (determinism_check.replays_stopped): an input mapper or output mapper "
+            "error, the project budget, or the experiment's time limit. Then restart learning"
+            + (" with one worker." if shared else ".")
+        ),
     }
 
 
@@ -386,7 +392,7 @@ def _interference(project: Project, report: dict[str, Any], query: dict[str, Any
                         "on one worker, and those lone queries all agree: the workers share something (a directory, an "
                         "account, server-side data, a reset that clears what another uses). The independence check "
                         "before the experiment did not catch it."),
-        "next": ("Give each worker its own resources (self.worker in the adapter), or learn with workers=1. Every "
+        "next": ("Give each worker its own resources (self.worker in the input mapper), or learn with workers=1. Every "
                  "query this experiment made in parallel is marked interfered and no longer counts; queries made on "
                  "one worker are kept, so restarting re-queries only what the parallel queries answered."),
     }
@@ -414,7 +420,7 @@ def _diagnose(project: Project, queries: list[dict[str, Any]], report: dict[str,
         if all(query["query_id"] in parallel for query in odd):
             return _interference(project, report, odd[0], replayed, parallel)
         if len(odd) == 1:
-            if odd[0]["adapter_id"] != project.adapter_id:
+            if odd[0]["input_mapper_id"] != project.input_mapper_id:
                 return report | _inherited_mismatch(project, odd[0], len(replayed), evidence)
             return report | _not_reproduced(project, odd[0], len(replayed), evidence)
     difference = _raw_difference(queries, evidence["outcomes"][0]["outputs_from_step"])
@@ -424,7 +430,7 @@ def _diagnose(project: Project, queries: list[dict[str, Any]], report: dict[str,
 
 def _inherited_mismatch(project: Project, odd: dict[str, Any], replays: int, evidence: dict[str, Any]
                         ) -> dict[str, Any]:
-    """Stop reusing a query of an earlier adapter version that the current one does not repeat.
+    """Stop reusing a query of an earlier input mapper version that the current one does not repeat.
 
     :param project: Project holding the query.
     :param odd: The query.
@@ -434,17 +440,17 @@ def _inherited_mismatch(project: Project, odd: dict[str, Any], replays: int, evi
     """
     odd_id = odd["query_id"]
     excluded = project.evidence.revoke_inherited(odd_id)
-    evidence["inherited_query"] = {"query_id": odd_id, "adapter_id": odd["adapter_id"], "excluded": excluded}
+    evidence["inherited_query"] = {"query_id": odd_id, "input_mapper_id": odd["input_mapper_id"], "excluded": excluded}
     if excluded:
-        advice = ("Restart learning. The current adapter has stopped reusing that query. Use queries(query_id) "
-                  "to inspect the original and review the adapter change before reusing earlier traces. "
+        advice = ("Restart learning. The current input mapper has stopped reusing that query. Use queries(query_id) "
+                  "to inspect the original and review the input mapper change before reusing earlier traces. "
                   + TARGET_CHANGED)
     else:
-        advice = "Recheck the adapter's inheritance with set_input_adapter and same_as."
+        advice = "Recheck the input mapper's inheritance with set_input_mapper and same_as."
     return {"cause": "inherited_evidence_mismatch",
-            "explanation": (f"All {replays} replays on the current adapter gave the same outputs. Inherited "
+            "explanation": (f"All {replays} replays on the current input mapper gave the same outputs. Inherited "
                             f"query {odd_id} gave a different output for the same inputs under an earlier "
-                            "adapter."),
+                            "input mapper."),
             "next": advice}
 
 
@@ -482,7 +488,8 @@ def _not_reproduced(project: Project, odd: dict[str, Any], replays: int, evidenc
 
 def _nondeterministic(queries: list[dict[str, Any]], replays: int, outcomes: int, difference: dict[str, Any] | None,
                       same_raw: bool) -> dict[str, Any]:
-    """Explain outputs that differ between queries of the same inputs, and say whether the mapper or the system is
+    """Explain outputs that differ between queries of the same inputs, and say whether the output mapper or the
+    system is
     the likelier reason.
 
     :param queries: The conflicting queries, then their replays.
@@ -496,24 +503,31 @@ def _nondeterministic(queries: list[dict[str, Any]], replays: int, outcomes: int
         head, conflicting = "", "the two conflicting queries"
     else:
         head, conflicting = _not_the_classes(queries[0]) + " ", f"query {queries[0]['query_id']}"
-    head += (f"The same concrete inputs from reset gave {outcomes} different outcomes in {len(queries)} queries "
-             f"({conflicting} and {replays} replays). This is not an abstraction that merges too much: on a "
-             "deterministic target identical inputs give identical outputs. It is either a modelling problem (the "
-             "mapper keeps a value that changes by itself, the adapter varies concrete inputs it does not declare, "
-             "or reset() leaves state behind) or the target's own nondeterminism, which can be a bug (a race, a "
-             "timing dependence, state that leaks) or behaviour it documents. ")
+    head += (
+        f"The same concrete inputs from reset gave {outcomes} different outcomes in {len(queries)} queries "
+        f"({conflicting} and {replays} replays). This is not an abstraction that merges too much: on a "
+        "deterministic target identical inputs give identical outputs. It is either a modelling problem (the "
+        "output mapper keeps a value that changes by itself, the input mapper varies concrete inputs it does "
+        "not declare, "
+        "or reset() leaves state behind) or the target's own nondeterminism, which can be a bug (a race, a "
+        "timing dependence, state that leaks) or behaviour it documents. "
+    )
     if same_raw or difference is None:
         lean = "modelling"
-        why = ("The same raw observation produced different symbols at the conflict. Check the mapper for state, "
-               "randomness or I/O.")
-        advice = ("Make the mapper deterministic (no state, randomness or I/O), set_output_mapper, and restart "
-                  "learning.")
+        why = (
+            "The same raw observation produced different symbols at the conflict. Check the output mapper for state, "
+            "randomness or I/O."
+        )
+        advice = (
+            "Make the output mapper deterministic (no state, randomness or I/O), set_output_mapper, and restart "
+            "learning."
+        )
     elif difference["all_new_in_every_query"]:
         lean = "modelling"
         why = (f"At step {difference['step']} every differing value is new in every query (see "
-               "first_raw_difference): ids, timestamps or counters, which a mapper should not keep.")
-        advice = ("Drop or normalize those fields in the mapper (set_output_mapper; stored traces are "
-                  "re-abstracted). If they are values the adapter chose, declare them as @action params or "
+               "first_raw_difference): ids, timestamps or counters, which an output mapper should not keep.")
+        advice = ("Drop or normalize those fields in the output mapper (set_output_mapper; stored traces are "
+                  "re-abstracted). If they are values the input mapper chose, declare them as @action params or "
                   "choose them deterministically. Then restart learning.")
     else:
         lean = "system"
@@ -523,9 +537,9 @@ def _nondeterministic(queries: list[dict[str, Any]], replays: int, outcomes: int
         advice = (
             "Read first_raw_difference and the outcomes (queries(query_id) on their query_ids). If the target behaves "
             "differently for identical inputs, compare each outcome with its specification and call "
-            "judge_suspected_bug with this report's suspected_bug. If the difference is in what the adapter "
-            "sent or in state left from an earlier query, fix the adapter or reset() instead. "
-            "To go on learning, make the adapter control the cause (wait until the target settles, fix an order) "
-            "or merge the outcomes in the mapper and report that the model no longer tells them apart; then "
+            "judge_suspected_bug with this report's suspected_bug. If the difference is in what the input mapper "
+            "sent or in state left from an earlier query, fix the input mapper or reset() instead. "
+            "To go on learning, make the input mapper control the cause (wait until the target settles, fix an order) "
+            "or merge the outcomes in the output mapper and report that the model no longer tells them apart; then "
             "restart learning.")
     return {"cause": "nondeterministic", "lean": lean, "explanation": head + why, "next": advice}

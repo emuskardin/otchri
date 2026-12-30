@@ -25,10 +25,10 @@ async def learn(name):
     feature = FEATURES[name]
     root = HERE / "project" / name
     root.mkdir(parents=True, exist_ok=True)
-    mapper = root / "mapper.py"
-    source = (HERE / "outer_mapper.py").read_text()
+    output_mapper = root / "output_mapper.py"
+    source = (HERE / "outer_output_mapper.py").read_text()
     shown = next(line for line in source.splitlines() if line.startswith("SHOW = "))
-    mapper.write_text(source.replace(shown, f"SHOW = {tuple(feature['show'])!r}"))
+    output_mapper.write_text(source.replace(shown, f"SHOW = {tuple(feature['show'])!r}"))
     project = Project(root / "otchri", step_timeout=60, reset_timeout=60)
     try:
         async with Client(build_server(project)) as client:
@@ -45,9 +45,9 @@ async def learn(name):
                 print(status["experiment_id"], status["summary"])
                 return status
 
-            await call("set_input_adapter", path=str(HERE / "outer_adapter.py"), config=feature["config"],
+            await call("set_input_mapper", path=str(HERE / "outer_input_mapper.py"), config=feature["config"],
                        validate=False)
-            await call("set_output_mapper", path=str(mapper))
+            await call("set_output_mapper", path=str(output_mapper))
             learned = await run(alphabet=feature["inputs"], oracle={"walks_per_state": 15, "workers": 3},
                                 checks={"stop_on_counter": False})
             if learned["status"] == "done":

@@ -7,11 +7,11 @@ from conftest import call_tools, wait_experiment
 
 from otchri.learning.experiments.registry import ExperimentRegistry
 
-# a lamp that lights up when it is switched on, and whose adapter fails when it is smashed
+# a lamp that lights up when it is switched on, and whose input mapper fails when it is smashed
 LAMP = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Lamp(Adapter):
+    class Lamp(InputMapper):
         def reset(self):
             self.lit = False
 
@@ -43,9 +43,9 @@ def judge(**arguments):
 def lamp(project, tmp_path):
     """A learned lamp with the suspected bugs b1 (peek shows that it is lit) and b2 (on answers ok when it is lit)."""
     (tmp_path / "lamp.py").write_text(LAMP)
-    (tmp_path / "mapper.py").write_text("def abstract(raw): return raw\n")
-    project.set_input_adapter(tmp_path / "lamp.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw): return raw\n")
+    project.set_input_mapper(tmp_path / "lamp.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     experiment = ExperimentRegistry(project).start(alphabet=["on", "peek"], walks_per_state=5)
     assert wait_experiment(experiment)["status"] == "done"
     call_tools(project, [LIT, ON_TWICE])

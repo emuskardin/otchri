@@ -1,4 +1,4 @@
-"""The guide: the workflow (playbook), and the adapter and mapper contracts."""
+"""The guide: the workflow (playbook), and the input mapper and output mapper contracts."""
 
 from __future__ import annotations
 
@@ -20,18 +20,18 @@ def text(name: str) -> str:
 def topic_text(topic: str) -> str:
     """Assemble one guide topic.
 
-    :param topic: workflow, adapter, or mapper.
+    :param topic: workflow, input_mapper, or output_mapper.
     :return: The topic's text.
     """
     if topic == "workflow":
         return text("playbook.md")
-    if topic == "adapter":
-        import otchri.adapter as contract
+    if topic == "input_mapper":
+        import otchri.input_mapper as contract
 
-        return (contract.__doc__ or "") + "\n\n" + text("adapter.md")
-    if topic == "mapper":
-        return text("mapper.md")
-    raise ValueError("topic must be workflow, adapter or mapper")
+        return (contract.__doc__ or "") + "\n\n" + text("input_mapper.md")
+    if topic == "output_mapper":
+        return text("output_mapper.md")
+    raise ValueError("topic must be workflow, input_mapper or output_mapper")
 
 
 def register(t: Tools) -> None:
@@ -41,13 +41,16 @@ def register(t: Tools) -> None:
     :return: None.
     """
 
-    @t.tool("Otchri's guide. `workflow` (read first): the steps from interface to findings and which tools each "
-            "step uses. `adapter`: how to write an adapter, its rules and an example. `mapper`: how to write a "
-            "mapper (raw observation -> output symbol).")
-    def guide(topic: Literal["workflow", "adapter", "mapper"] = "workflow") -> str:
+    @t.tool(
+        "Otchri's guide. `workflow` (read first): the steps from interface to findings and which tools each "
+        "step uses. `input_mapper`: how to write an input mapper, its rules and an example. `output_mapper`: "
+        "how to write a "
+        "output mapper (raw observation -> output symbol)."
+    )
+    def guide(topic: Literal["workflow", "input_mapper", "output_mapper"] = "workflow") -> str:
         """Read one topic of the guide.
 
-        :param topic: workflow, adapter, or mapper.
+        :param topic: workflow, input_mapper, or output_mapper.
         :return: The topic's text.
         """
         return topic_text(topic)

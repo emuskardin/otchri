@@ -1,7 +1,8 @@
 """Active learning over a project with AALpy KV or L# and configurable equivalence tests.
 
-Live queries go through the project's adapter and mapper and persist concrete traces. The observation tree starts
-from stored evidence for the selected alphabet and current mapper. Learning reports conflicts, too many distinct
+Live queries go through the project's input mapper and output mapper and persist concrete traces. The observation
+tree starts
+from stored evidence for the selected alphabet and current output mapper. Learning reports conflicts, too many distinct
 outputs, or a hypothesis over the state budget.
 
 An experiment can also be given a time limit. The last equivalence check usually takes longest (it searches its whole
@@ -23,13 +24,13 @@ from typing import Any
 
 from aalpy.learning_algs import run_KV, run_Lsharp
 
-from otchri.adapter.host import AdapterHost
 from otchri.analysis.confirming.observed import from_violation
 from otchri.analysis.model import model_from_dict, model_to_dict
 from otchri.core.inputs import Scenario
 from otchri.core.project.budget import BudgetExceeded
 from otchri.core.project.project import Project
 from otchri.core.project.view import View
+from otchri.input_mapper.host import InputMapperHost
 from otchri.learning.checks import evidence, final_model, hypothesis
 from otchri.learning.checks.pipeline import CheckPipeline, Stop
 from otchri.learning.experiments.progress import ExperimentProgress
@@ -41,7 +42,7 @@ from otchri.learning.system.sul import DEFAULT_TERMINAL_AUDIT_EVERY, RecordingSU
 
 ALGORITHMS = {"kv": run_KV, "lsharp": run_Lsharp}
 DEFAULT_MAX_STATES = 200  # stops a model that keeps growing; counters and stacks stop earlier (pump chains)
-DEFAULT_MAX_OUTPUTS = 40  # stops a mapper that lets per-request values into the symbols
+DEFAULT_MAX_OUTPUTS = 40  # stops an output mapper that lets per-request values into the symbols
 
 
 class Experiment(ExperimentProgress):
@@ -52,7 +53,7 @@ class Experiment(ExperimentProgress):
         """Create a learning experiment and its background thread.
 
         :param project: Project that supplies target access and evidence.
-        :param params: Validated learning options and adapter and mapper IDs.
+        :param params: Validated learning options and input mapper and output mapper IDs.
         :param scenarios: Concrete restrictions for scenarios in this live experiment.
         :param checked: For a verify experiment (``params["verify"]``): the model it checks.
         :param view: The stored evidence under the experiment's alphabet and bounds, read when the experiment was
@@ -150,8 +151,8 @@ class Experiment(ExperimentProgress):
                                                   self._on_violation)
         self._emit({"type": "started", "params": params, "seeded_traces": stored})
 
-    def _start_workers(self) -> list[AdapterHost | None]:
-        """Start the adapter workers, and check that they do not influence each other before using them.
+    def _start_workers(self) -> list[InputMapperHost | None]:
+        """Start the input mapper workers, and check that they do not influence each other before using them.
 
         :return: The workers for the equivalence tests: only the project's own (None) when they are not independent.
         """

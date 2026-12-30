@@ -3,10 +3,10 @@ import os
 import time
 from pathlib import Path
 
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 
-class Box(Adapter):
+class Box(InputMapper):
     WRONG = True
 
     def on(self, name):

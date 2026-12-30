@@ -9,11 +9,11 @@ import pytest
 from conftest import VAULT, call_tools, load_counter
 from conftest import wait_experiment as _wait
 
-from otchri.adapter.host import AdapterError
 from otchri.core.bounds import Bounds
 from otchri.core.inputs import InputAbstraction
 from otchri.core.project.view import AbstractQuery, View
 from otchri.core.store import COMPLETE, Trace
+from otchri.input_mapper.host import WorkerError
 from otchri.learning.checks.pipeline import Stop
 from otchri.learning.experiments.experiment import Experiment
 from otchri.learning.experiments.registry import ExperimentRegistry
@@ -29,7 +29,7 @@ def test_concrete_classes_are_stored(vault):
     assert [s["raw"]["ok"] for s in res["steps"]] == [False, False]
     assert res["steps"][0]["params"] == {"code": "wrong"}
     assert vault.store.query(res["query_id"])["steps"][0]["params"] == {"code": "wrong"}
-    report = vault.validate_adapter()
+    report = vault.validate_input_mapper()
     assert set(report["inputs"]) == {"open(code=right)", "open(code=right_spaced)", "open(code=wrong)", "take",
                                      "close"}
 
@@ -64,7 +64,7 @@ def test_conflict_names_the_input_then_split_learns_exactly(vault, tmp_path):
     # a version with one more class keeps the groups; the new class gets a group of its own
     source = VAULT.replace('"wrong": "0000"}', '"wrong": "0000", "short": "12"}')
     (tmp_path / "vault2.py").write_text(source)
-    loaded = vault.set_input_adapter(tmp_path / "vault2.py", same_as=vault.adapter_id)
+    loaded = vault.set_input_mapper(tmp_path / "vault2.py", same_as=vault.input_mapper_id)
     assert loaded["input_partitioning"]["new_groups"] == {"open": ["open[short]"]}
     assert {"open[right]", "open[wrong]", "open[short]"} <= set(loaded["input_partitioning"]["inputs"])
     assert sorted(loaded["inputs"]) == loaded["input_partitioning"]["inputs"]
@@ -160,7 +160,7 @@ def test_full_split_reports_merge_candidates(vault):
 
 def test_tools_over_mcp(vault, tmp_path):
     # Exercise MCP parameter probing, splitting, execution, and merging and verify the returned input symbols.
-    load = ("set_input_adapter", {"path": str(tmp_path / "vault.py"), "validate": False})
+    load = ("set_input_mapper", {"path": str(tmp_path / "vault.py"), "validate": False})
     read_groups = ("input_partitioning", {})
     probe, _, split, active, grouped, repeated, queries, merged, coarse, reloaded, both = call_tools(vault, [
         ("probe", {"kind": "params", "input": "open", "prefixes": [["close"]], "suffixes": [["take"]]}),
@@ -193,15 +193,15 @@ def test_tools_over_mcp(vault, tmp_path):
 
 
 def test_partition_carries_over_and_scenarios_follow_splits(vault, tmp_path):
-    # Check that scenarios follow a split and the partition survives a compatible adapter revision.
+    # Check that scenarios follow a split and the partition survives a compatible input mapper revision.
     vault.add_scenarios([{"inputs": ["open", "take"], "rationale": "open then take"},
                          {"inputs": ["open(code=wrong)", "take"]}])
     vault.set_partition(vault.input_abstraction().split("open", None), reason="test")
     words = [s["inputs"] for s in vault.scenarios()]
     assert words == [["open[right]", "take"], ["open[wrong]", "take"]]  # coarse step: its first class
-    # a new adapter version with the same classes keeps the split
+    # a new input mapper version with the same classes keeps the split
     (tmp_path / "vault2.py").write_text(VAULT + "\n# v2\n")
-    (loaded,) = call_tools(vault, [("set_input_adapter", {"path": str(tmp_path / "vault2.py"), "validate": False})])
+    (loaded,) = call_tools(vault, [("set_input_mapper", {"path": str(tmp_path / "vault2.py"), "validate": False})])
     assert "open[right_spaced]" in loaded.structured_content["inputs"] == vault.inputs()
 
 
@@ -256,7 +256,7 @@ def test_progress_while_running(vault):
     # Publishing a hypothesis records its plan before progress enters the oracle stage.
     experiment = Experiment(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
                       "walks_per_state": 5, "walk_len": 4, "max_states": 5, "max_outputs": 5, "seed": 1,
-                      "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id})
+                      "input_mapper_id": vault.input_mapper_id, "output_mapper_id": vault.output_mapper_id})
     assert experiment.progress()["summary"].startswith("building the first hypothesis")
     experiment._set_phase("hypothesis")
     experiment._emit({"type": "hypothesis", "round": 1, "states": 3, "model": {}})
@@ -271,9 +271,23 @@ def test_growth_warning_follows_the_pump_chains_not_the_state_count(vault):
     # Raft elections grew from 176 to 1,177 states while the longest pump chain stayed at 8 to 9: no warning.
     # A chain that gets longer every learning round is a count, also when the model grows by only a state a learning
     # round.
-    experiment = Experiment(vault, {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "alphabet": ["take"],
-                      "walks_per_state": 5, "walk_len": 4, "max_states": 5000, "max_outputs": 5, "seed": 1,
-                      "adapter_id": vault.adapter_id, "mapper_id": vault.mapper_id, "stop_on_counter": False})
+    experiment = Experiment(
+        vault,
+        {
+            "algorithm": "kv",
+            "oracle": "random_w",
+            "scenarios": [],
+            "alphabet": ["take"],
+            "walks_per_state": 5,
+            "walk_len": 4,
+            "max_states": 5000,
+            "max_outputs": 5,
+            "seed": 1,
+            "input_mapper_id": vault.input_mapper_id,
+            "output_mapper_id": vault.output_mapper_id,
+            "stop_on_counter": False,
+        },
+    )
     raft = [(176, 6), (246, 8), (359, 9), (429, 8)] + [(517 + 60 * i, 9 - i % 2) for i in range(12)]
     for i, (states, tail) in enumerate(raft):
         experiment._emit({"type": "hypothesis", "round": i + 1, "states": states, "model": {},
@@ -343,8 +357,8 @@ def test_large_alphabet_suggests_learning_per_feature(vault):
     from otchri.learning.experiments.progress import FEATURE_SIZE
 
     params = {"algorithm": "kv", "oracle": "random_w", "scenarios": [], "walks_per_state": 5, "walk_len": 4,
-              "max_states": 5, "max_outputs": 5, "seed": 1, "adapter_id": vault.adapter_id,
-              "mapper_id": vault.mapper_id}
+              "max_states": 5, "max_outputs": 5, "seed": 1, "input_mapper_id": vault.input_mapper_id,
+              "output_mapper_id": vault.output_mapper_id}
     assert "note" not in Experiment(vault, {**params, "alphabet": ["take"]}).status_dict()
     big = Experiment(vault, {**params, "alphabet": [f"i{k}" for k in range(FEATURE_SIZE + 1)]})
     assert "one feature at a time" in big.status_dict()["note"]
@@ -357,20 +371,21 @@ def test_json_diff():
     assert {d["path"] for d in json_diff(a, b)} == {"body.id", "body.items[1]", "body.extra"}
 
 
-def _state_mapper(raws):
+def _state_output_mapper(raws):
     return [r["body"]["state"] for r in raws]
 
 
 def test_a_raw_diff_shows_the_fields_that_decide_the_symbol():
-    # Two observations differ in an id, a debug dump and the state the mapper reads: only the state is shown.
+    # Two observations differ in an id, a debug dump and the state the output mapper reads: only the state is shown.
     a = {"status": 200, "body": {"id": 1, "state": "open"}, "dbg": {"peers": [1, 2], "t": 5}}
     b = {"status": 200, "body": {"id": 2, "state": "closed"}, "dbg": {"peers": [2, 2], "t": 9}}
-    assert symbol_diff(_state_mapper, a, b) == {"raw_diff": [{"path": "body.state", "a": "open", "b": "closed"}],
-                                                "changes_mapper_ignores": 3}
+    assert symbol_diff(_state_output_mapper, a, b) == {"raw_diff": [{"path": "body.state", "a": "open", "b": "closed"}],
+                                                "changes_output_mapper_ignores": 3}
 
 
 def test_a_field_that_decides_only_in_the_second_observation_is_shown():
-    # The mapper reads the detail only when the status is ok: changing it in the error observation changes nothing,
+    # The output mapper reads the detail only when the status is ok: changing it in the error observation changes
+    # nothing,
     # changing it in the ok one does, so both fields are shown and none is counted as ignored.
     def by_status(raws):
         return [f"ok {r['detail']}" if r["status"] == 200 else "error" for r in raws]
@@ -378,23 +393,23 @@ def test_a_field_that_decides_only_in_the_second_observation_is_shown():
     a, b = {"status": 500, "detail": "x"}, {"status": 200, "detail": "y"}
     assert symbol_diff(by_status, a, b) == {"raw_diff": [{"path": "detail", "a": "x", "b": "y"},
                                                          {"path": "status", "a": 500, "b": 200}],
-                                            "changes_mapper_ignores": 0}
+                                            "changes_output_mapper_ignores": 0}
 
 
 def test_deciding_changes_are_cut_at_the_limit():
-    # A mapper that reads every field: each change decides, and limit still bounds what is shown.
+    # An output mapper that reads every field: each change decides, and limit still bounds what is shown.
     a, b = {f"f{i}": 0 for i in range(5)}, {f"f{i}": 1 for i in range(5)}
     res = symbol_diff(lambda raws: [json.dumps(r, sort_keys=True) for r in raws], a, b, limit=2)
-    assert [d["path"] for d in res["raw_diff"]] == ["f0", "f1"] and res["changes_mapper_ignores"] == 0
+    assert [d["path"] for d in res["raw_diff"]] == ["f0", "f1"] and res["changes_output_mapper_ignores"] == 0
 
 
 def test_a_raw_diff_shows_every_change_when_no_field_decides_alone():
-    # A symbol that needs both flags cleared, and a mapper that fails, both fall back to every change.
+    # A symbol that needs both flags cleared, and an output mapper that fails, both fall back to every change.
     def any_flag(raws):
         return ["one" if r["x"] or r["y"] else "none" for r in raws]
 
     def failing(raws):
-        raise AdapterError("abstract() failed on raw #1: KeyError: 'state'")
+        raise WorkerError("abstract() failed on raw #1: KeyError: 'state'")
 
     a, b = {"x": 1, "y": 1}, {"x": 0, "y": 0}
     assert [d["path"] for d in symbol_diff(any_flag, a, b)["raw_diff"]] == ["x", "y"]
@@ -411,7 +426,7 @@ def _view(outputs):
 def test_outputs_that_repeat_ask_for_a_larger_output_budget():
     # Five outputs over a budget of four, each seen three times: the budget is the cause, not a leaked value.
     report = variety_report(_view([f"s{i}" for i in range(5)] * 3), "output_variety", {"max_outputs": 4},
-                            _state_mapper)
+                            _state_output_mapper)
     assert report["cause"] == "output_budget" and "above 5" in report["next"]
     assert report["examples"][0]["raw_diff"] == [{"path": "body.state", "a": "s0", "b": "s1"}]
 
@@ -419,7 +434,7 @@ def test_outputs_that_repeat_ask_for_a_larger_output_budget():
 def test_outputs_seen_once_point_at_a_leaked_value():
     # Five outputs each seen once, as a leaked id gives: the outputs are too fine.
     report = variety_report(_view([f"s{i}" for i in range(5)]), "output_variety", {"max_outputs": 4},
-                            _state_mapper)
+                            _state_output_mapper)
     assert report["cause"] == "outputs_too_fine"
 
 

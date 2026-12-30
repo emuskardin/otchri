@@ -95,7 +95,7 @@ def test_hidden_counter_is_found_confirmed_and_named():
     assert report["counting"]["fields"][0]["field"] == "n"
     assert report["counting"]["symbols"] == "hidden"
     assert 'start_learning(checks={\'bounds\': [{"up": ["inc"]' in report["next"]
-    assert "bounded in the adapter" in report["next"]
+    assert "bounded in the input mapper" in report["next"]
 
 
 def test_counter_without_a_visible_field_is_still_confirmed():
@@ -299,7 +299,7 @@ def test_learning_stops_early_on_a_growing_counter(project, tmp_path):
     assert report["states"] == status["hypothesis_states"]
     assert report["states"] < state_budget // 2
     assert "start_learning(checks={'bounds'" in report["next"]
-    assert "adapter" in report["next"]
+    assert "input_mapper" in report["next"]
     diagnosis = report["diagnosis"]
     assert diagnosis["segment"] == ["inc"]
     assert diagnosis["undone_by"] == ["dec"]

@@ -7,8 +7,8 @@ suspected bugs.
 
 The tools come in groups:
 
-- **Guide**: `guide` (`workflow`: this text; `adapter`, `mapper`: the contracts).
-- **Abstraction**, what learning sees: `set_input_adapter` (inputs, validated on load), `set_output_mapper` (outputs),
+- **Guide**: `guide` (`workflow`: this text; `input_mapper`, `output_mapper`: the contracts).
+- **Abstraction**, what learning sees: `set_input_mapper` (inputs, validated on load), `set_output_mapper` (outputs),
   `input_partitioning` (split or merge parameter classes), `probe` (evidence for those choices), `propose_scenarios`.
 - **Evidence and project**: `query_sul`, `queries`, `observations`, `project_summary`, `set_budget`,
   `judge_suspected_bug`.
@@ -20,7 +20,7 @@ The goal is to find the system's bugs; the models are the way there. What looks 
 is a **suspected bug**: a word and the outputs the system gave. `check_model` and `compare_models` send each word they
 find right away, learning does the same for property violations, and `fuzz_values` and nondeterminism come from queries
 anyway. If the system answers otherwise, the model is wrong and nothing is saved. You decide what each suspected bug is,
-with `judge_suspected_bug` (step 9). The same behaviour (same word, outputs and adapter version) found again is the same
+with `judge_suspected_bug` (step 9). The same behaviour (same word, outputs and input mapper version) found again is the same
 suspected bug, with its ID and category. `project_summary(section='suspected_bugs')` lists them.
 
 ## Setup
@@ -29,22 +29,22 @@ suspected bug, with its ID and category. `project_summary(section='suspected_bug
    define named parameter classes where different values may change behavior. Select the feature with
    `start_learning(alphabet=[...])`.
 
-2. **Build the adapter.** Read `guide('adapter')`, then `set_input_adapter`: it validates every input once and
+2. **Build the input mapper.** Read `guide('input_mapper')`, then `set_input_mapper`: it validates every input once and
    shows each distinct raw observation once, with the inputs that returned it. Reset both the target and the
-   adapter's per-query state. Act like a real client by reusing tokens and IDs it received. Return raw observations.
+   input mapper's per-query state. Act like a real client by reusing tokens and IDs it received. Return raw observations.
    Fix each constant to its input; entities of one kind (two clients) each get their own constants and inputs. Use
    `same_as` for revisions that preserve earlier behavior so verified traces can be reused.
 
-3. **Map outputs.** Read `guide('mapper')` and use `probe(kind='volatility')` to identify noisy fields. Start
+3. **Map outputs.** Read `guide('output_mapper')` and use `probe(kind='volatility')` to identify noisy fields. Start
    with coarse symbols such as status, error, or entity state. Drop volatile IDs and timestamps and group raw
    counts into a few classes if needed. `set_output_mapper` applies the mapping to stored traces. Declare an output in
    `TERMINAL` only if all subsequent actions give that same output.
 
    Then try a few longer words with `query_sul`, and repeat one after a query that changed the state. An input that
-   fails, or a word that answers differently after another query, needs a fix in the adapter (often in `reset`). A value
-   that changes in every query needs a coarser mapper, and classes that behave differently need `input_partitioning`.
+   fails, or a word that answers differently after another query, needs a fix in the input mapper (often in `reset`). A value
+   that changes in every query needs a coarser output mapper, and classes that behave differently need `input_partitioning`.
    Start learning when no input fails, `observations` shows no conflicts and no terminal violations, and
-   `probe(kind='volatility')` answers `mapper_stable: true`. Learning tries many more words and reports what is left.
+   `probe(kind='volatility')` answers `output_mapper_stable: true`. Learning tries many more words and reports what is left.
 
 ## Learning
 
@@ -64,7 +64,7 @@ suspected bug, with its ID and category. `project_summary(section='suspected_bug
    `start_learning(verify=experiment_id, oracle={walks_per_state: ...})` tests it without learning again and ends
    `verified`, or `refuted` with a stored counterexample that the next `start_learning` starts from. For several models
    pass all their IDs in one call, `verify=[...]`: they run one after another, and one that is refuted does not stop the
-   others. Each model runs on the adapter version it was learned with, and the last one stays loaded: `adapter_loaded`
+   others. Each model runs on the input mapper version it was learned with, and the last one stays loaded: `input_mapper_loaded`
    names it and the call that loads the one from before. Leave `seed` out:
    verify then draws tests that no experiment has run. `not_tested` means that stored traces answered every test, so
    nothing was checked on the system: use more or longer walks. Verify again whenever the target may have changed. A
@@ -85,8 +85,8 @@ suspected bug, with its ID and category. `project_summary(section='suspected_bug
      use `input_partitioning(split='set_value', groups={'positive': {'value': ['one', 'many']}, 'zero': {'value': ['zero']}})`.
      Each group can also list explicit combinations, such as `[{'value': 'one'}, {'value': 'many'}]`.
    - For `outputs_too_fine`, remove the noisy field. For `output_budget`, the outputs repeat: raise
-     `limits.max_outputs` (default 40), or make the mapper coarser if it tells apart more than the feature needs.
-     A report's `raw_diff` lists the raw fields that alone change the symbol; `changes_mapper_ignores` counts the others.
+     `limits.max_outputs` (default 40), or make the output mapper coarser if it tells apart more than the feature needs.
+     A report's `raw_diff` lists the raw fields that alone change the symbol; `changes_output_mapper_ignores` counts the others.
    - For cause `input`, `deciding_class` names one input whose class alone changes the output, and the two queries that
      show it. Split that input, not every one in `parameter_classes_differ`: probe it with the words `before` and `after`
      from the report as prefix and suffix. When it has `stopped`, the queries were cut short and any of `one_of_steps`
@@ -95,21 +95,21 @@ suspected bug, with its ID and category. `project_summary(section='suspected_bug
      `inputs` name them when the queries drew different classes). When a query does not repeat itself, the classes are
      not the cause: do not split. Identical inputs should give identical outputs, so it is either a modelling problem or
      the system's own nondeterminism, and that can be a bug. `nondeterministic` with `lean: modelling`: values new in
-     every query (ids, timestamps) reached the symbols, or the adapter varies what it sends; fix the mapper or adapter.
+     every query (ids, timestamps) reached the symbols, or the input mapper varies what it sends; fix the output mapper or input mapper.
      `lean: system`: the target chose between recurring outcomes for the same inputs. Decide from the specification
      whether that is allowed, judge the report's `suspected_bug` with `judge_suspected_bug`, then make learning
-     deterministic again (control the cause in the adapter, or merge the outcomes in the mapper and say so).
+     deterministic again (control the cause in the input mapper, or merge the outcomes in the output mapper and say so).
      `not_reproduced` means all replays of a query agreed with each other and not with it; that query is set aside.
      Restart and watch for that behavior to recur. If the target changed since that query (a fix, an update), do not
-     restart: each experiment sets aside only one outdated query. Load the adapter as a new version, with a changed file
+     restart: each experiment sets aside only one outdated query. Load the input mapper as a new version, with a changed file
      or config and without `same_as`, and learn on that. The same holds for a model that verify `refuted` after a
-     change. `inherited_evidence_mismatch` means replays on the current adapter
+     change. `inherited_evidence_mismatch` means replays on the current input mapper
      contradicted an inherited query. Follow the report's `next` field to restart or recheck inheritance. When
      `determinism_check` has `replays_stopped`, the check did not finish and the cause is not proven, also for `input`:
      follow `next`. Read any query with `queries(query_id)`.
    - For `unbounded_state`, read the included `diagnosis` or run `diagnose_growth(experiment_id)` if the report only
      lists candidate segments. Leave out the counting inputs or bound the count. Use `checks={bounds}` when inputs
-     determine the count, and track observed values in the adapter otherwise. See `guide('adapter')` for
+     determine the count, and track observed values in the input mapper otherwise. See `guide('input_mapper')` for
      `reusable_prefix` and report any bound with the model. To continue learning after an early counter stop,
      rerun with `checks={stop_on_counter: false}`.
    - If the cause is `budget`, compare the size with your estimate from step 4. If the growth is plausible, raise
@@ -156,33 +156,33 @@ checks list every place where something looks wrong, and a bug can hide in any o
    value is used for the whole episode, including the access word: every step that uses the same class of that
    parameter gets it, so the system sees one entity, not `John` and later `John\n`. A divergence can show already in
    the access word. The experiment's bounds apply to every episode. `bounded_tests_skipped` counts tests whose
-   fuzzed input was blocked. For a mapper error in `errors`, inspect the raw query with `queries(query_id)` and
-   adjust the mapper. An error that says "the adapter's own code raised" failed on a line of your adapter, not in
-   the target, and has no suspected bug: the adapter receives the fuzzed value exactly as it receives a class value,
+   fuzzed input was blocked. For an output mapper error in `errors`, inspect the raw query with `queries(query_id)` and
+   adjust the output mapper. An error that says "the input mapper's own code raised" failed on a line of your input mapper, not in
+   the target, and has no suspected bug: the input mapper receives the fuzzed value exactly as it receives a class value,
    so make it send that value as it is. Results are grouped by parameter class and effect. A `new_output` deviation,
    such as a 500 or a crash, or an error where the target hangs or drops the connection, is a suspected bug. Each
    word that deviates is one, and the group has their IDs in `suspected_bugs`; those of groups that `limit` leaves
    out are saved too, and `project_summary` lists them. For fuzzing, drop size classes and echoes of the value from
-   the mapper. Keep relations such as whether a published copy is equal in size or shorter. Each deviation names
+   the output mapper. Keep relations such as whether a published copy is equal in size or shorter. Each deviation names
    what the model predicts for the same word with the class's own value (`class_value_gives`): the value, not the
    word, made the difference. With a known output it often means the value needs its own class, for example an
    unknown username; a relation that changes (`equal` becomes `shorter`) is a suspected bug like a new output.
    `other_class` lists values the system treated like another class, one group per mutation: right for a long
    mutation and a long class, a bug for a short text with a line break that is published like the long text. Compare
-   the value with that class's own; each group is one suspected bug. Add the class to the adapter only if it matters
+   the value with that class's own; each group is one suspected bug. Add the class to the input mapper only if it matters
    for the feature. Fuzz queries are never learning evidence. The parameters take turns by name, each mutation is
    tried once before it repeats on another entity's input, and every value is sent once, each from the next state,
    before any is sent from a second state. A value shows a bug only from a state whose episode uses its effect, such
    as publishing the text: `values_not_sent` counts the values no state has received yet, and later pages send each
    value from the other states. Continue with `start=next_start`.
 
-8. **Compare implementations.** Learn each independently with matching input semantics, parameter classes, mapper,
-   reset conditions, scenarios, and bounds. The `adapters` option can run these experiments in sequence. Pass all of
+8. **Compare implementations.** Learn each independently with matching input semantics, parameter classes, output mapper,
+   reset conditions, scenarios, and bounds. The `input_mappers` option can run these experiments in sequence. Pass all of
    them to `compare_models(experiment_ids=[...])`. For every two implementations it finds each input they answer
    differently, in every combination of their states, and sends each difference to all of them. `answers` says which
    implementation gave which output. The one that stands alone is not always the wrong one, and implementations that
-   agree can all be wrong: the specification decides. With `different_mappers` in the result, two symbols can be two
-   names for one answer: learn all with one mapper. Judge the listed places and compare again until `to_judge` is 0.
+   agree can all be wrong: the specification decides. With `different_output_mappers` in the result, two symbols can be two
+   names for one answer: learn all with one output mapper. Judge the listed places and compare again until `to_judge` is 0.
 
    The first differences come first. A place with `after_a_difference` comes only after the implementations have
    answered differently earlier in the word. It is often a consequence: then give it `same_as` the earlier difference.
@@ -201,7 +201,7 @@ checks list every place where something looks wrong, and a bug can hide in any o
    | `bug` | The system does something the specification forbids. Cite the requirement, the step and the effect on clients. |
    | `underspecification` | The specification allows more than one behaviour, or does not say. Name the open choice. |
    | `intended` | The specification or the implementation's documentation describes it. |
-   | `abstraction_error` | The adapter, the mapper or the groups made it up. Fix them and learn again. |
+   | `abstraction_error` | The input mapper, the output mapper or the groups made it up. Fix them and learn again. |
    | `unclear` | You cannot decide it yet. Say what is missing. |
 
    Look at every word: the same answer can be right after one word and wrong after another. `judged_alike` names an
@@ -212,7 +212,7 @@ checks list every place where something looks wrong, and a bug can hide in any o
    category and the reason. `seen` such as
    "2 of 6 times" means the system does it only sometimes; say so in the reason. To add a bug you found yourself, pass
    the `query_id` of the query that shows it. After a fix, `query_sul(suspected_bug=...)` sends the word again to the
-   adapter versions it was found on, with the same concrete inputs; `matches` says whether the system still does it.
+   input mapper versions it was found on, with the same concrete inputs; `matches` says whether the system still does it.
    Null means that a query failed, for example with the target down: that says nothing, so send it again.
 
 10. **Report.** Report the suspected bugs of category `bug`, then what the specification leaves open. Summarize scope,

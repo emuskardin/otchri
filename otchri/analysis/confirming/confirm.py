@@ -1,7 +1,8 @@
 """Send what a check found on a model to the system, and save what the system shows as a suspected bug.
 
 A model can be wrong, so a word that breaks a property in it, or that two models answer differently, proves nothing
-yet. ``confirm`` sends each word right away, with the adapter version, mapper and input groups its model was learned
+yet. ``confirm`` sends each word right away, with the input mapper version, output mapper and input groups its model
+was learned
 with:
 
 - The system answers as predicted: the word is saved as a suspected bug.
@@ -20,13 +21,13 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout, MapperHost
 from otchri.analysis.confirming.sending import concrete_steps, send, spelled
 from otchri.core.project.budget import BudgetExceeded
 from otchri.core.project.project import Project
 from otchri.core.suspected_bugs import SuspectedBugs, seen
+from otchri.input_mapper.host import OutputMapperHost, WorkerError, WorkerTimeout
 
-FAILURES = (BudgetExceeded, AdapterError, AdapterTimeout, ValueError)
+FAILURES = (BudgetExceeded, WorkerError, WorkerTimeout, ValueError)
 
 
 @dataclass
@@ -53,7 +54,9 @@ class Found:
     group: dict[str, Any]  # what a tool shows once for all places that show the same
     place: dict[str, Any]  # what it shows for this place
     unsendable: str | None = None  # why no query can show it
-    compares_implementations: bool = False  # it is a difference between implementations, which may use other mappers
+    compares_implementations: bool = (
+        False  # it is a difference between implementations, which may use other output mappers
+    )
     failure: str | None = None  # why not every query could be sent
 
     @property
@@ -148,60 +151,64 @@ def _confirm(project: Project, places: list[Found], *, times: int = 6) -> list[d
 def _send_all(project: Project, places: list[Found], times: int) -> None:
     """Send every query of some places, and keep the answers in their predictions.
 
-    The queries of one adapter version are sent together, so that it starts only once.
+    The queries of one input mapper version are sent together, so that it starts only once.
 
     :param project: The project.
     :param places: The places, extended in place.
     :param times: How often a query is sent when its first answer is not the predicted one.
     :return: None.
     """
-    by_adapter: dict[str, list[tuple[Found, Prediction]]] = {}
+    by_input_mapper: dict[str, list[tuple[Found, Prediction]]] = {}
     for place in places:
         for prediction in place.predictions:
-            by_adapter.setdefault(prediction.query["adapter_id"], []).append((place, prediction))
-    for adapter_id, to_send in by_adapter.items():
+            by_input_mapper.setdefault(prediction.query["input_mapper_id"], []).append((place, prediction))
+    for input_mapper_id, to_send in by_input_mapper.items():
         try:
-            with project.target.access(), project.hosts.adapter_for(adapter_id):
-                _send_to_adapter(project, to_send, times)
-        except FAILURES as exc:  # the adapter or a mapper did not start, or an experiment is using the system
+            with project.target.access(), project.hosts.input_mapper_for(input_mapper_id):
+                _send_to_input_mapper(project, to_send, times)
+        except (
+            FAILURES
+        ) as exc:  # the input mapper or an output mapper did not start, or an experiment is using the system
             for place, _ in to_send:
                 place.failure = _first_line(exc)
 
 
-def _send_to_adapter(project: Project, to_send: list[tuple[Found, Prediction]], times: int) -> None:
-    """Send queries to the adapter version that runs now.
+def _send_to_input_mapper(project: Project, to_send: list[tuple[Found, Prediction]], times: int) -> None:
+    """Send queries to the input mapper version that runs now.
 
     :param project: The project.
     :param to_send: The predictions, each with its place.
     :param times: How often a query is sent when its first answer is not the predicted one.
     :return: None.
     """
-    for mapper_id in dict.fromkeys(prediction.query["mapper_id"] for _, prediction in to_send):
-        with project.hosts.mapper_for(mapper_id) as mapper:
+    for output_mapper_id in dict.fromkeys(prediction.query["output_mapper_id"] for _, prediction in to_send):
+        with project.hosts.output_mapper_for(output_mapper_id) as output_mapper:
             for place, prediction in to_send:
-                if prediction.query["mapper_id"] != mapper_id:
+                if prediction.query["output_mapper_id"] != output_mapper_id:
                     continue
                 try:
-                    _send_until_seen(project, mapper, prediction, times)
-                except FAILURES as exc:  # the budget is used up, or the adapter or mapper fails on this word
+                    _send_until_seen(project, output_mapper, prediction, times)
+                except (
+                    FAILURES
+                ) as exc:  # the budget is used up, or the input mapper or output mapper fails on this word
                     place.failure = _first_line(exc)
 
 
-def _send_until_seen(project: Project, mapper: MapperHost, prediction: Prediction, times: int) -> None:
+def _send_until_seen(project: Project, output_mapper: OutputMapperHost, prediction: Prediction, times: int) -> None:
     """Send one query, and more often when the first answer is not the predicted one.
 
     :param project: The project.
-    :param mapper: Mapper of the query.
+    :param output_mapper: Output mapper of the query.
     :param prediction: The query; each answer is added to it at once, so a failure later on does not lose it.
     :param times: How often it is sent in that case.
-    :return: None. Raises AdapterError when the adapter fails, which says nothing about the model.
+    :return: None. Raises WorkerError when the input mapper fails, which says nothing about the model.
     """
     query = prediction.query
     query["steps"] = concrete_steps(project, query)
     for _ in range(times):
-        answer = send(project, mapper, query)
+        answer = send(project, output_mapper, query)
         if "error" in answer:
-            raise AdapterError(f"query {answer['query_id']} failed: {answer['error']}")
+            raise WorkerError(f"query {answer['query_id']} failed: {answer['error']}")
         prediction.answers.append(answer)
         if prediction.answers[0]["matches"]:
             return
@@ -228,8 +235,11 @@ def _outcome(bugs: SuspectedBugs, place: Found) -> dict[str, Any]:
     if never_seen:
         return {"model_error": _model_error(never_seen[0])}
     if place.compares_implementations and _same_raws(place):
-        return {"not_confirmed": "the implementations returned the same raw observations: only their mappers differ. "
-                                 "Learn them with one mapper"}
+        return {
+            "not_confirmed": "the implementations returned the same raw observations: only their output mappers "
+                             "differ. "
+            "Learn them with one output mapper"
+        }
     rarest = min(place.predictions, key=lambda prediction: prediction.times_seen / len(prediction.answers))
     query_ids = [answer["query_id"] for prediction in place.predictions for answer in prediction.answers
                  if answer["matches"]]

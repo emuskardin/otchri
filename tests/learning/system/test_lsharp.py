@@ -61,14 +61,14 @@ def test_adaptive_cache_miss_restarts_from_the_root_then_reuses_the_recorded_pat
     assert sul.adaptive_query(["hello"], _ads(root)) == expected
     assert sul.adaptive_query(["hello"], _ads(root)) == expected
     assert sul.counts["queries"] == sul.counts["reused"] == 1
-    assert project.store.traces(project.adapter_id)[-1].actions == tuple(expected[0])
+    assert project.store.traces(project.input_mapper_id)[-1].actions == tuple(expected[0])
 
 
 @pytest.mark.parametrize(("inherit", "changed"), [(False, True), (True, True), (True, False)])
-def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(project, tmp_path, inherit, changed):
+def test_adaptive_query_uses_only_evidence_eligible_for_the_active_input_mapper(project, tmp_path, inherit, changed):
     # Check adaptive answers after loading a revision with accepted, rejected, or absent inheritance.
     _conn(project, tmp_path, terminal=False)
-    old = project.adapter_id
+    old = project.input_mapper_id
     parent = project.query_sul(["hello", "data"])["query_id"]
     root = AdsNode("data")
     assert _sul(project).adaptive_query(["hello"], _ads(root))[1] == ["HELLO", "DATA"]
@@ -78,7 +78,7 @@ def test_adaptive_query_uses_only_evidence_eligible_for_the_active_adapter(proje
         source = source.replace('"DATA" if self.greeted', '"DATA2" if self.greeted')
     revised = tmp_path / "revised.py"
     revised.write_text(source)
-    result = project.set_input_adapter(revised, same_as=old if inherit else None)
+    result = project.set_input_mapper(revised, same_as=old if inherit else None)
     if inherit:
         assert result["same_as"]["ok"] is (not changed)
     assert (parent in {r.trace.query_id for r in project.view().queries}) is (inherit and not changed)

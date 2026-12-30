@@ -18,12 +18,12 @@ What the run found, the most costly first. All of it is fixed since:
 
 - `probe` takes failed queries for behaviour: with the target down it proposes to put all classes in one group.
 - A target that is down looks like a fixed bug when a suspected bug is sent again.
-- `compare_models` reports false suspected bugs when the models were learned with different mappers.
+- `compare_models` reports false suspected bugs when the models were learned with different output mappers.
 - A server restart loses `merge_candidates`.
 - After the target was fixed, `check_model` and a new learning experiment can still report the old behaviour as confirmed.
 
 What held: no call crashed, no refused call changed what the project had decided, and every restart and kill kept the
-adapters, mapper, groups, budget, experiments and suspected bugs.
+input mappers, output mapper, groups, budget, experiments and suspected bugs.
 
 **How it was done.** Three ways, since each finds what the others miss:
 
@@ -36,9 +36,9 @@ adapters, mapper, groups, budget, experiments and suspected bugs.
 
 | file | what it is |
 |---|---|
-| [outer_adapter.py](outer_adapter.py) | One input is one call on the inner Otchri, or a switch of its target |
-| [outer_mapper.py](outer_mapper.py) | `reply | state`, and a word in capitals for what should never happen |
-| [inner/](inner) | The box that the inner Otchri learns, and its mappers |
+| [outer_input_mapper.py](outer_input_mapper.py) | One input is one call on the inner Otchri, or a switch of its target |
+| [outer_output_mapper.py](outer_output_mapper.py) | `reply | state`, and a word in capitals for what should never happen |
+| [inner/](inner) | The box that the inner Otchri learns, and its output mappers |
 | [features.py](features.py), [learn.py](learn.py) | The inputs of each feature; learn one and verify it |
 | [random_walks.py](random_walks.py) | Random calls with rules |
 | [repro.py](repro.py) | What Otchri answers now in the situation of each finding, in a few seconds |
@@ -56,5 +56,5 @@ Seven features on fixtures of one or two states, learned before and after the fi
 counted as a finding, and a verification that repeated the learning experiment's tests, so that 4 of 10 changed targets were
 reported `verified`.
 
-[task.md](task.md) describes these rounds for an agent. No agent has been given it yet, and the adapters of the rounds were
+[task.md](task.md) describes these rounds for an agent. No agent has been given it yet, and the input mappers of the rounds were
 not kept.

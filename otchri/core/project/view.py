@@ -21,18 +21,18 @@ class AbstractQuery:
 
 
 class View:
-    """Stored traces of the current adapter, abstracted by the current input partition and mapper, as an
+    """Stored traces of the current input mapper, abstracted by the current input partition and output mapper, as an
     observation tree."""
 
-    def __init__(self, mapper_id: str, queries: list[AbstractQuery], abstraction: InputAbstraction):
+    def __init__(self, output_mapper_id: str, queries: list[AbstractQuery], abstraction: InputAbstraction):
         """Build an observation tree from already abstracted traces.
 
-        :param mapper_id: Mapper version that produced the output symbols.
+        :param output_mapper_id: Output mapper version that produced the output symbols.
         :param queries: Abstract traces and their concrete evidence.
         :param abstraction: Input partition used for the view.
         :return: None.
         """
-        self.mapper_id = mapper_id
+        self.output_mapper_id = output_mapper_id
         self.queries = queries
         self.abstraction = abstraction
         self.tree = ObservationTree()
@@ -69,12 +69,12 @@ class View:
         """Summarize the view and any terminal violations.
 
         :param top: Maximum number of output symbols to display, each with the steps that gave it, or None for all.
-        :param terminal: Mapper outputs declared absorbing.
+        :param terminal: Output mapper outputs declared absorbing.
         :return: Trace counts, examples, and refinement diagnostics.
         """
         outputs = self.symbol_counts().most_common()
         out = {
-            "mapper_id": self.mapper_id,
+            "output_mapper_id": self.output_mapper_id,
             "traces": len(self.queries),
             "distinct_outputs": len(outputs),
             "outputs": dict(outputs[:top] if top is not None else outputs),

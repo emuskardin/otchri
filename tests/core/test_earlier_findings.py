@@ -7,10 +7,10 @@ import pytest
 
 from otchri.core.project.project import Project
 
-ADAPTER = """
-from otchri.adapter import Adapter, action
+INPUT_MAPPER = """
+from otchri.input_mapper import InputMapper, action
 
-class Door(Adapter):
+class Door(InputMapper):
     def reset(self):
         pass
 
@@ -24,16 +24,31 @@ WRONG = {"open": {"right": [{"key": "right"}], "wrong": [{"key": "wrong"}]}}
 @pytest.fixture
 def reopened(project, tmp_path):
     """Saves candidates and findings as an earlier version did, and reopens the project."""
-    (tmp_path / "door.py").write_text(ADAPTER)
-    project.set_input_adapter(tmp_path / "door.py")
-    adapter_id = project.adapter_id
+    (tmp_path / "door.py").write_text(INPUT_MAPPER)
+    project.set_input_mapper(tmp_path / "door.py")
+    input_mapper_id = project.input_mapper_id
     projects = []
 
     def candidate(number, status, **fields):
-        expect = [{"adapter_id": adapter_id, "mapper_id": "mp_1", "input_partition": WRONG, "word": ["open[wrong]"],
-                   "outputs": [str(number)]}]
-        return {"id": f"c{number}", "source": "check_model:never", "title": f"title {number}", "status": status,
-                "expect": expect, "job_ids": ["job_1"], "run_ids": [number], "replays": 1} | fields
+        expect = [
+            {
+                "input_mapper_id": input_mapper_id,
+                "output_mapper_id": "mp_1",
+                "input_partition": WRONG,
+                "word": ["open[wrong]"],
+                "outputs": [str(number)],
+            }
+        ]
+        return {
+            "id": f"c{number}",
+            "source": "check_model:never",
+            "title": f"title {number}",
+            "status": status,
+            "expect": expect,
+            "job_ids": ["job_1"],
+            "run_ids": [number],
+            "replays": 1,
+        } | fields
 
     def reopen(candidates, findings):
         project.close()
@@ -71,8 +86,13 @@ def test_an_entry_without_a_candidate_stays_as_one_found_by_hand(reopened):
     bugs = project.suspected_bugs.all()
     assert [bug["category"] for bug in bugs] == ["bug", "unclear", "note", "dismissed"]
     assert bugs[0]["queries"] == [{"word": ["open"]}] and bugs[0]["query_ids"] == [7]
-    new = project.suspected_bugs.add("never", "new", [{"adapter_id": "a", "mapper_id": "m", "word": ["open"],
-                                                       "outputs": ["1"]}], experiment_ids=[], query_ids=[8])
+    new = project.suspected_bugs.add(
+        "never",
+        "new",
+        [{"input_mapper_id": "a", "output_mapper_id": "m", "word": ["open"], "outputs": ["1"]}],
+        experiment_ids=[],
+        query_ids=[8],
+    )
     assert new["id"] == "b5"
 
 

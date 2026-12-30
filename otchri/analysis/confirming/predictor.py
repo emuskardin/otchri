@@ -17,7 +17,7 @@ class Predictor:
         """Prepare the abstraction of an experiment, and its model.
 
         :param project: The project.
-        :param params: Parameters of the experiment: its adapter version, mapper, input groups and bounds.
+        :param params: Parameters of the experiment: its input mapper version, output mapper, input groups and bounds.
         :param model: Its model, or None when the outputs of every word are given.
         """
         self.params = params
@@ -25,8 +25,8 @@ class Predictor:
         self.machine = model_from_dict(model) if model else None
         self.inputs = None
         if "input_partition" in params:  # experiments of early versions did not keep their groups
-            adapter = project.store.adapter(params["adapter_id"])
-            self.inputs = InputAbstraction(adapter["inputs"], adapter["params"], params["input_partition"])
+            input_mapper = project.store.input_mapper(params["input_mapper_id"])
+            self.inputs = InputAbstraction(input_mapper["inputs"], input_mapper["params"], params["input_partition"])
 
     def outputs(self, word: list[str]) -> list[str]:
         """:return: What the model answers to a word from reset."""
@@ -49,6 +49,6 @@ class Predictor:
             outputs = self.outputs(word)
         blocked = self.blocked(word, outputs)
         sent = taken(word, blocked)
-        return {"adapter_id": self.params["adapter_id"], "mapper_id": self.params["mapper_id"],
+        return {"input_mapper_id": self.params["input_mapper_id"], "output_mapper_id": self.params["output_mapper_id"],
                 "groups": self.inputs.groups_in(sent) if self.inputs else {},
                 "word": sent, "outputs": taken(outputs, blocked)}

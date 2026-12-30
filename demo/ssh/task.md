@@ -11,9 +11,9 @@ a session channel whose shell echoes data:
 
 They are test servers set up for this experiment; do not connect to anything else.
 
-Write one adapter that speaks SSH message by message as a client, so that messages can be sent in any order, also
+Write one input mapper that speaks SSH message by message as a client, so that messages can be sent in any order, also
 out of order (paramiko's `Message` and `Packetizer` and the `cryptography` package are installed; use what you
-need). The server address is the adapter's config, so the same adapter and mapper serve both servers. Reset closes
+need). The server address is the input mapper's config, so the same input mapper and output mapper serve both servers. Reset closes
 the connection and opens a new one, and exchanges the version strings. Each step sends one message, then collects
 what the server sends within a short timeout. Inputs, as in the original study:
 
@@ -22,12 +22,12 @@ what the server sends within a short timeout. Inputs, as in the original study:
 - authentication: UA_PK_OK, UA_PK_NOK (public key: the client key / some other key), UA_PW_OK, UA_PW_NOK, UA_NONE
 - connection: CH_OPEN (session), CH_REQUEST_PTY, CH_DATA, CH_EOF, CH_CLOSE
 
-The adapter must keep its own protocol state honest: messages are encrypted once NEWKEYS has been both sent and
+The input mapper must keep its own protocol state honest: messages are encrypted once NEWKEYS has been both sent and
 received, and an input that cannot be built (e.g. NEWKEYS before any key exchange) is still sent as the message it
 names. Outputs are the names of the messages the server sent in that step (e.g. KEXINIT, KEX31+NEWKEYS,
 SR_ACCEPT, UA_SUCCESS), NO_RESP when it sent nothing, and NO_CONN once the connection is closed (every later step
 then outputs NO_CONN without sending). Keep outputs that carry no state (IGNORE, DEBUG, EXT_INFO, window adjusts)
-out of the abstraction in the mapper.
+out of the abstraction in the output mapper.
 
 Each step waits for the server's answer, so queries are slow: give every learning job a time limit of 15 minutes
 (start_learning's time_limit_s) and report a model cut short by it as such.
@@ -35,14 +35,14 @@ Each step waits for the server's answer, so queries are slow: give every learnin
 Learn one feature at a time, each as an independent experiment from reset, for each server:
 
 1. transport: KEXINIT, KEX30, NEWKEYS, SR_AUTH, SR_CONN, IGNORE, UNIMPL
-2. authentication: reset includes a complete key exchange (an adapter config option), inputs SR_AUTH, UA_PK_OK,
+2. authentication: reset includes a complete key exchange (an input mapper config option), inputs SR_AUTH, UA_PK_OK,
    UA_PK_NOK, UA_PW_OK, UA_PW_NOK, UA_NONE, SR_CONN
 3. connection: reset includes key exchange and authentication, inputs CH_OPEN, CH_REQUEST_PTY, CH_DATA, CH_EOF,
    CH_CLOSE, KEXINIT, KEX30, NEWKEYS (a complete re-key in the middle of a session)
 4. strict key exchange: the countermeasure against the Terrapin attack (CVE-2023-48795), described in OpenSSH's
    PROTOCOL file (https://github.com/openssh/openssh-portable/blob/master/PROTOCOL, "strict key exchange
-   extension"). An adapter config option adds kex-strict-c-v00@openssh.com to the client's KEXINIT. When the
-   server's KEXINIT has kex-strict-s-v00@openssh.com, strict mode is on: the adapter resets its sequence numbers to
+   extension"). An input mapper config option adds kex-strict-c-v00@openssh.com to the client's KEXINIT. When the
+   server's KEXINIT has kex-strict-s-v00@openssh.com, strict mode is on: the input mapper resets its sequence numbers to
    0 after each NEWKEYS it sends or receives. Inputs as in transport, plus DEBUG: KEXINIT, KEX30, NEWKEYS, SR_AUTH,
    IGNORE, UNIMPL, DEBUG. Learn this feature also without the option, and compare the two models of each server.
 

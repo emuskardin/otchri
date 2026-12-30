@@ -14,7 +14,7 @@ class _Runner:
     def __init__(self, project: Any, bounds: Bounds | None):
         """Read the project's stored traces once.
 
-        :param project: Project with an adapter and a mapper.
+        :param project: Project with an input mapper and an output mapper.
         :param bounds: The experiment's bounds, if any.
         :return: None.
         """
@@ -82,7 +82,7 @@ class _Runner:
 def project_runner(project: Any, bounds: Bounds | None = None) -> _Runner:
     """Run abstract words on a project's target, answering from stored traces when one already covers the word.
 
-    :param project: Project with an adapter and a mapper.
+    :param project: Project with an input mapper and an output mapper.
     :param bounds: The experiment's Bounds, if it had any: inputs not taken are answered as in learning (BOUNDED, or the
         terminal output after one), the raw observation staying the previous one.
     :return: Word runner for diagnose.

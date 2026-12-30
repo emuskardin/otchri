@@ -6,7 +6,7 @@ An agent learned two SSH servers at the level of SSH messages and compared them.
 
 **Targets:** unmodified [AsyncSSH](https://github.com/ronf/asyncssh) 2.24.2 (EPL-2.0 or GPL-2.0-or-later) and
 [Paramiko](https://github.com/paramiko/paramiko) (LGPL-2.1), installed as packages and used through their public interfaces.
-[servers.py](servers.py) starts either on localhost with a test user and an echo shell. The adapter has an SSH client of its
+[servers.py](servers.py) starts either on localhost with a test user and an echo shell. The input mapper has an SSH client of its
 own, so that it can send messages in any order.
 
 The agent gets [task.md](task.md) and Otchri, and no shell. One session of 90 minutes and about 3,000 queries.
@@ -42,5 +42,5 @@ has been learned. The connection feature was learned on Paramiko only, so there 
 
 ## Files
 
-[ssh_adapter.py](ssh_adapter.py) and [ssh_mapper.py](ssh_mapper.py) are the agent's. [learned_models/](learned_models) has the
+[ssh_input_mapper.py](ssh_input_mapper.py) and [ssh_output_mapper.py](ssh_output_mapper.py) are the agent's. [learned_models/](learned_models) has the
 four models.

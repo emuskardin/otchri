@@ -11,7 +11,7 @@ do to a vault: do links survive a rename, and can a path reach files outside?
 
 The Obsidian app is not involved. Every reset builds a new vault: a note `A`, a second note `A` in `archive/`, a note `B`
 that links to `A` in every form Obsidian has, a note in a subfolder, a symbolic link to a folder outside, and
-`.obsidian/app.json`. After every step the adapter checks where each link leads and which files changed.
+`.obsidian/app.json`. After every step the input mapper checks where each link leads and which files changed.
 
 The agent gets [task.md](task.md) and Otchri, and no shell. One session of 43 minutes and about 17,800 queries, on
 2026-12-09. Every difference and violation was replayed.
@@ -57,6 +57,6 @@ uv sync --all-extras
 demo/obsidian/record.sh            # --resume continues the latest recording
 ```
 
-[vault_adapter.py](vault_adapter.py) and [vault_mapper.py](vault_mapper.py) are the agent's.
+[vault_input_mapper.py](vault_input_mapper.py) and [vault_output_mapper.py](vault_output_mapper.py) are the agent's.
 [learned_models/](learned_models) has the models of the links. For file
 safety each model is a single state, so the table above says it all.

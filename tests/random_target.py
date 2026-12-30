@@ -12,7 +12,8 @@ from aalpy import WMethodEqOracle, generate_random_mealy_machine, generate_test_
 OUTPUTS = ["low", "mid", "high"]
 CLASSES = ("a", "b", "c")
 
-# Adapter and mapper call trip() at every operation. The switch file of that name holds a kind of failure and how
+# Input mapper and output mapper call trip() at every operation. The switch file of that name holds a kind of failure
+# and how
 # many operations still work; from then on each one fails, as on a target that broke, until the file is gone. Only
 # `hangs` strikes once, since each time costs the test a timeout.
 TRIP = '''
@@ -38,22 +39,22 @@ def trip(name):
     raise RuntimeError("tripped")
 '''
 # `changed` is a second behaviour, which the target shows while the switch of that name exists
-ADAPTER = TRIP + '''
+INPUT_MAPPER = TRIP + '''
 import uuid
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
 MACHINE = @MACHINE@
 CHANGED = @CHANGED@
 CLASSES = @CLASSES@
 
-class Served(Adapter):
+class Served(InputMapper):
     def reset(self):
-        trip("adapter")
+        trip("input_mapper")
         self.machine = CHANGED if (SWITCHES / "changed").exists() else MACHINE
         self.state = self.machine["initial"]
 
     def _go(self, letter):
-        trip("adapter")
+        trip("input_mapper")
         self.state, output = self.machine["table"][self.state][letter]
         return {"output": output, "request": uuid.uuid4().hex}
 
@@ -74,13 +75,13 @@ WIDER = '''
     def noop(self):
         return self._go("noop")
 '''
-MAPPER = TRIP + '''
+OUTPUT_MAPPER = TRIP + '''
 def abstract(raw):
-    trip("mapper")
+    trip("output_mapper")
     return @ABSTRACT@
 '''
-# each mapper's expression, and the same mapping for the reference; `partial` fails on one output
-MAPPERS = {
+# each output mapper's expression, and the same mapping for the reference; `partial` fails on one output
+OUTPUT_MAPPERS = {
     "plain.py": ("raw['output']", {"low": "low", "mid": "mid", "high": "high"}),
     "upper.py": ("raw['output'].upper()", {"low": "LOW", "mid": "MID", "high": "HIGH"}),
     "merged.py": ("{'low': 'low'}.get(raw['output'], 'other')", {"low": "low", "mid": "other", "high": "other"}),
@@ -196,7 +197,7 @@ def difference(one, other, *, start=None, other_start=None):
 
 
 class Target:
-    """Two random machines over the same inputs, served by adapter files that a test loads."""
+    """Two random machines over the same inputs, served by input mapper files that a test loads."""
 
     def __init__(self, rng, folder, *, max_states):
         """Generate the machines and write the files.
@@ -215,13 +216,13 @@ class Target:
         self.letters = ["left", "right", *kinds]
         self.machines = [self._machine(rng, rng.randint(2, max_states)) for _ in range(2)]
         one, other = self.machines
-        base = self._adapter(one, other)
+        base = self._input_mapper(one, other)
         files = {"base.py": base, "same.py": base + "# a revision that behaves the same\n",
-                 "other.py": self._adapter(other, one), "wider.py": base + WIDER,
+                 "other.py": self._input_mapper(other, one), "wider.py": base + WIDER,
                  "narrow.py": base.replace("    @action\n    def right(self):", "    def right(self):"),
-                 "broken_adapter.py": BROKEN, "broken_mapper.py": BROKEN}
-        for name, (expression, _) in MAPPERS.items():
-            files[name] = self._fill(MAPPER, ABSTRACT=expression)
+                 "broken_input_mapper.py": BROKEN, "broken_output_mapper.py": BROKEN}
+        for name, (expression, _) in OUTPUT_MAPPERS.items():
+            files[name] = self._fill(OUTPUT_MAPPER, ABSTRACT=expression)
         for name, source in files.items():
             (folder / name).write_text(source)
 
@@ -235,9 +236,9 @@ class Target:
         os.environ["TARGET_SWITCHES"] = str(folder)
 
     def machine(self, file):
-        """The machine an adapter file serves now.
+        """The machine an input mapper file serves now.
 
-        :param file: Adapter file name.
+        :param file: Input mapper file name.
         :return: Its machine, or the other one while the target is ``changed``.
         """
         return self.machines[(file == "other.py") != (self.switches / "changed").exists()]
@@ -245,7 +246,7 @@ class Target:
     def letter(self, action, params):
         """The letter a concrete input sends.
 
-        :param action: Adapter action.
+        :param action: Input mapper action.
         :param params: Its classes.
         :return: The machine's letter.
         """
@@ -297,9 +298,9 @@ class Target:
             s.state_id: {x: (s.transitions[x].state_id, s.output_fun[x]) for x in self.letters}
             | {"noop": (s.state_id, "low")} for s in made.states})
 
-    def _adapter(self, machine, changed):
+    def _input_mapper(self, machine, changed):
         data = [{"initial": m.initial, "table": m.table} for m in (machine, changed)]
-        return self._fill(ADAPTER, MACHINE=data[0], CHANGED=data[1], CLASSES=self.classes)
+        return self._fill(INPUT_MAPPER, MACHINE=data[0], CHANGED=data[1], CLASSES=self.classes)
 
     def _fill(self, source, **values):
         for name, value in values.items():

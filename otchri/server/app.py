@@ -19,7 +19,8 @@ from otchri.server.context import Tools
 from otchri.server.tools import abstraction, evidence, guide, learning, model
 
 INSTRUCTIONS = """\
-Otchri uses AALpy to learn finite-state Mealy models under a supplied adapter and mapper. Queries start from reset.
+Otchri uses AALpy to learn finite-state Mealy models under a supplied input mapper and output mapper.
+Queries start from reset.
 Read `guide` (or the `otchri_learn` prompt) for the workflow. Call `project_summary` when resuming.
 Replay model findings on the target before reporting them.
 """

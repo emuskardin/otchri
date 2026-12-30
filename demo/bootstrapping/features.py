@@ -1,8 +1,8 @@
-"""The features: outer adapter config, inputs, and which parts of the state the mapper shows."""
+"""The features: outer input mapper config, inputs, and which parts of the state the output mapper shows."""
 import os
 
 H = os.path.dirname(os.path.abspath(__file__))
-A = ["set_input_adapter", {"path": "$IN/box.py", "config": {"dir": "$DIR"}}]
+A = ["set_input_mapper", {"path": "$IN/box.py", "config": {"dir": "$DIR"}}]
 M = ["set_output_mapper", {"path": "$IN/fine.py"}]
 L = ["start_learning", {"alphabet": ["fill", "take"], "oracle": {"walks_per_state": 8}}]
 S = ["input_partitioning", {"split": "put"}]

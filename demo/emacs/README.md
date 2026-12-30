@@ -4,7 +4,7 @@ GNU Emacs 29.4, driven by single key presses on a terminal. An agent learned two
 Emacs documentation. **No bug found.**
 
 **Target:** the system's unmodified Emacs (GPL-3.0-or-later), run as a separate process (`-Q -nw`) in a bubblewrap sandbox
-without network. The adapter writes keys to the terminal and reads the state with `emacsclient`. It needs `bwrap` and
+without network. The input mapper writes keys to the terminal and reads the state with `emacsclient`. It needs `bwrap` and
 `emacs-gtk`.
 
 | model | inputs | states | verified |
@@ -22,12 +22,12 @@ without network. The adapter writes keys to the terminal and reads the state wit
 
 ## What went wrong on the way
 
-- The first prefix model was **refuted** by its verification. The adapter wrote `C-g` while Emacs still finished an
-  `emacsclient` request, so it cancelled that request. The adapter now waits until Emacs is idle.
+- The first prefix model was **refuted** by its verification. The input mapper wrote `C-g` while Emacs still finished an
+  `emacsclient` request, so it cancelled that request. The input mapper now waits until Emacs is idle.
 - With `ret` among the inputs a minibuffer opens and its contents grow, which gave 121 outputs. `ret` was left out.
 
 ## Files
 
-[emacs_adapter.py](emacs_adapter.py), [emacs_prefix_mapper.py](emacs_prefix_mapper.py),
-[emacs_isearch_mapper.py](emacs_isearch_mapper.py), [learned_models/](learned_models), and [task.md](task.md). The task was
+[emacs_input_mapper.py](emacs_input_mapper.py), [emacs_prefix_output_mapper.py](emacs_prefix_output_mapper.py),
+[emacs_isearch_output_mapper.py](emacs_isearch_output_mapper.py), [learned_models/](learned_models), and [task.md](task.md). The task was
 written after the runs, which were directed in chat; no agent has been given it.

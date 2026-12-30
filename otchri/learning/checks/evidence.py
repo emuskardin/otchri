@@ -26,7 +26,7 @@ class Consistency(Check):
 
 
 class TerminalOutputs(Check):
-    """An output the mapper declares terminal must repeat for every later input."""
+    """An output the output mapper declares terminal must repeat for every later input."""
 
     name = "terminal_outputs"
     stages = frozenset({Stage.ABSTRACTION_CHECK, Stage.ON_QUERY})

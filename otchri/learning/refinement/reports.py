@@ -14,7 +14,7 @@ side, once both queries repeat their outputs: that input stands for classes that
 (``input_partitioning``).
 
 Two raw observations behind two symbols are shown by the changes that decide the symbol: each changed field whose
-value alone changes what the mapper gives either observation. Fields the mapper ignores are only counted.
+value alone changes what the output mapper gives either observation. Fields the output mapper ignores are only counted.
 """
 
 from __future__ import annotations
@@ -84,18 +84,22 @@ def conflict_report(project: Project, conflict: Conflict) -> dict[str, Any]:
                           "re-queried; then start_learning again.")
     else:
         report["cause"] = "output_or_reset"
-        report["explanation"] = ("The same abstract input word, with the same parameter classes, produced two "
-                                 "different abstract outputs. Either the mapper drops something that matters here, "
-                                 "the adapter's concretization differs between queries in a way it does not declare "
-                                 "as a parameter, or reset() does not fully restore the initial state.")
-        report["next"] = ("Fix the mapper (set_output_mapper), the adapter (set_input_adapter, declaring what varies "
-                          "as @action params), or reset; then start_learning again. Stored traces are re-abstracted, "
-                          "so nothing is re-queried.")
+        report["explanation"] = (
+            "The same abstract input word, with the same parameter classes, produced two "
+            "different abstract outputs. Either the output mapper drops something that matters here, "
+            "the input mapper's concretization differs between queries in a way it does not declare "
+            "as a parameter, or reset() does not fully restore the initial state."
+        )
+        report["next"] = (
+            "Fix the output mapper (set_output_mapper), the input mapper (set_input_mapper, declaring what varies "
+            "as @action params), or reset; then start_learning again. Stored traces are re-abstracted, "
+            "so nothing is re-queried."
+        )
     return report
 
 
 def terminal_report(project: Project, detail: dict[str, Any]) -> dict[str, Any]:
-    """Report evidence against a mapper's terminal declaration.
+    """Report evidence against an output mapper's terminal declaration.
 
     :param project: Project whose store holds the failing query.
     :param detail: Terminal symbol, observed mismatch, and query and input details.
@@ -113,12 +117,16 @@ def terminal_report(project: Project, detail: dict[str, Any]) -> dict[str, Any]:
         "observed": observed,
         "query_id": query_id,
         "raw": clip(query["steps"][i]["raw"]) if query and len(query["steps"]) > i else None,
-        "explanation": (f"The mapper declares {detail['terminal']!r} terminal (TERMINAL): nothing but it can follow. "
-                        f"Query {query_id} saw {observed!r} after it. Learning would have assumed "
-                        f"{detail['terminal']!r} there without asking."),
-        "next": ("Take the symbol out of TERMINAL, or make the mapper tell the absorbing case apart from the others "
-                 "(e.g. 'connection closed' from 'no reply yet'); then set_output_mapper and start_learning again. "
-                 "Stored traces are re-abstracted, so nothing is re-queried."),
+        "explanation": (
+            f"The output mapper declares {detail['terminal']!r} terminal (TERMINAL): nothing but it can follow. "
+            f"Query {query_id} saw {observed!r} after it. Learning would have assumed "
+            f"{detail['terminal']!r} there without asking."
+        ),
+        "next": (
+            "Take the symbol out of TERMINAL, or make the output mapper tell the absorbing case apart from the others "
+            "(e.g. 'connection closed' from 'no reply yet'); then set_output_mapper and start_learning again. "
+            "Stored traces are re-abstracted, so nothing is re-queried."
+        ),
     }
 
 
@@ -137,7 +145,7 @@ def unbounded_report(detail: dict[str, Any]) -> dict[str, Any]:
 
 def _nearest(raws: dict[str, Any]) -> tuple[str, str]:
     """Find the two symbols whose raw observations differ in the fewest fields: what changes between them is what
-    the mapper reads.
+    the output mapper reads.
 
     :param raws: One raw observation per symbol, at least two.
     :return: The first such pair of symbols.
@@ -157,7 +165,8 @@ def variety_report(view: View, kind: str, detail: dict[str, Any],
     :param view: Abstracted observation view.
     :param kind: Refinement reason, either output_variety or state_budget.
     :param detail: Additional evidence such as the allowed limit or hypothesis.
-    :param map_raws: The view's mapper over a batch of raw observations, to show what decides each example's symbols.
+    :param map_raws: The view's output mapper over a batch of raw observations, to show what decides each example's
+        symbols.
     :return: Refinement report with examples and suggested investigation.
     """
     detail = dict(detail)
@@ -209,7 +218,7 @@ _OUTPUTS_TOO_FINE = {
         "splitting states. Unbounded counters (cart size, history length) do the same: map them to classes "
         "(0 / 1 / many) or drop them."),
     "next": ("Use probe(kind='volatility') on a short word to see which fields change between "
-             "identical queries, then fix the mapper (set_output_mapper) and start_learning again.")}
+             "identical queries, then fix the output mapper (set_output_mapper) and start_learning again.")}
 
 
 def _varied_inputs(view: View, symbols_by_input: dict[str, list[str]], map_raws: Callable[[list[Any]], list[str]]
@@ -218,7 +227,7 @@ def _varied_inputs(view: View, symbols_by_input: dict[str, list[str]], map_raws:
 
     :param view: Abstracted observation view.
     :param symbols_by_input: The inputs to show, with their output symbols.
-    :param map_raws: The view's mapper over a batch of raw observations.
+    :param map_raws: The view's output mapper over a batch of raw observations.
     :return: One example per input that has more than one symbol.
     """
     shown = {letter: symbols for letter, symbols in symbols_by_input.items() if len(symbols) > 1}
@@ -251,7 +260,8 @@ def _too_many_outputs(outputs: int, max_outputs: int, seen_once: int) -> dict[st
             "Either the feature has this many outputs, or a symbol carries a count that grows as inputs repeat."),
         "next": (
             "Read the symbols with observations(top=None). If one carries a count, map it to a few classes in the "
-            "mapper (set_output_mapper): a larger budget only lets it grow. If they are a fixed set, start_learning "
+            "output mapper (set_output_mapper): a larger budget only lets it grow. If they are a fixed set, "
+            "start_learning "
             f"again with limits={{'max_outputs': ...}} above {outputs}. Stored traces are reused.")}
 
 
@@ -272,14 +282,14 @@ def _counting(chain: dict[str, Any], outputs: int, seen_once: int) -> dict[str, 
         "explanation": (
             f"The outputs look stable ({outputs} symbols, {seen_once} seen only once), yet repeating "
             f"{chain['segment']} from {chain['access'] or 'the initial state'} reaches {chain['length']} distinct "
-            f"states in a row (segment outputs {chain['segment_outputs']}): the system, as the adapter drives it, "
+            f"states in a row (segment outputs {chain['segment_outputs']}): the system, as the input mapper drives it, "
             f"probably counts something without bound{undone}. Learning assumes a finite-state (regular) system; a "
-            "counter or a stack is not one, so a larger state budget or a coarser mapper will not converge."),
+            "counter or a stack is not one, so a larger state budget or a coarser output mapper will not converge."),
         "next": (
             "Run diagnose_growth(experiment_id) to confirm the counter on the system and see which raw field counts. A "
             "counter or stack has two fixes: drop the inputs that drive it, or bound it. Use "
             "start_learning(checks={'bounds': [...]}) when individual inputs determine the count. Otherwise track "
-            "the count in the adapter and skip the input past a small bound, then set_input_adapter and "
+            "the count in the input mapper and skip the input past a small bound, then set_input_mapper and "
             "start_learning.")}
 
 

@@ -17,34 +17,34 @@ from otchri.server.tools.abstraction import validation
 
 
 def test_tools_end_to_end(shop_project):
-    # Call the adapter contract, run a shop word, and verify its response statuses and charged query over MCP.
-    contract, mapper, queries, budget = call_tools(shop_project, [
-        ("guide", {"topic": "adapter"}),
-        ("guide", {"topic": "mapper"}),
+    # Call the input mapper contract, run a shop word, and verify its response statuses and charged query over MCP.
+    contract, output_mapper, queries, budget = call_tools(shop_project, [
+        ("guide", {"topic": "input_mapper"}),
+        ("guide", {"topic": "output_mapper"}),
         ("query_sul", {"inputs": ["login", "logout", "orders"]}),
         ("project_summary", {"section": "budget"}),
     ])
-    assert "Adapter" in contract.content[0].text and "reset() must restore" in contract.content[0].text
-    assert "abstract(raw) -> str" in mapper.content[0].text
+    assert "Input mapper" in contract.content[0].text and "reset() must restore" in contract.content[0].text
+    assert "abstract(raw) -> str" in output_mapper.content[0].text
     res = queries.structured_content
     assert [s["raw"]["status"] for s in res["steps"]] == [200, 200, 200]
     assert budget.structured_content["budget"]["used"]["queries"] == 1
 
 
 def test_tool_errors_are_reported(project):
-    # Call query_sul without an adapter and verify MCP returns an error naming NoAdapter.
+    # Call query_sul without an input mapper and verify MCP returns an error naming NoInputMapper.
     (res,) = call_tools(project, [("query_sul", {"inputs": ["login"]})])
     assert res.is_error
-    assert "NoAdapter" in res.content[0].text
+    assert "NoInputMapper" in res.content[0].text
 
 
-def test_set_input_adapter_exposes_bare_action(project, tmp_path):
+def test_set_input_mapper_exposes_bare_action(project, tmp_path):
     # A bare decorator registers and dispatches its method alongside actions declared with options.
-    adapter = tmp_path / "adapter.py"
-    adapter.write_text(dedent("""
-        from otchri.adapter import Adapter, action
+    input_mapper = tmp_path / "input_mapper.py"
+    input_mapper.write_text(dedent("""
+        from otchri.input_mapper import InputMapper, action
 
-        class Fixture(Adapter):
+        class Fixture(InputMapper):
             def reset(self):
                 pass
 
@@ -58,7 +58,7 @@ def test_set_input_adapter_exposes_bare_action(project, tmp_path):
                 return {"value": value}
     """))
     loaded, replayed = call_tools(project, [
-        ("set_input_adapter", {"path": str(adapter)}),
+        ("set_input_mapper", {"path": str(input_mapper)}),
         ("query_sul", {"inputs": ["read"]}),
     ])
     assert loaded.structured_content["inputs"] == {"read": "Read the current value.", "write": ""}
@@ -112,8 +112,8 @@ def test_an_argument_the_tool_does_not_have_is_refused(project):
     assert all(schema["additionalProperties"] is False for schema in anyio.run(schemas))
 
 
-def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
-    # A restored hypothesis can be inspected with any mapper, but live probes require the original one.
+def test_restored_growth_diagnosis_rejects_a_changed_output_mapper(project, tmp_path):
+    # A restored hypothesis can be inspected with any output mapper, but live probes require the original one.
     load_counter(project, tmp_path)
     experiment = ExperimentRegistry(project).start(max_states=8, stop_on_counter=False)
     status = wait_experiment(experiment)
@@ -123,9 +123,9 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
     assert not confirmed.is_error, confirmed.content
     assert confirmed.structured_content["cause"] == "nesting"
 
-    mapper_path = tmp_path / "other_mapper.py"
-    mapper_path.write_text("def abstract(raw):\n    return 'same'\n")
-    project.set_output_mapper(mapper_path)
+    output_mapper_path = tmp_path / "other_output_mapper.py"
+    output_mapper_path.write_text("def abstract(raw):\n    return 'same'\n")
+    project.set_output_mapper(output_mapper_path)
     queries_before = project.store.counts()["queries"]
     rejected, preview = call_tools(project, [
         ("diagnose_growth", {"experiment_id": experiment.id}),
@@ -134,7 +134,7 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
 
     assert rejected.is_error
     # the error names what differs and how to restore it
-    assert f"mapper: {experiment.id} used" in rejected.content[0].text
+    assert f"output mapper: {experiment.id} used" in rejected.content[0].text
     assert "set_output_mapper(path=" in rejected.content[0].text
     assert not preview.is_error, preview.content
     assert preview.structured_content["pumps"][0]["segment"] == ["inc"]
@@ -143,8 +143,8 @@ def test_restored_growth_diagnosis_rejects_a_changed_mapper(project, tmp_path):
 
 @pytest.mark.parametrize("tool, args", [("queries", {}), ("input_partitioning", {}),
                                         ("project_summary", {"section": "budget"}), ("project_summary", {})])
-def test_listing_tools_work_without_adapter(project, tool, args):
-    # Verify run listing, budget status and the summary succeed before any adapter is loaded.
+def test_listing_tools_work_without_input_mapper(project, tool, args):
+    # Verify run listing, budget status and the summary succeed before any input mapper is loaded.
     (res,) = call_tools(project, [(tool, args)])
     assert not res.is_error, res.content
 
@@ -167,7 +167,7 @@ def test_raw_preview_sizes_are_set_by_the_caller(project, tmp_path):
     # Check preview sizes and full retrieval, and verify an invalid limit is rejected before charging a query.
     load_conn(project, tmp_path)
     loaded, query, invalid = call_tools(project, [
-        ("set_input_adapter", {"path": str(tmp_path / "conn.py"), "raw_limit": 3}),  # unchanged: validates again
+        ("set_input_mapper", {"path": str(tmp_path / "conn.py"), "raw_limit": 3}),  # unchanged: validates again
         ("query_sul", {"inputs": ["hello"], "raw": True, "raw_limit": 0}),
         ("query_sul", {"inputs": ["hello"], "raw": True, "raw_limit": -1}),
     ])
@@ -202,11 +202,11 @@ def test_combined_experiment_runs_the_scenarios_after_learning(project, tmp_path
 def test_learning_tools_over_mcp(shop_project):
     # Learn a shop model through MCP, inspect it with analysis tools, and verify experiment restoration in a new
     # session.
-    from conftest import SHOP_MAPPER, SHOP_SCENARIOS
+    from conftest import SHOP_OUTPUT_MAPPER, SHOP_SCENARIOS
 
     calls = [
         ("probe", {"kind": "volatility", "inputs": ["login"], "repeats": 2}),
-        ("set_output_mapper", {"path": str(SHOP_MAPPER)}),
+        ("set_output_mapper", {"path": str(SHOP_OUTPUT_MAPPER)}),
         ("propose_scenarios", {"scenarios": SHOP_SCENARIOS}),
         ("start_learning", {"oracle": {"walks_per_state": 10, "walk_len": 8}}),
         ("experiment_status", {"wait_s": 120}),
@@ -228,7 +228,7 @@ def test_learning_tools_over_mcp(shop_project):
     assert path.structured_content["word"][-1] == "confirm"
     assert query.structured_content["steps"][-1]["output"] == "200 orders"
     (experiment,) = listed.structured_content["experiments"]
-    assert experiment["states"] == states and experiment["adapter_id"]
+    assert experiment["states"] == states and experiment["input_mapper_id"]
     assert not dist.structured_content["equivalent"] and dist.structured_content["differences"]
     # a new session restores the experiment from the event log: its model can be compared without learning again
     (path_again, twice, listed_again) = call_tools(shop_project, [
@@ -258,11 +258,31 @@ def test_playbook_prompt_uses_the_tool_text(project):
     assert prompt.messages[0].content.text.rstrip("\n") == f"{text}\n\nTarget: {target}"
 
 
-REMOVED_TOOLS = {"adapter_contract", "mapper_contract", "validate_adapter", "split_input", "merge_input",
-                 "probe_volatility", "probe_params", "list_queries", "get_query", "list_adapters", "list_experiments",
-                 "budget_status", "label_states", "model_query", "shortest_path", "distinguishing_sequence",
-                 "check_property", "find_suspicious", "compare_histories", "record_finding", "load_adapter",
-                 "set_mapper"}
+REMOVED_TOOLS = {
+    "adapter_contract",
+    "mapper_contract",
+    "validate_adapter",
+    "split_input",
+    "merge_input",
+    "probe_volatility",
+    "probe_params",
+    "list_queries",
+    "get_query",
+    "list_adapters",
+    "list_experiments",
+    "budget_status",
+    "label_states",
+    "model_query",
+    "shortest_path",
+    "distinguishing_sequence",
+    "check_property",
+    "find_suspicious",
+    "compare_histories",
+    "record_finding",
+    "load_adapter",
+    "set_input_adapter",
+    "set_mapper",
+}
 
 
 def test_the_guide_and_descriptions_name_only_current_tools(project):
@@ -280,7 +300,9 @@ def test_the_guide_and_descriptions_name_only_current_tools(project):
     assert len(names) == 21
     workflow = topic_text("workflow")
     assert {name for name in names if f"`{name}" not in workflow} == set()
-    texts = [topic_text(topic) for topic in ("workflow", "adapter", "mapper")] + [t.description for t in tools]
+    texts = [topic_text(topic) for topic in ("workflow", "input_mapper", "output_mapper")] + [
+        t.description for t in tools
+    ]
     pattern = re.compile(r"\b(" + "|".join(sorted(REMOVED_TOOLS)) + r")\b")
     stale = {m for text in texts for m in pattern.findall(text)}
     assert stale == set()
@@ -289,11 +311,11 @@ def test_the_guide_and_descriptions_name_only_current_tools(project):
 def test_a_running_experiment_owns_the_target(project, tmp_path):
     # Verify MCP refuses target-changing calls immediately during learning and accepts a stop request.
     load_conn(project, tmp_path)
-    mapper, adapter = str(tmp_path / "mapper.py"), str(tmp_path / "conn.py")
+    output_mapper, input_mapper = str(tmp_path / "output_mapper.py"), str(tmp_path / "conn.py")
     start, mapped, loaded, split, ran, stopped, status = call_tools(project, [
         ("start_learning", {"oracle": {"walks_per_state": 100_000}}),
-        ("set_output_mapper", {"path": mapper}),
-        ("set_input_adapter", {"path": adapter}),
+        ("set_output_mapper", {"path": output_mapper}),
+        ("set_input_mapper", {"path": input_mapper}),
         ("input_partitioning", {"split": "hello"}),
         ("query_sul", {"inputs": ["hello"]}),
         ("stop_experiment", {}),
@@ -365,7 +387,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
              ("experiment_status", {"wait_s": 60, "verbose": True})]
     results = call_tools(project, [
         ("set_budget", {"max_queries": 10_000}),
-        ("set_input_adapter", {"path": str(tmp_path / "conn.py")}),
+        ("set_input_mapper", {"path": str(tmp_path / "conn.py")}),
         *learn,
         ("get_hypothesis", {"format": "json"}),
         ("get_hypothesis", {"format": "dot"}),
@@ -376,16 +398,16 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
         ("get_hypothesis", {"labels": {"s1": "greeted"}}),
         ("get_hypothesis", {"labels": {"s99": "nowhere"}}),
         ("query_model", {"kind": "distinguish", "state_a": "s0", "state_b": "s99"}),
-        ("set_input_adapter", {"path": str(tmp_path / "conn2.py")}),
+        ("set_input_mapper", {"path": str(tmp_path / "conn2.py")}),
         *learn,
         ("project_summary", {"section": "experiments"}),
-        ("project_summary", {"section": "adapters"}),
+        ("project_summary", {"section": "input_mappers"}),
         ("observations", {}),
         ("queries", {"query_id": 1}),
         ("queries", {"query_id": 10**6}),
     ])
     (budget, valid, _, first, as_json, as_dot, bad_format, no_path, no_output, prop, text, bad_labels, bad_state,
-     loaded, _, second, experiments, adapters, observed, query, no_query) = results
+     loaded, _, second, experiments, input_mappers, observed, query, no_query) = results
     assert budget.structured_content["limits"] == {"max_queries": 10_000}
     assert valid.structured_content["validation"]["all_ok"]
     assert first.structured_content["status"] == "done"
@@ -404,11 +426,11 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     experiment_b = second.structured_content["experiment_id"]
     assert {experiment["experiment_id"]
             for experiment in experiments.structured_content["experiments"]} == {experiment_a, experiment_b}
-    assert sum(v["current"] for v in adapters.structured_content["adapters"]) == 1
+    assert sum(v["current"] for v in input_mappers.structured_content["input_mappers"]) == 1
     assert observed.structured_content["conflicts"] == 0
     assert query.structured_content["query_id"] == 1
     assert no_query.is_error and "no query" in no_query.content[0].text
-    assert loaded.structured_content["adapter_id"] != first.structured_content["params"]["adapter_id"]
+    assert loaded.structured_content["input_mapper_id"] != first.structured_content["params"]["input_mapper_id"]
 
     # the violation was confirmed when it was found; the difference is confirmed on both implementations
     never = violation["suspected_bug"]
@@ -423,7 +445,7 @@ def test_model_and_bookkeeping_tools(project, tmp_path):
     assert group["answers"] == {"DATA": [experiment_a], "DATA2": [experiment_b]}
     (difference,) = group["places"]
     assert difference["word"] == ["hello", "data"]
-    # the same word on two adapter versions instead of one is another suspected bug, which names the first
+    # the same word on two input mapper versions instead of one is another suspected bug, which names the first
     assert difference["suspected_bug"] != never
     violated, differs = listed.structured_content["suspected_bugs"]
     assert violated["id"] == never and violated["title"] == "never '^data / DATA': data / DATA"

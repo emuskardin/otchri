@@ -1,10 +1,11 @@
 """The five abstraction levels of DocFlow and the specification they are checked against.
 
-The first four levels use adapter.py. The first three run the service without revisions, so they see no rev,
-review_rev or carol. The fourth loads adapter.py again with ``revisions`` on: a new configuration is a new adapter,
-with no stored traces, since every response now shows the revision. The fifth loads adapter_coauthors.py as a later
-version of the fourth's (``same_as``), so its stored traces carry over. A level is a set of adapter actions (the
-alphabet), its mappers in the order they are tried (the first is the one written first, a later one is the fix a
+The first four levels use input_mapper.py. The first three run the service without revisions, so they see no rev,
+review_rev or carol. The fourth loads input_mapper.py again with ``revisions`` on: a new configuration is a new
+input mapper,
+with no stored traces, since every response now shows the revision. The fifth loads input_mapper_coauthors.py as a later
+version of the fourth's (``same_as``), so its stored traces carry over. A level is a set of input mapper actions (the
+alphabet), its output mappers in the order they are tried (the first is the one written first, a later one is the fix a
 refinement report asks for), the specification rules it is checked against and, for the last, values to fuzz. The
 input partition (how the classes of ``edit`` are grouped) is not fixed here: it starts coarse and is split when
 Otchri reports a conflict between parameter classes, and the split carries over to the next level.
@@ -13,10 +14,10 @@ Otchri reports a conflict between parameter classes, and the split carries over 
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ADAPTER = HERE / "adapter.py"
-COAUTHORS_ADAPTER = HERE / "adapter_coauthors.py"
+INPUT_MAPPER = HERE / "input_mapper.py"
+COAUTHORS_INPUT_MAPPER = HERE / "input_mapper_coauthors.py"
 TARGET = HERE / "target.py"
-MAPPERS = HERE / "mappers"
+OUTPUT_MAPPERS = HERE / "output_mappers"
 
 # The specification's rules, one per bug a learned model shows. Patterns are searched in "input / output".
 PROPERTIES = [
@@ -37,14 +38,27 @@ FUZZ = {"inputs": ["edit[short]"], "bugs": {"B6": "truncated"}}
 
 LEVELS = [
     {"name": "coarse", "actions": ["edit", "submit", "approve_bob", "publish"],
-     "mappers": ["coarse.py"], "properties": PROPERTIES[:3]},
+     "output_mappers": ["coarse.py"], "properties": PROPERTIES[:3]},
     {"name": "middle", "actions": ["edit", "submit", "approve_bob", "reject", "withdraw", "publish"],
-     "mappers": ["middle_first.py", "middle.py"], "properties": PROPERTIES[:3]},
-    {"name": "fine", "actions": FINE, "mappers": ["fine.py"], "properties": PROPERTIES[:3]},
-    {"name": "revisions", "adapter": ADAPTER, "config": {"revisions": True}, "actions": FINE,
-     "mappers": ["revisions_first.py", "revisions.py"], "properties": PROPERTIES[:4]},
-    {"name": "coauthors", "adapter": COAUTHORS_ADAPTER, "same_as": True, "actions": [*FINE, "edit_carol", "read_carol"],
-     "mappers": ["revisions.py"], "properties": PROPERTIES, "fuzz": FUZZ},
+     "output_mappers": ["middle_first.py", "middle.py"], "properties": PROPERTIES[:3]},
+    {"name": "fine", "actions": FINE, "output_mappers": ["fine.py"], "properties": PROPERTIES[:3]},
+    {
+        "name": "revisions",
+        "input_mapper": INPUT_MAPPER,
+        "config": {"revisions": True},
+        "actions": FINE,
+        "output_mappers": ["revisions_first.py", "revisions.py"],
+        "properties": PROPERTIES[:4],
+    },
+    {
+        "name": "coauthors",
+        "input_mapper": COAUTHORS_INPUT_MAPPER,
+        "same_as": True,
+        "actions": [*FINE, "edit_carol", "read_carol"],
+        "output_mappers": ["revisions.py"],
+        "properties": PROPERTIES,
+        "fuzz": FUZZ,
+    },
 ]
 
 BUGS = {p["name"]: p["name"].split()[0] for p in PROPERTIES}  # property name -> bug id

@@ -12,15 +12,15 @@ from otchri.core.store import COMPLETE, NOT_REPRODUCED
 from otchri.learning.experiments.registry import ExperimentRegistry
 from otchri.learning.refinement.probes import probe_params
 
-# What `go` answers is decided by SCRIPT, indexed by how many resets this adapter process has seen, so
-# each test controls exactly which runs disagree (the adapter process lives across resets, as a target would).
+# What `go` answers is decided by SCRIPT, indexed by how many resets this input mapper process has seen, so
+# each test controls exactly which runs disagree (the input mapper process lives across resets, as a target would).
 SCRIPTED = textwrap.dedent("""
     import uuid
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
     SCRIPT = {script!r}
 
-    class Scripted(Adapter):
+    class Scripted(InputMapper):
         resets = -1
 
         def reset(self):
@@ -34,7 +34,7 @@ SCRIPTED = textwrap.dedent("""
         def go(self):
             out = SCRIPT[Scripted.resets % len(SCRIPT)]
             if out is None:
-                raise RuntimeError("replay failed in adapter")
+                raise RuntimeError("replay failed in input mapper")
             return {{"msg": out, "id": uuid.uuid4().hex}}
 """)
 
@@ -46,21 +46,21 @@ MSG = "def abstract(raw):\n    return raw['msg']\n"
 EVERYTHING = "import json\ndef abstract(raw):\n    return json.dumps(raw, sort_keys=True)\n"
 
 
-def _setup(project, tmp_path, script, mapper, source=SCRIPTED):
+def _setup(project, tmp_path, script, output_mapper, source=SCRIPTED):
     (tmp_path / "scripted.py").write_text(source.format(script=script))
-    project.set_input_adapter(tmp_path / "scripted.py")
-    (tmp_path / "mapper.py").write_text(mapper)
-    project.set_output_mapper(tmp_path / "mapper.py")
+    project.set_input_mapper(tmp_path / "scripted.py")
+    (tmp_path / "output_mapper.py").write_text(output_mapper)
+    project.set_output_mapper(tmp_path / "output_mapper.py")
 
 
-def _seed_conflict(project, script, tmp_path, mapper=MSG, inputs=("go",)):
-    _setup(project, tmp_path, script, mapper)
+def _seed_conflict(project, script, tmp_path, output_mapper=MSG, inputs=("go",)):
+    _setup(project, tmp_path, script, output_mapper)
     return [project.query_sul(list(inputs))["query_id"] for _ in range(2)]
 
 
-def _conflict(project, script, tmp_path, mapper=MSG, inputs=("go",)):
+def _conflict(project, script, tmp_path, output_mapper=MSG, inputs=("go",)):
     """Record two disagreeing queries and read the learning experiment's refinement report."""
-    _seed_conflict(project, script, tmp_path, mapper, inputs)
+    _seed_conflict(project, script, tmp_path, output_mapper, inputs)
     experiments = ExperimentRegistry(project)
     st = wait_experiment(experiments.start(walks_per_state=2, walk_len=2))
     assert st["status"] == "needs_refinement", st
@@ -70,8 +70,8 @@ def _conflict(project, script, tmp_path, mapper=MSG, inputs=("go",)):
 
 
 def test_volatile_value_is_modelling(project, tmp_path):
-    # The mapper keeps a fresh id: every query differs, and the report points at the id, not at the target.
-    _, report = _conflict(project, ["A"], tmp_path, mapper=EVERYTHING)
+    # The output mapper keeps a fresh id: every query differs, and the report points at the id, not at the target.
+    _, report = _conflict(project, ["A"], tmp_path, output_mapper=EVERYTHING)
     assert report["cause"] == "nondeterministic" and report["lean"] == "modelling"
     check = report["determinism_check"]
     assert check["replays"] == 6 and len(check["outcomes"]) == 8  # each of the 8 queries is its own outcome
@@ -141,7 +141,7 @@ def test_a_query_of_the_experiment_that_does_not_recur_is_not_blamed_on_a_change
 
 @pytest.mark.parametrize(("script", "budget", "error"), [
     (["A", "B"], 3, "BudgetExceeded"),
-    (["A", "B", "A", None], None, "AdapterError"),
+    (["A", "B", "A", None], None, "WorkerError"),
 ])
 def test_incomplete_replay_check_keeps_both_conflicting_runs(project, tmp_path, script, budget, error):
     original = _seed_conflict(project, script, tmp_path)
@@ -193,12 +193,12 @@ def test_experiment_limits_interrupt_replays_of_a_stored_conflict(project, tmp_p
     assert all(project.store.query(i)["status"] == COMPLETE for i in original)
 
 
-def test_conflict_uses_original_symbols_for_an_impure_mapper(project, tmp_path):
+def test_conflict_uses_original_symbols_for_an_impure_output_mapper(project, tmp_path):
     load_conn(project, tmp_path)
-    mapper = tmp_path / "impure.py"
-    mapper.write_text("calls = 0\ndef abstract(raw):\n    global calls\n    calls += 1\n"
+    output_mapper = tmp_path / "impure.py"
+    output_mapper.write_text("calls = 0\ndef abstract(raw):\n    global calls\n    calls += 1\n"
                       "    return 'B' if calls == 2 else 'A'\n")
-    project.set_output_mapper(mapper)
+    project.set_output_mapper(output_mapper)
     a, b = [project.query_sul(["hello"])["query_id"] for _ in range(2)]
 
     report = wait_experiment(ExperimentRegistry(project).start())["refinement_report"]
@@ -218,33 +218,37 @@ def test_earlier_ignored_noise_does_not_explain_recurring_outputs(project, tmp_p
 
 def test_inherited_disagreement_withdraws_only_the_inherited_trace(project, tmp_path):
     load_conn(project, tmp_path)
-    parent = project.adapter_id
+    parent = project.input_mapper_id
     stale = project.query_sul(["hello", "data"])["query_id"]
     matching = project.query_sul(["hello"])["query_id"]
     revision = tmp_path / "revised.py"
     revision.write_text(CONN.format(reopens=False).replace('"DATA" if', '"CHANGED" if'))
-    inherited = project.set_input_adapter(revision, same_as=parent, sample=1)["same_as"]
+    inherited = project.set_input_mapper(revision, same_as=parent, sample=1)["same_as"]
     assert inherited["ok"] and inherited["inherited_traces"] == 2
     project.query_sul(["hello", "data"])
 
     experiments = ExperimentRegistry(project)
     report = wait_experiment(experiments.start())["refinement_report"]
     assert report["cause"] == "inherited_evidence_mismatch"
-    assert report["determinism_check"]["inherited_query"] == {"query_id": stale, "adapter_id": parent, "excluded": True}
+    assert report["determinism_check"]["inherited_query"] == {
+        "query_id": stale,
+        "input_mapper_id": parent,
+        "excluded": True,
+    }
     view = project.view()
     assert not view.conflicts
     eligible = {r.trace.query_id for r in view.queries}
     assert stale not in eligible and matching in eligible
-    assert stale in {t.query_id for t in project.store.traces(parent, mapper=project.mapper_id)}
+    assert stale in {t.query_id for t in project.store.traces(parent, output_mapper=project.output_mapper_id)}
     assert wait_experiment(experiments.start())["status"] == "done"
 
 
 def _load_param(project, tmp_path):
     """Load a deterministic target whose two parameter classes behave differently."""
     (tmp_path / "param.py").write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Param(Adapter):
+        class Param(InputMapper):
             def reset(self):
                 pass
 
@@ -252,9 +256,9 @@ def _load_param(project, tmp_path):
             def go(self, n):
                 return {"msg": "big" if n > 10 else "small"}
     """))
-    project.set_input_adapter(tmp_path / "param.py")
-    (tmp_path / "mapper.py").write_text(MSG)
-    project.set_output_mapper(tmp_path / "mapper.py")
+    project.set_input_mapper(tmp_path / "param.py")
+    (tmp_path / "output_mapper.py").write_text(MSG)
+    project.set_output_mapper(tmp_path / "output_mapper.py")
 
 
 def _learn_after(project, words):
@@ -312,9 +316,9 @@ def test_replays_that_already_disagree_clear_the_classes_when_cut_short(project,
 
 
 NOTES = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Notes(Adapter):
+    class Notes(InputMapper):
         def reset(self):
             self.text = "short"
 
@@ -337,9 +341,9 @@ LONG_WORD = ["paint", "write", "paint", "write", "paint", "paint", "paint", "rea
 def _long_conflict(project, tmp_path, max_queries=None):
     """Two queries that differ in the class of every step but the last: the experiment and its refinement report."""
     (tmp_path / "notes.py").write_text(NOTES)
-    project.set_input_adapter(tmp_path / "notes.py")
-    (tmp_path / "mapper.py").write_text(MSG)
-    project.set_output_mapper(tmp_path / "mapper.py")
+    project.set_input_mapper(tmp_path / "notes.py")
+    (tmp_path / "output_mapper.py").write_text(MSG)
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     first = {"paint": "paint(color=red)", "write": "write(text=short)", "read": "read"}
     second = {"paint": "paint(color=blue)", "write": "write(text=long)", "read": "read"}
     for classes in (first, second):
@@ -425,7 +429,8 @@ def test_nondeterminism_is_found_whatever_classes_the_queries_drew(project, tmp_
 
 
 def test_a_volatile_value_is_not_blamed_on_different_classes(project, tmp_path):
-    # The mapper keeps a fresh id, so the first query already fails to repeat: modelling, after its six replays only.
+    # The output mapper keeps a fresh id, so the first query already fails to repeat: modelling, after its six replays
+    # only.
     _setup(project, tmp_path, ["A"], EVERYTHING, source=SCRIPTED_PARAM)
     _, report = _learn_after(project, ["go(n=small)", "go(n=big)"])
     assert report["cause"] == "nondeterministic" and report["lean"] == "modelling"

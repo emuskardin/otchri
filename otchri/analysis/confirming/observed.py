@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from otchri.adapter.host import ADAPTER_CODE, AdapterError, AdapterTimeout
 from otchri.analysis.confirming.predictor import Predictor
 from otchri.core.project.project import Project
+from otchri.input_mapper.host import INPUT_MAPPER_CODE, WorkerError, WorkerTimeout
 
 
 def _concrete(steps: list[dict[str, Any]]) -> dict[str, Any]:
@@ -46,8 +46,8 @@ def from_violation(project: Project, experiment_id: str, params: dict[str, Any],
     query = Predictor(project, params).query(word, outputs)
     record = project.store.query(query_id) if query_id is not None else None
     if record is not None and len(record["steps"]) >= len(query["word"]):
-        # the query may come from an earlier adapter version whose traces this one inherits
-        query |= {"adapter_id": record["adapter_id"], **_concrete(record["steps"][:len(query["word"])])}
+        # the query may come from an earlier input mapper version whose traces this one inherits
+        query |= {"input_mapper_id": record["input_mapper_id"], **_concrete(record["steps"][:len(query["word"])])}
     return project.suspected_bugs.add("property", f"property '{name}' violated: {word[-1]} / {outputs[-1]}", [query],
                                       experiment_ids=[experiment_id],
                                       query_ids=[query_id] if query_id is not None else [])["id"]
@@ -72,7 +72,10 @@ def from_nondeterminism(project: Project, experiment_id: str, params: dict[str, 
     steps = record["steps"][:length]
     word = report.get("inputs", [step["input"] for step in steps])[:length]
     outputs = project.map_raws([step["raw"] for step in steps])
-    query = Predictor(project, params).query(word, outputs) | {"adapter_id": record["adapter_id"], **_concrete(steps)}
+    query = Predictor(project, params).query(word, outputs) | {
+        "input_mapper_id": record["input_mapper_id"],
+        **_concrete(steps),
+    }
     query_ids = [query_id for outcome in outcomes for query_id in outcome["query_ids"]]
     return project.suspected_bugs.add(
         "nondeterminism", f"same inputs, {len(outcomes)} outcomes: {' '.join(word)}", [query],
@@ -91,7 +94,7 @@ def from_fuzz(project: Project, experiment_id: str, verdict: str, group: dict[st
     :param example: The test as the report shows it.
     :param words: The inputs of each query that shows it, as the report spells them, up to the last that matters:
         several words when only the answers to several suffixes together deviate.
-    :return: The suspected bug, or None when the adapter or the mapper failed rather than the system.
+    :return: The suspected bug, or None when the input mapper or the output mapper failed rather than the system.
     """
     query_ids = example["query_ids"]
     queries = []
@@ -118,15 +121,16 @@ def _fuzzed_query(project: Project, word: list[str], query_id: int, verdict: str
     :param word: Its inputs as the report spells them, up to the last that matters.
     :param query_id: The stored query.
     :param verdict: What the test showed.
-    :return: The query, or None when it says nothing about the system: the adapter's own code, the mapper or the reset
+    :return: The query, or None when it says nothing about the system: the input mapper's own code, the output
+        mapper or the reset
         failed.
     """
     record = project.store.query(query_id)
-    if verdict == "error" and (record["error"] is None or ADAPTER_CODE in record["error"]):
+    if verdict == "error" and (record["error"] is None or INPUT_MAPPER_CODE in record["error"]):
         return None
     try:
         outputs = project.map_raws([step["raw"] for step in record["steps"]])
-    except (AdapterError, AdapterTimeout):
+    except (WorkerError, WorkerTimeout):
         return None
     sent = _attempted(record)[:len(word)]
     if not sent:  # the reset failed, so no input reached the system
@@ -134,7 +138,7 @@ def _fuzzed_query(project: Project, word: list[str], query_id: int, verdict: str
     # the steps say which classes were sent, so the groups only tell this word from the same one after a split
     actions = {step["input"] for step in sent}
     used = [name for name in project.inputs() if name.partition("[")[0] in actions]
-    query = {"adapter_id": record["adapter_id"], "mapper_id": project.mapper_id,
+    query = {"input_mapper_id": record["input_mapper_id"], "output_mapper_id": project.output_mapper_id,
              "groups": project.input_abstraction().groups_in(used), "word": word[:len(sent)],
              "outputs": outputs[:len(word)], **_concrete(sent)}
     if verdict == "error":
@@ -169,7 +173,7 @@ def from_query(project: Project, query_id: int) -> dict[str, Any]:
     """Read a stored query that the agent found to be suspicious as the query of a suspected bug.
 
     :param project: The project.
-    :param query_id: The query, read with the current mapper.
+    :param query_id: The query, read with the current output mapper.
     :return: The query, with its word, outputs and concrete steps.
     """
     record = project.store.query(query_id)
@@ -178,10 +182,16 @@ def from_query(project: Project, query_id: int) -> dict[str, Any]:
     if record["error"] and "failed_step" not in record:
         raise ValueError(f"query {query_id} failed outside its inputs: {record['error'].partition(chr(10))[0]}")
     sent = _attempted(record)
-    inputs = project.groups.abstraction(record["adapter_id"])
+    inputs = project.groups.abstraction(record["input_mapper_id"])
     word = [inputs.abstract(step["input"], step.get("params", {})) for step in sent]
-    query = {"adapter_id": record["adapter_id"], "mapper_id": project.mapper_id, "groups": inputs.groups_in(word),
-             "word": word, "outputs": project.map_raws([step["raw"] for step in record["steps"]]), **_concrete(sent)}
+    query = {
+        "input_mapper_id": record["input_mapper_id"],
+        "output_mapper_id": project.output_mapper_id,
+        "groups": inputs.groups_in(word),
+        "word": word,
+        "outputs": project.map_raws([step["raw"] for step in record["steps"]]),
+        **_concrete(sent),
+    }
     if record["error"]:
         query["error"] = True
     return query

@@ -1,10 +1,10 @@
-"""Abstract observation tree: every abstract trace seen under one mapper version.
+"""Abstract observation tree: every abstract trace seen under one output mapper version.
 
 It is both the query cache the learner reads first and the place where abstraction failures show up: the same
 abstract input word yielding two different abstract outputs is a *conflict*, kept with the queries that produced it
 so the refinement step can show the agent the concrete evidence.
 
-Terminal outputs (declared by the mapper, e.g. a closed connection) are absorbing: once one is observed, every
+Terminal outputs (declared by the output mapper, e.g. a closed connection) are absorbing: once one is observed, every
 later output is the same. ``lookup`` answers any extension of a word that reached one without a query, and
 ``terminal_violations`` finds stored evidence against a declaration.
 """

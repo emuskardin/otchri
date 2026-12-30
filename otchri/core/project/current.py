@@ -1,39 +1,39 @@
-"""Which adapter and mapper version a project uses now."""
+"""Which input mapper and output mapper version a project uses now."""
 
 from __future__ import annotations
 
 from otchri.core.store import TraceStore
 
 
-class NoAdapter(RuntimeError):
-    """The project has no adapter yet."""
+class NoInputMapper(RuntimeError):
+    """The project has no input mapper yet."""
 
 
-class NoMapper(RuntimeError):
-    """The project has no mapper yet."""
+class NoOutputMapper(RuntimeError):
+    """The project has no output mapper yet."""
 
 
-def current_adapter(store: TraceStore) -> str | None:
-    """:return: The active adapter version, or None before one is loaded."""
-    return store.get_meta("current_adapter")
+def current_input_mapper(store: TraceStore) -> str | None:
+    """:return: The active input mapper version, or None before one is loaded."""
+    return store.get_meta("current_input_mapper")
 
 
-def current_mapper(store: TraceStore) -> str | None:
-    """:return: The active mapper version, or None before one is loaded."""
-    return store.get_meta("current_mapper")
+def current_output_mapper(store: TraceStore) -> str | None:
+    """:return: The active output mapper version, or None before one is loaded."""
+    return store.get_meta("current_output_mapper")
 
 
-def require_adapter(store: TraceStore) -> str:
-    """:return: The active adapter version. Raises NoAdapter when there is none."""
-    aid = current_adapter(store)
+def require_input_mapper(store: TraceStore) -> str:
+    """:return: The active input mapper version. Raises NoInputMapper when there is none."""
+    aid = current_input_mapper(store)
     if aid is None:
-        raise NoAdapter("no adapter loaded: write one and call set_input_adapter first")
+        raise NoInputMapper("no input mapper loaded: write one and call set_input_mapper first")
     return aid
 
 
-def require_mapper(store: TraceStore) -> str:
-    """:return: The active mapper version. Raises NoMapper when there is none."""
-    mid = current_mapper(store)
+def require_output_mapper(store: TraceStore) -> str:
+    """:return: The active output mapper version. Raises NoOutputMapper when there is none."""
+    mid = current_output_mapper(store)
     if mid is None:
-        raise NoMapper("no mapper set: write abstract(raw) -> str in a file and call set_output_mapper")
+        raise NoOutputMapper("no output mapper set: write abstract(raw) -> str in a file and call set_output_mapper")
     return mid

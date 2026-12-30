@@ -23,7 +23,7 @@
         {
           "type": "named",
           "name": "--project",
-          "description": "Directory for traces, adapter and mapper versions, and the event log; created if missing. Use one per running server.",
+          "description": "Directory for traces, input mapper and output mapper versions, and the event log; created if missing. Use one per running server.",
           "isRequired": true,
           "format": "filepath",
           "value": "{project_dir}",

@@ -21,7 +21,7 @@ The agent gets [task.md](task.md) and Otchri, and no shell. One session of 18 mi
 `legacy` is sqlite3's default. `insert_dup` inserts key 1 again, `bad_sql` reads a missing table, `cur_*` use a cursor,
 `with_*` a `with conn:` block, and `many_bac` is `executemany` of keys 2, 1, 3.
 
-**Run again on 2026-12-24** with Otchri 0.2.0 and SQLite 3.53.1: a new agent wrote its own adapter and mapper in a session of 29
+**Run again on 2026-12-24** with Otchri 0.2.0 and SQLite 3.53.1: a new agent wrote its own input mapper and output mapper in a session of 29
 minutes and about 77,600 queries. It got the same 20 sizes and the same findings, and no new one. The causes below predict
 every one of the 1,569 transitions of its models.
 
@@ -59,6 +59,6 @@ uv run python demo/transactions/repro/repro.py
 demo/transactions/record.sh
 ```
 
-[dbapi_adapter.py](dbapi_adapter.py) and [mapper.py](mapper.py) are the agent's. [learned_models/](learned_models) has ten of the
+[dbapi_input_mapper.py](dbapi_input_mapper.py) and [output_mapper.py](output_mapper.py) are the agent's. [learned_models/](learned_models) has ten of the
 20 models: `api` of all four targets, and for `handles`, `context` and `sql_mixing` the target with the finding next to
 `legacy`.

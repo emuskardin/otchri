@@ -14,9 +14,9 @@ from otchri.server.tools import evidence, model
 # next queries that answer something else. With `down` in the file `finish`, every query fails.
 PAINT = textwrap.dedent("""
     from pathlib import Path
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Paint(Adapter):
+    class Paint(InputMapper):
         def reset(self):
             odd = Path(self.config["odd"])
             turns = odd.read_text().split() if odd.exists() else []
@@ -37,24 +37,25 @@ BLUE = {"paint": {"selected": [{"color": "blue"}], "other": [{"color": "red"}]}}
 
 
 class Paint:
-    """A project with the paint adapter, whose target a test can change."""
+    """A project with the paint input mapper, whose target a test can change."""
 
     def __init__(self, project, folder):
         self.project, self.folder = project, folder
         self.finish, self.odd = folder / "finish", folder / "odd"
 
     def implementation(self, name, finish=""):
-        """Load a version of the adapter whose answers end with `finish`, with red selected and its own mapper."""
+        """Load a version of the input mapper whose answers end with `finish`, with red selected and its own output
+        mapper."""
         (self.folder / f"{name}.py").write_text(PAINT)
         self.finish = self.folder / f"{name}-finish"
         self.finish.write_text(finish)
-        self.project.set_input_adapter(self.folder / f"{name}.py", {"finish": str(self.finish), "odd": str(self.odd)})
+        self.project.set_input_mapper(self.folder / f"{name}.py", {"finish": str(self.finish), "odd": str(self.odd)})
         self.project.set_partition(RED, reason="select red")
-        self.mapper(name)
+        self.output_mapper(name)
 
-    def mapper(self, prefix):
-        """Install a mapper that puts a prefix in front of the colour."""
-        path = self.folder / f"{prefix}-mapper.py"
+    def output_mapper(self, prefix):
+        """Install an output mapper that puts a prefix in front of the colour."""
+        path = self.folder / f"{prefix}-output_mapper.py"
         path.write_text(f"def abstract(raw): return {prefix + ':'!r} + raw['color']\n")
         self.project.set_output_mapper(path)
 
@@ -94,20 +95,21 @@ def paint(project, tmp_path):
 
 
 def test_a_finding_is_sent_with_the_abstraction_of_its_model(paint):
-    # Change the mapper and the groups after learning, then check the model: the word is sent as it was learned, and
+    # Change the output mapper and the groups after learning, then check the model: the word is sent as it was learned,
+    # and
     # the project keeps its new abstraction.
     experiment_id = paint.learn()
-    learned_with = paint.project.mapper_id
-    paint.mapper("current")
+    learned_with = paint.project.output_mapper_id
+    paint.output_mapper("current")
     paint.project.set_partition(BLUE, reason="select blue")
-    before, current = paint.queries(), paint.project.mapper_id
+    before, current = paint.queries(), paint.project.output_mapper_id
     result, place = paint.never(experiment_id)
     assert result["holds"] is False and "judge_suspected_bug" in result["next"]
     (query,) = paint.project.suspected_bugs.get(place["suspected_bug"])["queries"]
-    assert query["mapper_id"] == learned_with and query["groups"] == {"paint[selected]": [{"color": "red"}]}
+    assert query["output_mapper_id"] == learned_with and query["groups"] == {"paint[selected]": [{"color": "red"}]}
     assert query["steps"] == [["paint", {"color": "red"}]] and query["outputs"] == ["original:red"]
     assert paint.queries() == before + 1
-    assert paint.project.mapper_id == current and paint.project.input_abstraction().partition == BLUE
+    assert paint.project.output_mapper_id == current and paint.project.input_abstraction().partition == BLUE
 
 
 def test_a_judged_behaviour_is_not_listed_or_sent_again(paint):
@@ -234,9 +236,9 @@ def test_a_check_says_when_the_system_no_longer_does_it(paint):
     assert again["holds"] is False and "not_seen_last_time" not in again
 
 
-def test_names_of_two_mappers_are_no_difference(paint):
-    # Two implementations that answer the same, learned with mappers that name the answer differently: the raw
-    # observations are equal, so nothing is saved, and the result names the mappers.
+def test_names_of_two_output_mappers_are_no_difference(paint):
+    # Two implementations that answer the same, learned with output mappers that name the answer differently: the raw
+    # observations are equal, so nothing is saved, and the result names the output mappers.
     first = paint.learn()
     paint.implementation("other")
     second = paint.learn()
@@ -244,7 +246,7 @@ def test_names_of_two_mappers_are_no_difference(paint):
     places = [place for group in result["found"] for place in group["places"]]
     assert places and all("same raw observations" in place["not_confirmed"] for place in places)
     assert not paint.project.suspected_bugs.all()
-    assert set(result["different_mappers"]) == {first, second}
+    assert set(result["different_output_mappers"]) == {first, second}
 
 
 def test_every_violation_is_confirmed_with_its_own_word(project, tmp_path):
@@ -271,9 +273,9 @@ def test_suspicious_places_with_the_same_words_are_judged_apart(project, tmp_pat
     # Two refused inputs in a row each change the state, and both places are shown by `push push look` against `push
     # look`. List one place per call: judging the first leaves the second to judge, with an ID of its own.
     (tmp_path / "door.py").write_text("""
-from otchri.adapter import Adapter, action
+from otchri.input_mapper import InputMapper, action
 
-class Door(Adapter):
+class Door(InputMapper):
     def reset(self):
         self.pushed = 0
 
@@ -286,9 +288,9 @@ class Door(Adapter):
     def look(self):
         return "broken" if self.pushed == 2 else "fine"
 """)
-    (tmp_path / "door_mapper.py").write_text("def abstract(raw): return raw\n")
-    project.set_input_adapter(tmp_path / "door.py")
-    project.set_output_mapper(tmp_path / "door_mapper.py")
+    (tmp_path / "door_output_mapper.py").write_text("def abstract(raw): return raw\n")
+    project.set_input_mapper(tmp_path / "door.py")
+    project.set_output_mapper(tmp_path / "door_output_mapper.py")
     target = Paint(project, tmp_path)
     arguments = {"kind": "suspicious", "experiment_id": target.learn(walks_per_state=20), "limit": 1}
     found = []
@@ -305,16 +307,18 @@ class Door(Adapter):
 
 # -- comparing implementations ----------------------------------------------------------------------------------------
 def test_a_difference_is_confirmed_on_every_implementation(paint):
-    # Learn three implementations with one mapper, of which the second answers otherwise. The one difference per input
-    # has all three answers, each from its own adapter version, whose files are written again when they are missing.
+    # Learn three implementations with one output mapper, of which the second answers otherwise. The one difference per
+    # input
+    # has all three answers, each from its own input mapper version, whose files are written again when they are
+    # missing.
     ids = [paint.learn()]
-    mapper_id = paint.project.mapper_id
+    output_mapper_id = paint.project.output_mapper_id
     for name, finish in (("second", " gloss"), ("third", "")):
         paint.implementation(name, finish)
-        paint.project.set_output_mapper(paint.folder / "original-mapper.py")
+        paint.project.set_output_mapper(paint.folder / "original-output_mapper.py")
         ids.append(paint.learn())
-    (paint.project.root / "adapters" / f"{paint.project.adapters()[0]['id']}.py").unlink()
-    paint.mapper("current")
+    (paint.project.root / "input_mappers" / f"{paint.project.input_mappers()[0]['id']}.py").unlink()
+    paint.output_mapper("current")
     result = paint.tool("compare_models", experiment_ids=ids)
     assert result["equivalent"] is False and result["to_judge"] == 2
     group = next(group for group in result["found"] if group["input"] == WORD[0])
@@ -323,9 +327,9 @@ def test_a_difference_is_confirmed_on_every_implementation(paint):
     assert place["word"] == WORD and "after_a_difference" not in place
     bug = paint.project.suspected_bugs.get(place["suspected_bug"])
     assert [query["outputs"][0] for query in bug["queries"]] == ["original:red", "original:red gloss", "original:red"]
-    assert [paint.project.store.query(query_id)["adapter_id"] for query_id in sorted(bug["query_ids"])] == [
-        version["id"] for version in paint.project.adapters()]
-    assert {query["mapper_id"] for query in bug["queries"]} == {mapper_id}
+    assert [paint.project.store.query(query_id)["input_mapper_id"] for query_id in sorted(bug["query_ids"])] == [
+        version["id"] for version in paint.project.input_mappers()]
+    assert {query["output_mapper_id"] for query in bug["queries"]} == {output_mapper_id}
     assert "original.py" in bug["title"] and "second.py" in bug["title"]
 
 
@@ -344,7 +348,7 @@ def two_servers(project, tmp_path, changes, **options):
     (tmp_path / "other.py").write_text(source)
     ids = []
     for file in ("conn.py", "other.py"):
-        project.set_input_adapter(tmp_path / file)
+        project.set_input_mapper(tmp_path / file)
         ids.append(target.learn(walks_per_state=20, **options))
     return target, ids
 
@@ -390,17 +394,18 @@ def test_differences_after_a_difference_are_listed_last_and_marked(project, tmp_
 
 
 def test_a_difference_that_no_query_can_show_is_not_confirmed(paint):
-    # Compare two models of one adapter version with different mappers, then two whose bounds let different steps
+    # Compare two models of one input mapper version with different output mappers, then two whose bounds let different
+    # steps
     # through. Neither difference is sent or saved, and both are counted.
     paint.project.add_scenarios([{"inputs": WORD * 2}])
     first = paint.learn()
     bounded = paint.learn(oracle="scenarios", bounds=[{"up": WORD, "max": 1}])
-    paint.mapper("other")
+    paint.output_mapper("other")
     same = paint.tool("compare_models", experiment_ids=[first, paint.learn()])
     places = [place for group in same["found"] for place in group["places"]]
-    assert places and all("same adapter version" in place["not_confirmed"] for place in places)
+    assert places and all("same input mapper version" in place["not_confirmed"] for place in places)
     paint.implementation("second")
-    paint.project.set_output_mapper(paint.folder / "original-mapper.py")
+    paint.project.set_output_mapper(paint.folder / "original-output_mapper.py")
     result = paint.tool("compare_models", experiment_ids=[bounded, paint.learn()])
     (group,) = result["found"]
     assert "(bounded)" in group["answers"] and all("bounds" in place["not_confirmed"] for place in group["places"])
@@ -415,7 +420,7 @@ def test_a_violation_while_learning_keeps_the_steps_that_showed_it(paint):
     (bug,) = paint.project.suspected_bugs.all()
     assert bug["source"] == "property" and bug["experiment_ids"] == [experiment_id] and bug["category"] is None
     assert bug["queries"][0]["steps"] == [["paint", {"color": "red"}]] and len(bug["query_ids"]) == 1
-    paint.mapper("current")
+    paint.output_mapper("current")
     paint.project.set_partition(BLUE, reason="select blue")
     assert paint.tool("query_sul", suspected_bug=bug["id"])["matches"]
 
@@ -425,7 +430,7 @@ def test_a_fuzz_deviation_is_sent_again_with_its_value(paint):
     paint.learn()
     report = paint.tool("fuzz_values", values={"color": ["purple"]}, mutations=[], suffix="none")
     (bug_id,) = report["deviations"][0]["suspected_bugs"]["to_judge"]
-    paint.mapper("current")
+    paint.output_mapper("current")
     again = paint.tool("query_sul", suspected_bug=bug_id)
     assert again["matches"] and again["queries"][0]["observed"] == ["original:purple"]
     record = paint.project.store.query(again["queries"][0]["query_id"])

@@ -1,6 +1,6 @@
 """The equivalence oracle of an experiment. AALpy chooses, runs and compares the tests: its random-W oracle draws them,
 its ``ProvidedSequencesOracleWrapper`` puts the words the experiment has to get right first, and its
-``ParallelOracleWrapper`` runs them on the adapter workers. This module configures the three and reports to the
+``ParallelOracleWrapper`` runs them on the input mapper workers. This module configures the three and reports to the
 experiment."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ DEFAULT_WALK_LEN = 16  # longest random walk; each test draws a length from 1 to
 
 
 class RequiredThenRandomEqOracle(ParallelOracleWrapper):
-    """AALpy's random-W tests on the experiment's adapter workers, after the words the experiment requires."""
+    """AALpy's random-W tests on the experiment's input mapper workers, after the words the experiment requires."""
 
     def __init__(self, alphabet: list[str], sul: RecordingSUL, workers: list[RecordingSUL], *, walks_per_state: int,
                  walk_len: int, run_check: Callable[..., Any], on_cex: Callable[[tuple, str], None]):
@@ -28,7 +28,7 @@ class RequiredThenRandomEqOracle(ParallelOracleWrapper):
 
         :param alphabet: Abstract inputs.
         :param sul: The system the learner queries.
-        :param workers: The same system on each adapter worker.
+        :param workers: The same system on each input mapper worker.
         :param walks_per_state: Random walks from each state; 0 runs the required words only.
         :param walk_len: Longest random walk.
         :param run_check: Runs a named check for the experiment's record (``CheckPipeline.run``).

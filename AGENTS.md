@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Otchri is an MCP server for active automata learning of black-box systems (web APIs, protocols, CLIs) with AALpy.
-The agent writes the abstraction: an adapter for inputs and a mapper for outputs. Otchri learns a Mealy machine (KV
+The agent writes the abstraction: an input mapper for inputs and an output mapper for outputs. Otchri learns a Mealy machine (KV
 or L#), shows with concrete queries where the abstraction breaks, checks the model for bugs, and confirms each on the
 system. This file covers how Otchri is built, the rules for changing it, and the open bugs. Every change is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -14,7 +14,7 @@ system. This file covers how Otchri is built, the rules for changing it, and the
    what the document says. If the fix changes the workflow (a stage, its order, a status, a counter, what counts as
    evidence), update the document in the same change. If the document was wrong, correct it.
 2. Keep the text agents read in step with the code:
-   - `otchri/server/playbook.md`, `adapter.md` and `mapper.md`, which the `guide` tool serves;
+   - `otchri/server/playbook.md`, `input_mapper.md` and `output_mapper.md`, which the `guide` tool serves;
    - the tool descriptions and docstrings in `otchri/server/tools/`;
    - `next` hints and error messages.
 3. Add an entry to [CHANGELOG.md](CHANGELOG.md) for every bug found and every fix, and for every feature added,
@@ -40,12 +40,12 @@ These are settled. Do not reopen them without the maintainer.
 - **Otchri is the core:**
   - What it owns: the learning loop, the trace store, abstraction refinement, model analysis and confirming what it
     finds.
-  - What belongs in the agent's adapter: anything that depends on a kind of target, such as Docker or VM reset,
+  - What belongs in the agent's input mapper: anything that depends on a kind of target, such as Docker or VM reset,
     protocol framing, timeouts or sandboxes. Otchri at most makes that code easier to write and check.
   - No target-specific text or examples in core code or guidance.
 - **Finite state:** the abstraction must be finite-state (regular), so counters, nesting and growing data are
   bounded or abstracted away. Say so wherever the agent learns to abstract.
-- **Time:** the adapter abstracts it away (fixed waits, virtual time). No wait inputs, no timers, no timed models.
+- **Time:** the input mapper abstracts it away (fixed waits, virtual time). No wait inputs, no timers, no timed models.
 - **Constants:**
   - Each abstract input sends the same concrete constant every time.
   - Several entities of one kind each get their own constants and inputs (`login_client_1`, `login_client_2`).
@@ -54,7 +54,7 @@ These are settled. Do not reopen them without the maintainer.
 - **Growth:** judged by pump chains that grow every learning round (counting), never by the change in state count
   between hypotheses.
 - **Nondeterminism:** when the same concrete inputs give different outputs, treat it first as a suspected bug
-  (the system's own behaviour), not only as a mapper problem.
+  (the system's own behaviour), not only as an output mapper problem.
 - **After learning, bugs go before speed:** the models are there to find bugs.
   - A suspected bug is something the system did, never only what a model predicts.
   - A check is complete on the model: it finds every place (a state and an input), sends each with its own word, and
@@ -69,7 +69,7 @@ These are settled. Do not reopen them without the maintainer.
   - Optional, and only after learning.
   - Fuzz queries are never learning evidence.
   - One mutated value is used for the whole episode, access word included.
-- **Demos:** the agent writes and refines the adapter and mapper through the tools. Hand-written ones are only test
+- **Demos:** the agent writes and refines the input mapper and output mapper through the tools. Hand-written ones are only test
   fixtures (DocFlow) or scripted demos.
 
 ## Open design decisions
@@ -119,15 +119,15 @@ Example: `start_learning(verify=experiment_id, oracle={walks_per_state: 100})` a
   number of states for about 3–7% more queries.
 - **Before deciding:** measure a larger model, and a target with several workers.
 
-### Should `checks.bounds` be dropped in favour of bounds in the adapter?
+### Should `checks.bounds` be dropped in favour of bounds in the input mapper?
 
-Example: at most two uploads, as `checks={bounds: [{up: ["upload"], max: 2}]}`, or as an adapter that counts uploads on
+Example: at most two uploads, as `checks={bounds: [{up: ["upload"], max: 2}]}`, or as an input mapper that counts uploads on
 itself and returns "not taken" past two, with `reusable_prefix`.
 
 - **For dropping:** a blocked input gets an output without a query, which needs a special case in at least 14 modules,
   and the guidance explains two ways to do one thing. None of 35 recorded experiments used it (transactions,
   bootstrapping, DocFlow).
-- **For keeping:** a bound can change without a new adapter version, and stored queries stay usable.
+- **For keeping:** a bound can change without a new input mapper version, and stored queries stay usable.
 
 ## Code rules
 
@@ -145,13 +145,13 @@ itself and returns "not taken" past two, with `reusable_prefix`.
   - An error says what was wrong and what to pass instead.
 - **Tests:**
   - One behaviour per test, starting with a comment that says what it does and what it checks.
-  - Use temporary projects and real adapter worker processes; no network beyond loopback.
+  - Use temporary projects and real input mapper worker processes; no network beyond loopback.
 
 ## Architecture
 
 | layer | what it does |
 |---|---|
-| `otchri/adapter` | The adapter contract; one worker process per adapter, and a host that talks to it with timeouts |
+| `otchri/input_mapper` | The input mapper contract; one worker process per input mapper, and a host that talks to it with timeouts |
 | `otchri/core` | Project, trace store, input abstraction, depth bounds, observation tree, suspected bugs |
 | `otchri/analysis` | Questions on learned models: differences, properties, structure, fuzzing; confirming what they find |
 | `otchri/learning` | Experiments, the system under learning, the check pipeline, growth, refinement |
@@ -161,21 +161,21 @@ Each layer imports only from the layers above it.
 
 | module | role |
 |---|---|
-| `adapter/__init__.py` | The adapter contract the agent implements: `setup`, `reset`, `teardown`, `@action` inputs with parameter classes, `reusable_prefix` |
-| `adapter/worker.py`, `host.py` | The worker process hosting one adapter; the server side that starts it, talks to it and kills it when it hangs |
-| `core/project/` | One target. `project` (`Project`, what the other layers use), `current` (the versions in use), `target` (the directory lock, and who may use the target), `budget`, `hosts` (the adapter and mapper workers), `query` (one query, always recorded), `view` (traces as an observation tree), `evidence` (which traces count, and their output symbols), `input_groups`, `same_as` (whether a new adapter version answers like an earlier one, and may reuse its traces), `scenarios` |
-| `core/store.py` | SQLite store: adapters, mappers, queries, steps, inherited queries, and the event log that sessions are restored from |
+| `input_mapper/__init__.py` | The input mapper contract the agent implements: `setup`, `reset`, `teardown`, `@action` inputs with parameter classes, `reusable_prefix` |
+| `input_mapper/worker.py`, `host.py` | The worker process hosting one input mapper; the server side that starts it, talks to it and kills it when it hangs |
+| `core/project/` | One target. `project` (`Project`, what the other layers use), `current` (the versions in use), `target` (the directory lock, and who may use the target), `budget`, `hosts` (the input mapper and output mapper workers), `query` (one query, always recorded), `view` (traces as an observation tree), `evidence` (which traces count, and their output symbols), `input_groups`, `same_as` (whether a new input mapper version answers like an earlier one, and may reuse its traces), `scenarios` |
+| `core/store.py` | SQLite store: input mappers, output mappers, queries, steps, inherited queries, and the event log that sessions are restored from |
 | `core/inputs.py` | Abstract inputs `action[group]` and the concrete parameter classes they stand for; `unknown_inputs` messages |
 | `core/bounds.py` | Depth bounds: inputs not taken past a depth, shared by analysis and learning |
-| `core/obstree.py` | Abstract observation tree per mapper version, with conflicts |
-| `core/suspected_bugs.py` | The one list of suspected bugs: one per behaviour (word, outputs, adapter version, mapper, groups), its category and reason |
+| `core/obstree.py` | Abstract observation tree per output mapper version, with conflicts |
+| `core/suspected_bugs.py` | The one list of suspected bugs: one per behaviour (word, outputs, input mapper version, output mapper, groups), its category and reason |
 | `core/fields.py` | Leaves optional fields out of a record instead of writing null |
 | `core/earlier_findings.py` | Reads the two lists of projects from before 0.2.0 once |
-| `learning/experiments/` | `registry` (start and restore experiments), `experiment` (one KV or L# run), `record` (its events, models and costs, saved and restored), `progress` (status and notes), `workers` (start the workers, use them only when independent), `stop_reports` (why it ended early), `batch` (one feature on several adapters, or several models verified) |
+| `learning/experiments/` | `registry` (start and restore experiments), `experiment` (one KV or L# run), `record` (its events, models and costs, saved and restored), `progress` (status and notes), `workers` (start the workers, use them only when independent), `stop_reports` (why it ended early), `batch` (one feature on several input mappers, or several models verified) |
 | `learning/system/` | `sul` (AALpy's `SUL` on the project: queries answered from the tree or by live queries; counterexamples replayed with other classes), `oracles` (AALpy's oracles, configured for an experiment), `parallel` (AALpy's check that the workers are independent) |
 | `learning/checks/` | `pipeline` (which check runs when), `evidence` (abstraction check, on query), `hypothesis` (state budget, pump chains), `final_model` (stored traces, properties), `verdicts` (final status) |
 | `learning/growth/` | Is the model counting: `growth` (pump chains in a hypothesis), `counter_check` (confirm on the system that one counts), `counting_fields` (which raw fields count), `word_runner` (words from stored traces or the system) |
-| `learning/refinement/` | The evidence the agent sees when the abstraction breaks: `reports` (conflict, terminal violation, growth, too many outputs), `determinism` (replay a conflict), `deciding_class` (which class of a long conflict matters), `raw_diff` (which raw differences the mapper sees), `probes` (the tool `probe`) |
+| `learning/refinement/` | The evidence the agent sees when the abstraction breaks: `reports` (conflict, terminal violation, growth, too many outputs), `determinism` (replay a conflict), `deciding_class` (which class of a long conflict matters), `raw_diff` (which raw differences the output mapper sees), `probes` (the tool `probe`) |
 | `analysis/model.py` | Model snapshots, predictions, paths, renderings, differences between models and between states |
 | `analysis/properties.py` | Safety properties (`never`, `requires`, `absent_after`) checked on the model times a monitor, with a vacuity check |
 | `analysis/structure.py` | `suspicious` (errors that change the state) and `same_state` (do two histories meet) |
@@ -187,14 +187,14 @@ Each layer imports only from the layers above it.
 
 **A project directory:**
 - `otchri.sqlite`: the traces and the event log;
-- `adapters/` and `mappers/`: versioned sources, named by content hash;
+- `input_mappers/` and `output_mappers/`: versioned sources, named by content hash;
 - `logs/`;
 - `.otchri.lock`: one server per project.
 
 Experiments of earlier sessions are restored from the event log.
 
 **How an experiment runs** (the full flow is in [docs/learning-workflow.md](docs/learning-workflow.md)):
-1. The abstraction check: do the stored traces fit the adapter, mapper and input groups? With several workers, also
+1. The abstraction check: do the stored traces fit the input mapper, output mapper and input groups? With several workers, also
    whether they are independent.
 2. AALpy (`run_KV` or `run_Lsharp`) learns a model and tests each hypothesis with its random-W oracle. In its
    `on_hypothesis` callback, Otchri checks each hypothesis against the state budget and for growing pump chains.
@@ -214,13 +214,13 @@ Experiments of earlier sessions are restored from the event log.
 
 | group | tools |
 |---|---|
-| Guide | `guide` (workflow, adapter, mapper); prompt `otchri_learn` |
-| Abstraction | `set_input_adapter` (versioned, validates every input; `same_as` reuses evidence), `set_output_mapper`, `input_partitioning` (split or merge parameter classes), `probe`, `propose_scenarios` |
+| Guide | `guide` (`workflow`, `input_mapper`, `output_mapper`); prompt `otchri_learn` |
+| Abstraction | `set_input_mapper` (versioned, validates every input; `same_as` reuses evidence), `set_output_mapper`, `input_partitioning` (split or merge parameter classes), `probe`, `propose_scenarios` |
 | Evidence and project | `query_sul` (also sends a suspected bug again), `queries`, `observations`, `set_budget`, `judge_suspected_bug`, `project_summary` |
-| Learning | `start_learning` (KV or L#, one adapter or a batch over `adapters`, verify mode for one model or several), `experiment_status`, `stop_experiment`, `diagnose_growth` |
+| Learning | `start_learning` (KV or L#, one input mapper or a batch over `input_mappers`, verify mode for one model or several), `experiment_status`, `stop_experiment`, `diagnose_growth` |
 | Models | `get_hypothesis`, `query_model` (predict, path, distinguish), `check_model` (never, requires, absent_after, suspicious, same_state), `compare_models`, `fuzz_values` |
 
-These query the system: `query_sul`, `probe`, `set_input_adapter`, learning experiments, live `diagnose_growth`,
+These query the system: `query_sul`, `probe`, `set_input_mapper`, learning experiments, live `diagnose_growth`,
 `check_model`, `compare_models` and `fuzz_values`. The others answer without it.
 
 ## Testing and evaluation
@@ -232,7 +232,7 @@ These query the system: `query_sul`, `probe`, `set_input_adapter`, learning expe
   - `tests/e2e/test_mcp_workflows.py` chains fixed refinement, verification and judging workflows through MCP.
   - `tests/e2e/test_seeded_mcp.py` runs seeded tool sequences and uses AALpy to generate small Mealy targets for
     KV and L#. An independent comparison walks reachable pairs of reference and learned states. Pytest case IDs
-    include the seeds, and failures include the MCP requests. Both suites use real adapter workers.
+    include the seeds, and failures include the MCP requests. Both suites use real input mapper workers.
 - **Random tests** (`tests/e2e`): every answer has a known right value, since the target is a Mealy machine that AALpy
   generated (`tests/random_target.py`). They go through MCP and real workers, spread over all cores.
 
@@ -240,7 +240,7 @@ These query the system: `query_sul`, `probe`, `set_input_adapter`, learning expe
   |---|---|---|---|
   | `test_random_models.py` | learns a machine after a random history; compares the model, the queries, and that every violation of a property and every difference from a second machine, equal or not, is found and confirmed, or counted when it only repeats answers | 50 seeds | 2,000 |
   | `test_random_sessions.py` | 40 random calls, faults and restarts; checks after each one what Otchri promises | 50 seeds | 2,000 |
-  | `test_forced_failures.py` | breaks the adapter, mapper or budget inside one call: an error must have changed nothing, any other reply must name the failure, and the call must work afterwards | 3 steps per call | every step |
+  | `test_forced_failures.py` | breaks the input mapper, output mapper or budget inside one call: an error must have changed nothing, any other reply must name the failure, and the call must work afterwards | 3 steps per call | every step |
 
   - The seeds are always the same. `--seed N` runs one alone.
   - Forced failures at every step take much longer than the default; run them when you change what a tool does after
@@ -266,7 +266,7 @@ These query the system: `query_sul`, `probe`, `set_input_adapter`, learning expe
 
   Bugs found in targets go in [FINDINGS.md](FINDINGS.md).
 - **What a demo folder holds:** `task.md`, a README with the results, `learned_models/` with `.dot` files only, the
-  adapter and mapper, and small scripts of our own. Not recorded runs, builds, downloaded packages or issue drafts.
+  input mapper and output mapper, and small scripts of our own. Not recorded runs, builds, downloaded packages or issue drafts.
 - **A demo studies behaviour only.** The target is an unmodified release, used through its public interface. Never copy,
   quote, patch or rebuild its code, and do not explain a finding by its source.
 
@@ -281,11 +281,11 @@ Bugs and friction not fixed yet. When one is fixed, move it to [CHANGELOG.md](CH
   for `check_model`, `compare_models` or `judge_suspected_bug`, so a new recording has no bugs in its video.
 - friction from the blind DocFlow run of 2026-12-17 (Sonnet 2, commit `075a595`, all six bugs found in 80 calls, 4 minutes
   and 6 experiments). Most costly first:
-  - The adapter guide does not say to send a class value as it is; only step 7 of the workflow does, under fuzzing. An
-    adapter that looked values up by label passed learning, then failed 13 of 27 fuzz tests with a `KeyError`, and was
+  - The input mapper guide does not say to send a class value as it is; only step 7 of the workflow does, under fuzzing. An
+    input mapper that looked values up by label passed learning, then failed 13 of 27 fuzz tests with a `KeyError`, and was
     rewritten and learned again.
   - `fuzz_values` cannot leave out a parameter. `rev` had the classes `none`, `current` and `old`, which are names for
-    the adapter and not values the system receives: 24 of the 37 groups in one result (48,000 characters) were about
+    the input mapper and not values the system receives: 24 of the 37 groups in one result (48,000 characters) were about
     them. The group that shows B6 was in there too.
   - `query_sul` sends no value outside the declared classes, and the error does not name the way that does:
     `fuzz_values(values=..., mutations=[])`. The agent tried five times.

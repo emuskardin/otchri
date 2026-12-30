@@ -6,8 +6,8 @@ differently. The idea is from [Learning a model of Git using AALpy](https://gith
 **Targets:** the system's unmodified `git` (GPL-2.0), run as a separate process, and unmodified
 [GitPython](https://github.com/gitpython-developers/GitPython) (BSD-3-Clause), used through its public interface.
 
-The agent gets [task.md](task.md) and Otchri, and no shell. It writes one adapter per interface and one mapper: `ok` or
-`fail` per step. Every reset makes a fresh bare repository and clone in a temporary directory. The adapters never read or
+The agent gets [task.md](task.md) and Otchri, and no shell. It writes one input mapper per interface and one output mapper: `ok` or
+`fail` per step. Every reset makes a fresh bare repository and clone in a temporary directory. The input mappers never read or
 change your git configuration.
 
 ## Results
@@ -37,5 +37,5 @@ uv sync --all-extras
 demo/git_learning/record.sh
 ```
 
-[git_cli_adapter.py](git_cli_adapter.py), [git_python_adapter.py](git_python_adapter.py) and [mapper.py](mapper.py) are
+[git_cli_input_mapper.py](git_cli_input_mapper.py), [git_python_input_mapper.py](git_python_input_mapper.py) and [output_mapper.py](output_mapper.py) are
 the agent's. Another run writes its own. [learned_models/](learned_models) has the four models.

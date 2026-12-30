@@ -288,14 +288,14 @@ def _place(learned: dict[str, Learned], predictors: dict[str, Predictor], differ
 def _why_unsendable(predictors: dict[str, Predictor], word: list[str], outputs: dict[str, list[str]]) -> str | None:
     """Say why sending a word to every implementation could not show a difference.
 
-    :param predictors: What knows each experiment's bounds and adapter version, by experiment ID.
+    :param predictors: What knows each experiment's bounds and input mapper version, by experiment ID.
     :param word: The word.
     :param outputs: What each model answers to it.
     :return: The reason, or None when the word can be sent.
     """
-    if len({predictor.params["adapter_id"] for predictor in predictors.values()}) == 1:
-        return ("these models are of the same adapter version: one of them is wrong here, or they use different "
-                "mappers or input groups. query_sul(inputs=[...]) shows what the system does")
+    if len({predictor.params["input_mapper_id"] for predictor in predictors.values()}) == 1:
+        return ("these models are of the same input mapper version: one of them is wrong here, or they use different "
+                "output mappers or input groups. query_sul(inputs=[...]) shows what the system does")
     blocked = [predictor.blocked(word, outputs[experiment_id]) for experiment_id, predictor in predictors.items()]
     if blocked[0][-1] or any(steps != blocked[0] for steps in blocked):
         return "the bounds of these experiments block different steps of this word"

@@ -16,10 +16,10 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.core.project.budget import BudgetExceeded
-from otchri.core.project.current import NoAdapter, NoMapper
+from otchri.core.project.current import NoInputMapper, NoOutputMapper
 from otchri.core.project.project import Project
+from otchri.input_mapper.host import WorkerError, WorkerTimeout
 from otchri.learning.experiments.registry import ExperimentRegistry
 
 log = logging.getLogger("otchri")
@@ -28,7 +28,15 @@ DEFAULT_RAW_LIMIT = 4000
 DEFAULT_VALIDATE_RAW_LIMIT = 1000
 RawLimit = Annotated[int, Field(ge=0)] | None
 
-EXPECTED_ERRORS = (NoAdapter, NoMapper, BudgetExceeded, AdapterError, AdapterTimeout, ValueError, FileNotFoundError)
+EXPECTED_ERRORS = (
+    NoInputMapper,
+    NoOutputMapper,
+    BudgetExceeded,
+    WorkerError,
+    WorkerTimeout,
+    ValueError,
+    FileNotFoundError,
+)
 
 
 def clip(raw: Any, limit: int | None) -> Any:
@@ -48,10 +56,10 @@ def clip(raw: Any, limit: int | None) -> Any:
 
 
 def label(path: str | None, config: dict[str, Any] | None, full: bool = False) -> str:
-    """Describe an adapter version by its filename and configuration.
+    """Describe an input mapper version by its filename and configuration.
 
-    :param path: Original adapter path.
-    :param config: Adapter configuration.
+    :param path: Original input mapper path.
+    :param config: Input mapper configuration.
     :param full: Include the full path to disambiguate filenames.
     :return: Compact display label.
     """
@@ -92,7 +100,7 @@ class Tools:
     server: MCPServer
     project: Project
     experiments: ExperimentRegistry
-    shown_inputs: dict[str, dict[str, str]] = field(default_factory=dict)  # descriptions set_input_adapter returned
+    shown_inputs: dict[str, dict[str, str]] = field(default_factory=dict)  # descriptions set_input_mapper returned
 
     def tool(self, description: str, *, target: bool = False):
         """Register a tool that logs its calls and turns expected errors into tool errors.

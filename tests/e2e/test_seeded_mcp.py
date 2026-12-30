@@ -54,7 +54,7 @@ def _generated_case(seed, states):
 
     :param seed: Seed for AALpy's generator.
     :param states: Number of reference states.
-    :return: JSON adapter configuration and a deterministically ordered list of scenario words.
+    :return: JSON input mapper configuration and a deterministically ordered list of scenario words.
     """
     alphabet = ["left", "right", "read"]
     previous = random.getstate()
@@ -77,13 +77,13 @@ def _generated_case(seed, states):
 def test_seeded_mealy_learns_the_reference(project, tmp_path, algorithm, seed, states):
     # Serve a seeded machine through a worker and compare the learned JSON to its transition table.
     config, words = _generated_case(seed, states)
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text('def abstract(raw): return raw["output"]\n')
+    output_mapper = tmp_path / "output_mapper.py"
+    output_mapper.write_text('def abstract(raw): return raw["output"]\n')
 
     async def run():
         async with mcp_workflow(project, f"generated Mealy, {algorithm=}, {seed=}, {states=}") as tool:
-            await tool("set_input_adapter", path=str(FIXTURES / "mealy_adapter.py"), config=config)
-            await tool("set_output_mapper", path=str(mapper))
+            await tool("set_input_mapper", path=str(FIXTURES / "mealy_input_mapper.py"), config=config)
+            await tool("set_output_mapper", path=str(output_mapper))
             await tool("propose_scenarios", scenarios=[{"inputs": list(word)} for word in words])
             experiment = await tool("start_learning", algorithm=algorithm, limits={"max_states": states},
                                     oracle={"kind": "combined", "seed": seed, "walks_per_state": 3,
@@ -98,25 +98,39 @@ def test_seeded_mealy_learns_the_reference(project, tmp_path, algorithm, seed, s
 
 @pytest.mark.parametrize(("seed", "algorithm"), [(13, "kv"), (41, "lsharp")])
 def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, seed, algorithm):
-    # Mix valid edits to the abstraction with rejected calls, then learn the fixture under the resulting mapper.
+    # Mix valid edits to the abstraction with rejected calls, then learn the fixture under the resulting output mapper.
     rng = random.Random(seed)
-    adapter = tmp_path / "vault.py"
-    adapter.write_text(VAULT)
-    mappers = [tmp_path / f"mapper_{i}.py" for i in range(2)]
+    input_mapper = tmp_path / "vault.py"
+    input_mapper.write_text(VAULT)
+    output_mappers = [tmp_path / f"output_mapper_{i}.py" for i in range(2)]
     symbols = [{True: "ok", False: "no"}, {True: "yes", False: "denied"}]
-    for path, outputs in zip(mappers, symbols, strict=True):
+    for path, outputs in zip(output_mappers, symbols, strict=True):
         path.write_text(f'def abstract(raw): return {outputs!r}[raw["ok"]]\n')
-    operations = ["split", "split", "merge", "adapter", "adapter", "adapter", "mapper", "mapper",
-                  "run", "run", "run", "invalid_group", "invalid_word", "invalid_experiment"]
+    operations = [
+        "split",
+        "split",
+        "merge",
+        "input_mapper",
+        "input_mapper",
+        "input_mapper",
+        "output_mapper",
+        "output_mapper",
+        "run",
+        "run",
+        "run",
+        "invalid_group",
+        "invalid_word",
+        "invalid_experiment",
+    ]
     rng.shuffle(operations)
 
     async def run():
-        active = mapper = 0
+        active = output_mapper = 0
         partitions = [{}, {}]
         async with mcp_workflow(project, f"seeded request sequence, {algorithm=}, {seed=}") as tool:
             for version in (1, 0):
-                await tool("set_input_adapter", path=str(adapter), config={"version": version}, validate=False)
-            await tool("set_output_mapper", path=str(mappers[mapper]))
+                await tool("set_input_mapper", path=str(input_mapper), config={"version": version}, validate=False)
+            await tool("set_output_mapper", path=str(output_mappers[output_mapper]))
             before = (await tool("project_summary", section="budget"))["budget"]["used"]
 
             for operation in operations:
@@ -129,18 +143,20 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
                     case "merge":
                         await tool("input_partitioning", merge=["open"])
                         partitions[active] = {}
-                    case "adapter":
+                    case "input_mapper":
                         active = 1 - active
-                        await tool("set_input_adapter", path=str(adapter), config={"version": active}, validate=False)
-                    case "mapper":
-                        mapper = 1 - mapper
-                        await tool("set_output_mapper", path=str(mappers[mapper]))
+                        await tool(
+                            "set_input_mapper", path=str(input_mapper), config={"version": active}, validate=False
+                        )
+                    case "output_mapper":
+                        output_mapper = 1 - output_mapper
+                        await tool("set_output_mapper", path=str(output_mappers[output_mapper]))
                     case "run":
                         word = rng.choices(sorted(CONCRETE), k=rng.randint(2, 5))
                         state, outputs = "closed", []
                         for letter in word:
                             state, ok = VAULT_TABLE[state][CONCRETE[letter]]
-                            outputs.append(symbols[mapper][ok])
+                            outputs.append(symbols[output_mapper][ok])
                         observed = await tool("query_sul", inputs=word)
                         assert [step["output"] for step in observed["steps"]] == outputs
                         stored = await tool("queries", query_id=observed["query_id"])
@@ -173,7 +189,7 @@ def test_seeded_tool_sequence_preserves_groups_and_evidence(project, tmp_path, s
             status = await tool.wait(experiment["experiment_id"])
             assert status["status"] == "done", status
             learned = await tool("get_hypothesis", experiment_id=experiment["experiment_id"], format="json")
-            table = {state: {letter: (dest, symbols[mapper][ok]) for letter, (dest, ok) in row.items()}
+            table = {state: {letter: (dest, symbols[output_mapper][ok]) for letter, (dest, ok) in row.items()}
                      for state, row in VAULT_TABLE.items()}
             _assert_equivalent("closed", table, learned)
 

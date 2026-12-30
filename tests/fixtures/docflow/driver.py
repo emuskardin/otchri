@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fixtures.docflow.levels import ADAPTER, BUGS, LEVELS, MAPPERS, TARGET, TITLES
+from fixtures.docflow.levels import BUGS, INPUT_MAPPER, LEVELS, OUTPUT_MAPPERS, TARGET, TITLES
 from mcp import Client
 
 from otchri.core.project.project import Project
@@ -65,7 +65,7 @@ async def alphabet(s: Session, actions: list[str]) -> list[str]:
     """The current input symbols of the level's actions; a split action stands for its groups.
 
     :param s: Session.
-    :param actions: Adapter actions of the level.
+    :param actions: Input mapper actions of the level.
     :return: Abstract inputs to learn.
     """
     inputs = (await s.call("project_summary"))["inputs"]
@@ -74,50 +74,51 @@ async def alphabet(s: Session, actions: list[str]) -> list[str]:
 
 async def load(s: Session, path: Path, config: dict[str, Any] | None = None,
                same_as: str | None = None) -> dict[str, Any]:
-    """Load an adapter and check that every input ran and, for a later version, that the stored traces carry over.
+    """Load an input mapper and check that every input ran and, for a later version, that the stored traces carry over.
 
     :param s: Session.
-    :param path: Adapter file.
-    :param config: Adapter configuration besides the target's path.
+    :param path: Input mapper file.
+    :param config: Input mapper configuration besides the target's path.
     :param same_as: The earlier version whose traces the new one should answer the same.
-    :return: The set_input_adapter result.
+    :return: The set_input_mapper result.
     """
     config = {"target": str(TARGET), **(config or {})}
-    loaded = await s.call("set_input_adapter", path=str(path), config=config, same_as=same_as)
+    loaded = await s.call("set_input_mapper", path=str(path), config=config, same_as=same_as)
     if not loaded["validation"]["all_ok"]:
-        raise RuntimeError(f"adapter validation failed: {loaded['validation']}")
+        raise RuntimeError(f"input mapper validation failed: {loaded['validation']}")
     if same_as is not None and not loaded["same_as"]["ok"]:
         raise RuntimeError(f"{path.name} does not answer like {same_as}: {loaded['same_as']}")
     return loaded
 
 
-async def next_mapper(s: Session, mappers: list[str], report: dict[str, Any]) -> str:
-    """Install the level's next mapper.
+async def next_output_mapper(s: Session, output_mappers: list[str], report: dict[str, Any]) -> str:
+    """Install the level's next output mapper.
 
     :param s: Session.
-    :param mappers: The level's remaining mappers; the first is taken.
+    :param output_mappers: The level's remaining output mappers; the first is taken.
     :param report: The refinement report that asks for it.
-    :return: The mapper's file name.
+    :return: The output mapper's file name.
     """
-    if not mappers:
-        raise RuntimeError(f"the abstraction needs another mapper and the level has none left: {report}")
-    mapper = mappers.pop(0)
-    await s.call("set_output_mapper", path=str(MAPPERS / mapper))
-    return mapper
+    if not output_mappers:
+        raise RuntimeError(f"the abstraction needs another output mapper and the level has none left: {report}")
+    output_mapper = output_mappers.pop(0)
+    await s.call("set_output_mapper", path=str(OUTPUT_MAPPERS / output_mapper))
+    return output_mapper
 
 
-async def refine(s: Session, report: dict[str, Any], mappers: list[str]) -> str:
+async def refine(s: Session, report: dict[str, Any], output_mappers: list[str]) -> str:
     """Make the change a refinement report asks for.
 
     :param s: Session.
     :param report: The experiment's refinement report.
-    :param mappers: The level's remaining mappers; a modelling problem or too many outputs take the next one.
+    :param output_mappers: The level's remaining output mappers; a modelling problem or too many outputs take the
+        next one.
     :return: A one-line description of the change.
     """
     if report.get("kind") == "output_variety" and report.get("cause") in ("outputs_too_fine", "output_budget"):
-        mapper = await next_mapper(s, mappers, report)
+        output_mapper = await next_output_mapper(s, output_mappers, report)
         return (f"too many outputs, {report['cause']} ({report['distinct_outputs']} distinct outputs, at most "
-                f"{report['max_outputs']}): mapper {mapper}")
+                f"{report['max_outputs']}): output mapper {output_mapper}")
     if report.get("kind") != "conflict":
         raise RuntimeError(f"unexpected refinement report: {report}")
     if report["cause"] == "input":
@@ -132,9 +133,11 @@ async def refine(s: Session, report: dict[str, Any], mappers: list[str]) -> str:
         groups = sorted(i for i in split["inputs"] if i.partition("[")[0] == action)
         return f"input conflict on {differ['input']}: probe and split into {', '.join(groups)}"
     if report["cause"] == "nondeterministic" and report.get("lean") == "modelling":
-        mapper = await next_mapper(s, mappers, report)
+        output_mapper = await next_output_mapper(s, output_mappers, report)
         paths = [p["path"] for p in report["determinism_check"]["first_raw_difference"]["paths"]]
-        return f"nondeterministic, lean modelling ({', '.join(paths)} new in every query): mapper {mapper}"
+        return (
+            f"nondeterministic, lean modelling ({', '.join(paths)} new in every query): output mapper {output_mapper}"
+        )
     raise RuntimeError(f"conflict the script does not expect: {report}")
 
 
@@ -207,31 +210,32 @@ async def fuzz(s: Session, experiment_id: str, spec: dict[str, Any], judged: dic
     return sorted(found)
 
 
-async def learn_level(s: Session, level: dict[str, Any], judged: dict[str, str], adapter: str) -> dict[str, Any]:
+async def learn_level(s: Session, level: dict[str, Any], judged: dict[str, str], input_mapper: str) -> dict[str, Any]:
     """Learn one level until it is verified, refining on the way, and judge what its properties and its fuzzing
-    found. A level with an adapter of its own first loads it: as a new adapter, or with ``same_as`` as a later version
+    found. A level with an input mapper of its own first loads it: as a new input mapper, or with ``same_as`` as a
+    later version
     of the current one.
 
     :param s: Session.
     :param level: Entry of ``LEVELS``.
     :param judged: The first suspected bug by planted bug, of all levels so far; updated in place.
-    :param adapter: ID of the adapter loaded now.
-    :return: Per-level summary, with the ID of the adapter loaded after it.
+    :param input_mapper: ID of the input mapper loaded now.
+    :return: Per-level summary, with the ID of the input mapper loaded after it.
     """
     started, used = time.monotonic(), (await s.call("project_summary", section="budget"))["budget"]["used"]
     inherited = None
-    if "adapter" in level:
-        same_as = adapter if level.get("same_as") else None
-        loaded = await load(s, level["adapter"], level.get("config"), same_as=same_as)
-        adapter = loaded["adapter_id"]
+    if "input_mapper" in level:
+        same_as = input_mapper if level.get("same_as") else None
+        loaded = await load(s, level["input_mapper"], level.get("config"), same_as=same_as)
+        input_mapper = loaded["input_mapper_id"]
         if same_as is None:
-            s.log(f"  [{level['name']}] {level['adapter'].name} {level.get('config', {})}: a new adapter")
+            s.log(f"  [{level['name']}] {level['input_mapper'].name} {level.get('config', {})}: a new input mapper")
         else:
             inherited = loaded["same_as"]["inherited_traces"]
-            s.log(f"  [{level['name']}] {level['adapter'].name}, same_as the previous version: {inherited} traces "
+            s.log(f"  [{level['name']}] {level['input_mapper'].name}, same_as the previous version: {inherited} traces "
                   "inherited")
-    mappers = list(level["mappers"])
-    await s.call("set_output_mapper", path=str(MAPPERS / mappers.pop(0)))
+    output_mappers = list(level["output_mappers"])
+    await s.call("set_output_mapper", path=str(OUTPUT_MAPPERS / output_mappers.pop(0)))
     refinements, experiments = [], []
     for _ in range(MAX_ATTEMPTS):
         inputs = await alphabet(s, level["actions"])
@@ -241,7 +245,7 @@ async def learn_level(s: Session, level: dict[str, Any], judged: dict[str, str],
         experiments.append(experiment["experiment_id"])
         s.log(f"  [{level['name']}] {experiment['experiment_id']}: {experiment['summary']}")
         if experiment["status"] == "needs_refinement":
-            refinements.append(await refine(s, experiment["refinement_report"], mappers))
+            refinements.append(await refine(s, experiment["refinement_report"], output_mappers))
             s.log(f"  [{level['name']}] refine: {refinements[-1]}")
             continue
         if experiment["status"] != "done":
@@ -262,8 +266,8 @@ async def learn_level(s: Session, level: dict[str, Any], judged: dict[str, str],
     bugs = sorted({*bugs, *fuzzed})
     after = (await s.call("project_summary", section="budget"))["budget"]["used"]
     verdicts = {BUGS[p["name"]]: p["verdict"] for p in experiment["properties"]}
-    return {"level": level["name"], "adapter_id": adapter, "inherited_traces": inherited,
-            "new_adapter": level.get("config") if "adapter" in level and not level.get("same_as") else None,
+    return {"level": level["name"], "input_mapper_id": input_mapper, "inherited_traces": inherited,
+            "new_input_mapper": level.get("config") if "input_mapper" in level and not level.get("same_as") else None,
             "experiment_id": experiment["experiment_id"], "experiments": experiments, "inputs": inputs,
             "outputs": sorted({t["output"] for t in model["transitions"]}), "states": len(model["states"]),
             "learning_queries": experiment["system_queries"], "level_queries": after["queries"] - used["queries"],
@@ -273,8 +277,9 @@ async def learn_level(s: Session, level: dict[str, Any], judged: dict[str, str],
 
 
 async def run_levels(project: Project, log=print) -> list[dict[str, Any]]:
-    """Load the adapter and learn the levels in order, coarse to fine, on one project. A level with an adapter of
-    its own loads it, as a new adapter or as a later version of the one before.
+    """Load the input mapper and learn the levels in order, coarse to fine, on one project. A level with an input
+    mapper of
+    its own loads it, as a new input mapper or as a later version of the one before.
 
     :param project: A fresh project.
     :param log: Function that prints one progress line.
@@ -282,10 +287,10 @@ async def run_levels(project: Project, log=print) -> list[dict[str, Any]]:
     """
     async with Client(build_server(project)) as client:
         s = Session(client, log)
-        adapter = (await load(s, ADAPTER))["adapter_id"]
+        input_mapper = (await load(s, INPUT_MAPPER))["input_mapper_id"]
         out, judged = [], {}
         for level in LEVELS:
             log(f"{level['name']}:")
-            out.append(await learn_level(s, level, judged, adapter))
-            adapter = out[-1]["adapter_id"]
+            out.append(await learn_level(s, level, judged, input_mapper))
+            input_mapper = out[-1]["input_mapper_id"]
         return out

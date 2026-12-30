@@ -3,7 +3,7 @@
 from contextlib import closing
 
 import anyio
-from conftest import MAPPER, VAULT, mcp_workflow
+from conftest import OUTPUT_MAPPER, VAULT, mcp_workflow
 
 from otchri.core.project.project import Project
 
@@ -14,25 +14,25 @@ def _vault_files(tmp_path):
     """Write the vault fixture for the MCP setup calls.
 
     :param tmp_path: Fixture directory.
-    :return: Adapter and mapper paths.
+    :return: Input mapper and output mapper paths.
     """
-    adapter = tmp_path / "vault.py"
-    adapter.write_text(VAULT)
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text(MAPPER)
-    return str(adapter), str(mapper)
+    input_mapper = tmp_path / "vault.py"
+    input_mapper.write_text(VAULT)
+    output_mapper = tmp_path / "output_mapper.py"
+    output_mapper.write_text(OUTPUT_MAPPER)
+    return str(input_mapper), str(output_mapper)
 
 
 def test_refine_stored_evidence_and_learn(project, tmp_path):
     # Follow the conflict in the stored traces through its replays, probing, splitting, remapping and prediction.
-    adapter, mapper = _vault_files(tmp_path)
-    updated = tmp_path / "new_mapper.py"
+    input_mapper, output_mapper = _vault_files(tmp_path)
+    updated = tmp_path / "new_output_mapper.py"
     updated.write_text("def abstract(raw): return 'accepted' if raw['ok'] else 'denied'\n")
 
     async def run():
         async with mcp_workflow(project, "stored conflict to learned model") as tool:
-            await tool("set_input_adapter", path=adapter)
-            await tool("set_output_mapper", path=mapper)
+            await tool("set_input_mapper", path=input_mapper)
+            await tool("set_output_mapper", path=output_mapper)
             initial = await tool("start_learning")
             stopped = await tool.wait(initial["experiment_id"])
             assert stopped["status"] == "needs_refinement"
@@ -69,12 +69,12 @@ def test_refine_stored_evidence_and_learn(project, tmp_path):
 
 def test_verify_refutes_from_store_with_no_live_budget(project, tmp_path):
     # Store a counterexample after learning, exhaust the live budget, and refute the saved model from that evidence.
-    adapter, mapper = _vault_files(tmp_path)
+    input_mapper, output_mapper = _vault_files(tmp_path)
 
     async def run():
         async with mcp_workflow(project, "cached counterexample under exhausted budget") as tool:
-            await tool("set_input_adapter", path=adapter)
-            await tool("set_output_mapper", path=mapper)
+            await tool("set_input_mapper", path=input_mapper)
+            await tool("set_output_mapper", path=output_mapper)
             await tool("input_partitioning", split="open", groups=GOOD_BAD)
             alphabet = ["open[good]", "take"]
             oracle = {"kind": "random_w", "walks_per_state": 0}
@@ -98,16 +98,16 @@ def test_verify_refutes_from_store_with_no_live_budget(project, tmp_path):
 
 def test_a_suspected_bug_keeps_its_context_after_reopening(project, tmp_path):
     # Confirm a violation, replace the active abstraction and reopen the project before sending it again and judging it.
-    adapter, mapper = _vault_files(tmp_path)
+    input_mapper, output_mapper = _vault_files(tmp_path)
     revised = tmp_path / "revised.py"
     revised.write_text(VAULT.replace('return {"ok": self.open_}', 'return {"ok": False}'))
-    updated = tmp_path / "new_mapper.py"
+    updated = tmp_path / "new_output_mapper.py"
     updated.write_text("def abstract(raw): return 'accepted' if raw['ok'] else 'denied'\n")
 
     async def run():
         async with mcp_workflow(project, "confirm a violation and replace the active abstraction") as tool:
-            original = await tool("set_input_adapter", path=adapter)
-            mapping = await tool("set_output_mapper", path=mapper)
+            original = await tool("set_input_mapper", path=input_mapper)
+            mapping = await tool("set_output_mapper", path=output_mapper)
             await tool("input_partitioning", split="open", groups=GOOD_BAD)
             word = ["open[good]", "take"]
             await tool("propose_scenarios", scenarios=[{"inputs": word}])
@@ -117,8 +117,8 @@ def test_a_suspected_bug_keeps_its_context_after_reopening(project, tmp_path):
                                    target=r"^take / ok$")
             suspected_bug = violation["found"][0]["places"][0]["suspected_bug"]
 
-            active = await tool("set_input_adapter", path=str(revised))
-            active_mapper = await tool("set_output_mapper", path=str(updated))
+            active = await tool("set_input_mapper", path=str(revised))
+            active_output_mapper = await tool("set_output_mapper", path=str(updated))
             await tool("input_partitioning", merge=["open[good]", "open[bad]"])
 
         project.close()
@@ -127,15 +127,18 @@ def test_a_suspected_bug_keeps_its_context_after_reopening(project, tmp_path):
                 again = await tool("query_sul", suspected_bug=suspected_bug)
                 assert again["matches"] and again["seen"] == "2 of 2 times"
                 (query,) = again["queries"]
-                assert query["adapter_id"] == original["adapter_id"] and query["observed"] == ["ok", "ok"]
+                assert query["input_mapper_id"] == original["input_mapper_id"] and query["observed"] == ["ok", "ok"]
                 saved = reopened.suspected_bugs.get(suspected_bug)
-                assert saved["queries"][0]["mapper_id"] == mapping["mapper_id"]
+                assert saved["queries"][0]["output_mapper_id"] == mapping["output_mapper_id"]
                 judged = await tool("judge_suspected_bug", suspected_bug=suspected_bug, category="bug", reason="closed")
                 assert judged["to_judge"] == violation["to_judge"] - 1
 
                 current = await tool("project_summary")
-                assert current["current_adapter"] == active["adapter_id"]
-                assert current["mapper"]["id"] == active_mapper["mapper_id"] and "open" in current["inputs"]
+                assert current["current_input_mapper"] == active["input_mapper_id"]
+                assert (
+                    current["output_mapper"]["id"] == active_output_mapper["output_mapper_id"]
+                    and "open" in current["inputs"]
+                )
                 assert current["bugs"] == [f"{suspected_bug}: {saved['title']}"]
 
     anyio.run(run)

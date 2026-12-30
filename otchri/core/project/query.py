@@ -6,10 +6,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterHost
 from otchri.core.inputs import Combo
 from otchri.core.project.budget import Budget, Running
 from otchri.core.store import COMPLETE, ERROR, FUZZ, PARALLEL_PENDING, TraceStore
+from otchri.input_mapper.host import InputMapperHost, WorkerError
 
 
 class Query:
@@ -17,14 +17,14 @@ class Query:
     failed. Every query goes through here, from query_sul and from learning, so each is recorded the same way.
     ``Project.new_query`` makes one."""
 
-    def __init__(self, store: TraceStore, budget: Budget, host: Callable[[], AdapterHost], adapter_id: str,
+    def __init__(self, store: TraceStore, budget: Budget, host: Callable[[], InputMapperHost], input_mapper_id: str,
                  purpose: str, *, experiment_id: str | None = None, worker: int | None = None, evidence: bool = True):
         """Prepare a query record.
 
         :param store: Trace store that gets it.
         :param budget: Project budget that has to allow it.
-        :param host: Gives the running adapter, started when it is first needed.
-        :param adapter_id: Adapter version that this host runs.
+        :param host: Gives the running input mapper, started when it is first needed.
+        :param input_mapper_id: Input mapper version that this host runs.
         :param purpose: Reason for running the query.
         :param experiment_id: Learning experiment that scheduled the query, if any.
         :param worker: Worker index when the query ran concurrently, including worker zero.
@@ -32,7 +32,7 @@ class Query:
         :return: None.
         """
         self.store, self.budget, self.host = store, budget, host
-        self.aid, self.purpose = adapter_id, purpose
+        self.aid, self.purpose = input_mapper_id, purpose
         self.experiment_id, self.worker, self.evidence = experiment_id, worker, evidence
         self.actions: list[str] = []
         self.params: list[Combo] = []
@@ -71,10 +71,10 @@ class Query:
     def step(self, action: str, combo: Combo, values: dict[str, Any] | None = None) -> Any:
         """Charge and execute one concrete action.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :param combo: Parameter classes to use.
         :param values: Concrete values to send instead of their class's value, by parameter (fuzzing only).
-        :return: Raw observation from the adapter.
+        :return: Raw observation from the input mapper.
         """
         if values and self.evidence:
             raise ValueError("values outside the classes are for fuzz queries, which are never evidence")
@@ -103,7 +103,7 @@ class Query:
             if len(self.raws) < len(self.actions):
                 where = f"step {len(self.raws)} ({self.actions[-1]})"
             message = f"{where}: {error}"
-            if isinstance(error, AdapterError) and error.traceback:
+            if isinstance(error, WorkerError) and error.traceback:
                 message += "\n" + error.traceback
         if not self.evidence:
             status = FUZZ  # an error is kept in `error`; the query is never evidence either way

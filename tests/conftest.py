@@ -13,22 +13,22 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SHOP_FIXTURES = FIXTURES / "shop"
-SHOP_ADAPTER = SHOP_FIXTURES / "adapter.py"
-SHOP_MAPPER = SHOP_FIXTURES / "mapper.py"
+SHOP_INPUT_MAPPER = SHOP_FIXTURES / "input_mapper.py"
+SHOP_OUTPUT_MAPPER = SHOP_FIXTURES / "output_mapper.py"
 # B2, the shop's deep bug: a payment outlives its cancelled order and confirms the next one
 EXPLOIT = ["login", "add_item", "checkout", "pay", "cancel", "add_item", "checkout", "confirm"]
 SHOP_SCENARIOS = [{"inputs": EXPLOIT, "rationale": "does a payment outlive its cancelled order?"},
                   {"inputs": ["login", "logout", "orders"], "rationale": "is the session gone after logout?"}]
-SHOP_STATES = 11  # the shop's true model under the fixture mapper
+SHOP_STATES = 11  # the shop's true model under the fixture output mapper
 
 # A connection: hello greets, data is answered once greeted, bye closes it. After a close nothing answers, unless
 # REOPENS, in which case hello opens it again (so "closed" is not terminal).
 CONN = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
     REOPENS = {reopens}
 
-    class Conn(Adapter):
+    class Conn(InputMapper):
         def reset(self):
             self.greeted, self.closed = False, False
 
@@ -56,30 +56,31 @@ CONN = textwrap.dedent("""
             return {{"msg": "BYE"}}
 """)
 
-CONN_MAPPER = "def abstract(raw):\n    return 'NO_CONN' if raw.get('no_conn') else raw['msg']\n"
+CONN_OUTPUT_MAPPER = "def abstract(raw):\n    return 'NO_CONN' if raw.get('no_conn') else raw['msg']\n"
 
 
 def load_conn(project, tmp_path, *, reopens=False, terminal=True):
-    """Load the connection adapter and its mapper (with NO_CONN terminal unless ``terminal=False``); returns the
+    """Load the connection input mapper and its output mapper (with NO_CONN terminal unless ``terminal=False``);
+    returns the
     set_output_mapper summary."""
     (tmp_path / "conn.py").write_text(CONN.format(reopens=reopens))
-    project.set_input_adapter(tmp_path / "conn.py")
-    mapper = CONN_MAPPER + ("TERMINAL = {'NO_CONN'}\n" if terminal else "")
-    (tmp_path / "mapper.py").write_text(mapper)
-    return project.set_output_mapper(tmp_path / "mapper.py")
+    project.set_input_mapper(tmp_path / "conn.py")
+    output_mapper = CONN_OUTPUT_MAPPER + ("TERMINAL = {'NO_CONN'}\n" if terminal else "")
+    (tmp_path / "output_mapper.py").write_text(output_mapper)
+    return project.set_output_mapper(tmp_path / "output_mapper.py")
 
 
-MAPPER = "def abstract(raw):\n    return 'ok' if raw['ok'] else 'no'\n"
+OUTPUT_MAPPER = "def abstract(raw):\n    return 'ok' if raw['ok'] else 'no'\n"
 
-COUNTER_ADAPTER = FIXTURES / "counter_adapter.py"
+COUNTER_INPUT_MAPPER = FIXTURES / "counter_input_mapper.py"
 
 
-def load_counter(project, tmp_path, *, limit=None, expose_count=False, mapper=MAPPER):
-    """Load the counter with an optional cap, optional raw count, and a mapper that defaults to ok/no."""
-    project.set_input_adapter(COUNTER_ADAPTER, {"limit": limit, "expose_count": expose_count})
-    mapper_path = tmp_path / "counter_mapper.py"
-    mapper_path.write_text(mapper)
-    project.set_output_mapper(mapper_path)
+def load_counter(project, tmp_path, *, limit=None, expose_count=False, output_mapper=OUTPUT_MAPPER):
+    """Load the counter with an optional cap, optional raw count, and an output mapper that defaults to ok/no."""
+    project.set_input_mapper(COUNTER_INPUT_MAPPER, {"limit": limit, "expose_count": expose_count})
+    output_mapper_path = tmp_path / "counter_output_mapper.py"
+    output_mapper_path.write_text(output_mapper)
+    project.set_output_mapper(output_mapper_path)
     return project
 
 
@@ -149,21 +150,21 @@ def project(tmp_path):
 
 @pytest.fixture
 def shop_project(project, shop_url):
-    project.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})
+    project.set_input_mapper(SHOP_INPUT_MAPPER, {"base_url": shop_url})
     return project
 
 
 @pytest.fixture(scope="session")
 def shop_experiment(tmp_path_factory, shop_url):
-    """The shop learned once per session with the fixture mapper and both bug scenarios (the combined oracle): a
+    """The shop learned once per session with the fixture output mapper and both bug scenarios (the combined oracle): a
     finished Experiment. Learning the shop is the slowest thing the suite does; tests that only read the model
     share it."""
     from otchri.core.project.project import Project
     from otchri.learning.experiments.registry import ExperimentRegistry
 
     p = Project(tmp_path_factory.mktemp("shop") / "proj", step_timeout=5.0, reset_timeout=5.0)
-    p.set_input_adapter(SHOP_ADAPTER, {"base_url": shop_url})
-    p.set_output_mapper(SHOP_MAPPER)
+    p.set_input_mapper(SHOP_INPUT_MAPPER, {"base_url": shop_url})
+    p.set_output_mapper(SHOP_OUTPUT_MAPPER)
     p.add_scenarios(SHOP_SCENARIOS)
     experiment = ExperimentRegistry(p).start(walks_per_state=20, walk_len=10)
     wait_experiment(experiment)
@@ -174,9 +175,9 @@ def shop_experiment(tmp_path_factory, shop_url):
 # A vault: open with the right code (two spellings of it behave alike) opens it; a wrong code does not.
 # take works only while open; close closes it.
 VAULT = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Vault(Adapter):
+    class Vault(InputMapper):
         def reset(self):
             self.open_ = False
 
@@ -199,9 +200,9 @@ VAULT = textwrap.dedent("""
 @pytest.fixture
 def vault(project, tmp_path):
     (tmp_path / "vault.py").write_text(VAULT)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.set_input_adapter(tmp_path / "vault.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text(OUTPUT_MAPPER)
+    project.set_input_mapper(tmp_path / "vault.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     return project
 
 

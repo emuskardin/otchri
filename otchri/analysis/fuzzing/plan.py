@@ -10,10 +10,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis.model import model_from_dict
 from otchri.core.bounds import Bounds
 from otchri.core.inputs import Combo, InputAbstraction
+from otchri.input_mapper.host import WorkerError, WorkerTimeout
 
 LONG = 1000  # characters the `long` mutation appends
 
@@ -127,7 +127,7 @@ class _Samples:
         if key not in self.drawn:
             try:
                 self.drawn[key] = self.sample(action, param, cls)
-            except (AdapterError, AdapterTimeout) as exc:
+            except (WorkerError, WorkerTimeout) as exc:
                 self.drawn[key] = str(exc).partition("\n")[0]
         return self.drawn[key]
 

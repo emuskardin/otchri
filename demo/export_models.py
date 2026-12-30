@@ -46,7 +46,7 @@ def main() -> None:
     experiments = finished_experiments(args.project / "otchri.sqlite")
     if not args.experiment:
         for jid, j in experiments.items():
-            print(jid, len(j["model"]["states"]), "states", j["status"], j["params"]["adapter_id"],
+            print(jid, len(j["model"]["states"]), "states", j["status"], j["params"]["input_mapper_id"],
                   j["params"]["alphabet"])
         return
     args.out.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,6 @@
 """Input abstraction: which concrete parameter classes an abstract input stands for.
 
-An adapter action may declare parameters with named value classes (``qty: one | zero | negative``). A concrete
+An input mapper action may declare parameters with named value classes (``qty: one | zero | negative``). A concrete
 step is an action plus one class per parameter; the store keeps both. The *partition* says how the class
 combinations of each action are grouped into abstract inputs:
 
@@ -11,7 +11,7 @@ combinations of each action are grouped into abstract inputs:
   combination at random within its group.
 
 Changing the partition re-abstracts the stored traces (their concrete classes are known) without new queries,
-exactly as a mapper change re-abstracts outputs. This module owns the spelling of inputs: ``add_item`` (coarse),
+exactly as an output mapper change re-abstracts outputs. This module owns the spelling of inputs: ``add_item`` (coarse),
 ``add_item[valid]`` (a group) and ``add_item(qty=zero)`` (one concrete combination).
 """
 
@@ -42,7 +42,7 @@ _GROUP_NAME = re.compile(r"[\w.-]+")
 class InputAbstraction:
     def __init__(self, docs: dict[str, str], params: dict[str, dict[str, list[str]]],
                  partition: dict[str, dict[str, Any]] | None = None):
-        """Build input symbols and drop partitions incompatible with the current adapter.
+        """Build input symbols and drop partitions incompatible with the current input mapper.
 
         :param docs: Action descriptions by name.
         :param params: Parameter classes by action and parameter.
@@ -52,10 +52,10 @@ class InputAbstraction:
         self.docs = docs  # action -> doc
         self.params = params  # action -> {param: [class names]}, only actions that have parameters
         self.partition: dict[str, dict[str, list[Combo]]] = {}  # action -> {group: combos}
-        self.dropped: list[str] = []  # partitioned actions whose groups do not fit this adapter's classes
+        self.dropped: list[str] = []  # partitioned actions whose groups do not fit this input mapper's classes
         self.fitted: dict[str, list[str]] = {}  # action -> groups made for classes the saved partition lacks
         for action, groups in (partition or {}).items():
-            if action not in docs:  # groups of an action this adapter does not have
+            if action not in docs:  # groups of an action this input mapper does not have
                 continue
             try:
                 self.partition[action] = self._groups(action, groups, self.all_combos(action))
@@ -141,7 +141,7 @@ class InputAbstraction:
     def abstract(self, action: str, combo: Combo) -> str:
         """Map a concrete step to its abstract input.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :param combo: Chosen classes by parameter.
         :return: The matching group symbol or the action name.
         """
@@ -150,7 +150,7 @@ class InputAbstraction:
     def complete(self, action: str, combo: Combo) -> Combo:
         """Fill in the first declared class for each omitted parameter.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :param combo: Partial parameter class selection.
         :return: The class for every parameter of the action.
         """
@@ -159,7 +159,7 @@ class InputAbstraction:
     def all_combos(self, action: str) -> list[Combo]:
         """Enumerate the Cartesian product of an action's parameter classes.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :return: All combinations, including one empty combination for an unparameterized action.
         """
         ps = self.params.get(action, {})
@@ -177,7 +177,7 @@ class InputAbstraction:
         action, combos = self.resolve(text)
         if action not in self.params:
             raise ValueError(f"{action!r} has no parameter classes to split on; actions with parameters: "
-                             f"{sorted(self.params)}. Declare them with @action(params=...) in the adapter.")
+                             f"{sorted(self.params)}. Declare them with @action(params=...) in the input mapper.")
         if groups is None or groups == {}:
             groups = {combo_name(c): [c] for c in combos}
         return self._regroup(action, combos, self._groups(action, groups, combos))
@@ -201,10 +201,10 @@ class InputAbstraction:
         return self._regroup(action, merged, self._groups(action, {name: merged}, merged))
 
     def _fit(self, action: str, groups: Any) -> tuple[dict[str, list[Combo]], list[str]] | None:
-        """Fit groups saved under another adapter version to this one's classes: classes it no longer has leave
+        """Fit groups saved under another input mapper version to this one's classes: classes it no longer has leave
         their group, and each class the groups do not cover gets a group of its own.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :param groups: Saved groups, by name, as lists of class combinations.
         :return: The fitted groups and the names of the new ones, or None when they cannot be fitted.
         """
@@ -271,7 +271,7 @@ class InputAbstraction:
     def _groups(self, action: str, groups: dict[str, Any], cover: list[Combo]) -> dict[str, list[Combo]]:
         """Expand and validate a disjoint cover of the requested combinations.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :param groups: Class filters or explicit combinations keyed by group name.
         :param cover: Exactly the combinations that this grouping must cover.
         :return: Expanded combinations keyed by group name.
@@ -315,7 +315,7 @@ class InputAbstraction:
     def _expand(self, action: str, name: str, spec: Any) -> list[Combo]:
         """Expand a group definition for an action.
 
-        :param action: Adapter action name.
+        :param action: Input mapper action name.
         :param name: Group name used in shape errors.
         :param spec: Class filters or a list of explicit combinations.
         :return: The concrete combinations in the group.
@@ -380,7 +380,7 @@ def combo_name(combo: Combo) -> str:
 def concrete_name(action: str, combo: Combo) -> str:
     """Format a concrete step for ``query_sul`` and reports.
 
-    :param action: Adapter action name.
+    :param action: Input mapper action name.
     :param combo: Chosen classes by parameter.
     :return: The concrete input spelling.
     """

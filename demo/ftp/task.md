@@ -20,10 +20,10 @@ nothing else.
 Test them as black boxes: what a server does is what its replies and its files show. Do not read or change their
 source code.
 
-## The adapter
+## The input mapper
 
-Write one adapter for both servers, with the implementation name in its config, so that the same adapter and
-mapper serve each of them.
+Write one input mapper for both servers, with the implementation name in its config, so that the same input mapper and
+output mapper serve each of them.
 
 - `setup` makes a temporary root directory and starts the server on it with servers.py as a subprocess (port 0,
   read the port from its first line); `teardown` kills it. So every otchri worker has its own server and files.
@@ -32,19 +32,19 @@ mapper serve each of them.
   `a.txt` with a known content, an empty directory `d`, and a symbolic link `out` that points outside the home (to
   `../../pub`); in pub a file `readme.txt`.
 - Each input sends one FTP command (or one client action) with fixed arguments, and collects the replies until a
-  final reply or a short fixed timeout. The adapter handles data connections itself: after PASV or EPSV it connects
+  final reply or a short fixed timeout. The input mapper handles data connections itself: after PASV or EPSV it connects
   to the port the server gave and keeps that connection for the next transfer; a transfer reads all data until the
   server closes the connection.
 - Some inputs need two steps to show state: `stor_begin` sends STOR and writes half its data but keeps the data
   connection open; a later input finishes it (`stor_end`) or aborts it (`abor`). Data connections opened and not
   used stay open until a command uses them or reset closes them.
 
-Since the servers run on this machine, the adapter also sees their files. Every output says, besides the replies,
+Since the servers run on this machine, the input mapper also sees their files. Every output says, besides the replies,
 what changed on disk in that step (which fixed file was created, removed, renamed, or got which content), and what
 a transfer returned compared with the file it named. Contents are abstracted to a few named classes (the original
 content, the original from offset k, the uploaded constant, original plus uploaded constant, empty, other).
 
-Every output also carries a verdict the adapter computes from the replies, the identity it logged in with and the
+Every output also carries a verdict the input mapper computes from the replies, the identity it logged in with and the
 disk: `VIOLATION:<reason>` when
 
 - the disk changed while the session is anonymous or not logged in, or anything outside alice's home changed;
@@ -57,7 +57,7 @@ disk: `VIOLATION:<reason>` when
 and `OK` otherwise.
 
 Keep the abstraction finite: fixed file names and constants, contents in named classes, repeated uploads or appends
-bounded in the adapter's config (after the bound, the input does nothing and says so). Each input sends the same
+bounded in the input mapper's config (after the bound, the input does nothing and says so). Each input sends the same
 concrete command every time (`rest_3` is always `REST 3`, `rest_big` always an offset past the end of the file).
 
 ## Features
@@ -67,7 +67,7 @@ inputs. Choose them yourself; together they must cover:
 
 1. login and identity: USER and PASS for both accounts, a wrong password, USER again while logged in, REIN, and
    one write and one read to see which identity acts;
-2. data connections: PASV, EPSV, PORT/EPRT to a listener of the adapter, LIST, RETR, a second PASV before the
+2. data connections: PASV, EPSV, PORT/EPRT to a listener of the input mapper, LIST, RETR, a second PASV before the
    first is used, a transfer without any PASV, ABOR during an open transfer;
 3. restart and upload: REST (inside and past the file), RETR, STOR, APPE, and a STOR left open then aborted or
    finished;
@@ -91,14 +91,14 @@ that. Every TCP connection is independent, so give every job `workers` (8 is fin
 - Compare the two servers' models of each feature with compare_models, which sends every difference to the servers.
 - Run fuzz_values on the features where argument values matter (paths, REST offsets, user names) after learning.
 - Treat a conflict (the same commands giving different replies) first as a possible bug of the server, and replay
-  it before you refine the mapper.
+  it before you refine the output mapper.
 
 Classify each confirmed difference and each violated property from the RFCs and the observed behaviour:
 
 - bug: it breaks a rule of the RFCs or the server's own access control, and a client could reach it (say how and
   with what effect: data read or changed by the wrong identity, data lost or corrupted, a crash or hang);
 - underspecified: the RFCs leave it open and the servers chose differently;
-- harness: an artifact of the adapter or of how servers.py configures the server.
+- harness: an artifact of the input mapper or of how servers.py configures the server.
 
 Judge each with judge_suspected_bug. Write your files in {WORK} and always pass absolute paths to otchri.
 

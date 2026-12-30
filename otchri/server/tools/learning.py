@@ -54,7 +54,7 @@ async def wait_for_news(monitored: Experiment | Batch, wait_s: float, ctx: Conte
     reported = None
     while monitored.status == "running" and time.monotonic() < deadline:
         active = current(monitored)
-        progress = active.progress() if active else {"summary": "loading adapter"}
+        progress = active.progress() if active else {"summary": "loading input mapper"}
         if active and active.status == "running" and active is not warned_before and "warning" in progress:
             return
         if any(len(one.violations) > one.violations_reported for one in started(monitored)):
@@ -76,52 +76,60 @@ def register(t: Tools) -> None:
     """
     project, experiments = t.project, t.experiments
 
-    @t.tool("Start a background experiment that learns the feature inputs in `alphabet` (default: all) with `kv` or "
-            "`lsharp`. `oracle={kind, walks_per_state, walk_len, workers, seed}`: `random_w` tests each hypothesis "
-            "with AALpy's random-W method; `scenarios` runs only the proposed scenarios, on the finished model; "
-            "`combined` does both; `auto` picks `combined` when scenarios exist and `random_w` otherwise. A finished "
-            "model must also agree with the stored traces and `properties`; one that does not is learned again with "
-            "the word it got wrong. `workers` runs the tests on several adapter copies, after a check that the "
-            "copies do not influence each other. `limits` accepts `max_states`, `max_outputs`, "
-            f"and `time_limit_s`. `max_states` defaults to {DEFAULT_MAX_STATES} and can be null for no state cap; "
-            f"`max_outputs` (distinct output symbols) defaults to {DEFAULT_MAX_OUTPUTS}. `time_limit_s` stops "
-            "the experiment and reports whether the latest hypothesis is likely final: it passed at least "
-            f"`likely_final_factor` (default {DEFAULT_LIKELY_FINAL_FACTOR}) times the tests any earlier learning round "
-            f"needed for its counterexample, and at least `likely_final_min_tests` (default "
-            f"{DEFAULT_LIKELY_FINAL_MIN_TESTS})."
-            " `checks={properties, bounds, stop_on_counter, counter_rounds, counter_queries, terminal_audit_every}`: "
-            "`properties=[{name, kind, target, ...}]` take check_model's arguments. Every place "
-            "where the finished model breaks one is compared with a stored query of the same word or a live one, and "
-            "is a suspected bug when the system does it. "
-            "`bounds=[{up, down, max}]` skips `up` past `max` and supplies `(bounded)` or the terminal output. "
-            "`stop_on_counter` (default true) stops with an `unbounded_state` report when the system counts or "
-            "nests without bound: a pump chain that grew over `counter_rounds` hypotheses in a row (default "
-            f"{DEFAULT_COUNTER_ROUNDS}) is checked with at most `counter_queries` words (default "
-            f"{counter_check.DEFAULT_MAX_QUERIES}). `terminal_audit_every` (default "
-            f"{DEFAULT_TERMINAL_AUDIT_EVERY}): one in this many queries cut at a terminal output runs to the end. "
-            "`adapters=[{path, config, same_as}]` learns a batch in sequence. "
-            "`verify=experiment_id` runs experiment setup and checks that experiment's saved model with its saved "
-            "bounds and, unless given, its `max_states` and `max_outputs`. It first loads the adapter version the "
-            "model was learned with, which stays current; `adapter_loaded` in the result says when that is another one "
-            "than before. `verify=[experiment_id, ...]` verifies several models in one "
-            "batch, those of one adapter version together. Leave `checks.bounds` out when verifying, "
-            "and `seed` too: verify then draws tests no experiment has run. A passing check ends `verified`, or "
-            "`not_tested` when stored traces answered every test and none reached the system. A counterexample ends "
-            "`refuted` and is available for the next experiment. "
-            "`stored_conflicts` in the result means the stored traces already conflict: the experiment replays those "
-            "queries and stops without learning.")
-    def start_learning(alphabet: list[str] | None = None, algorithm: str = "kv",
-                       oracle: dict[str, Any] | None = None, limits: dict[str, Any] | None = None,
-                       checks: dict[str, Any] | None = None, adapters: list[dict[str, Any]] | None = None,
-                       verify: str | list[str] | None = None) -> dict[str, Any]:
-        """Start a background learning experiment, an adapter batch, or a check of a finished model.
+    @t.tool(
+        "Start a background experiment that learns the feature inputs in `alphabet` (default: all) with `kv` or "
+        "`lsharp`. `oracle={kind, walks_per_state, walk_len, workers, seed}`: `random_w` tests each hypothesis "
+        "with AALpy's random-W method; `scenarios` runs only the proposed scenarios, on the finished model; "
+        "`combined` does both; `auto` picks `combined` when scenarios exist and `random_w` otherwise. A finished "
+        "model must also agree with the stored traces and `properties`; one that does not is learned again with "
+        "the word it got wrong. `workers` runs the tests on several input mapper copies, after a check that the "
+        "copies do not influence each other. `limits` accepts `max_states`, `max_outputs`, "
+        f"and `time_limit_s`. `max_states` defaults to {DEFAULT_MAX_STATES} and can be null for no state cap; "
+        f"`max_outputs` (distinct output symbols) defaults to {DEFAULT_MAX_OUTPUTS}. `time_limit_s` stops "
+        "the experiment and reports whether the latest hypothesis is likely final: it passed at least "
+        f"`likely_final_factor` (default {DEFAULT_LIKELY_FINAL_FACTOR}) times the tests any earlier learning round "
+        f"needed for its counterexample, and at least `likely_final_min_tests` (default "
+        f"{DEFAULT_LIKELY_FINAL_MIN_TESTS})."
+        " `checks={properties, bounds, stop_on_counter, counter_rounds, counter_queries, terminal_audit_every}`: "
+        "`properties=[{name, kind, target, ...}]` take check_model's arguments. Every place "
+        "where the finished model breaks one is compared with a stored query of the same word or a live one, and "
+        "is a suspected bug when the system does it. "
+        "`bounds=[{up, down, max}]` skips `up` past `max` and supplies `(bounded)` or the terminal output. "
+        "`stop_on_counter` (default true) stops with an `unbounded_state` report when the system counts or "
+        "nests without bound: a pump chain that grew over `counter_rounds` hypotheses in a row (default "
+        f"{DEFAULT_COUNTER_ROUNDS}) is checked with at most `counter_queries` words (default "
+        f"{counter_check.DEFAULT_MAX_QUERIES}). `terminal_audit_every` (default "
+        f"{DEFAULT_TERMINAL_AUDIT_EVERY}): one in this many queries cut at a terminal output runs to the end. "
+        "`input_mappers=[{path, config, same_as}]` learns a batch in sequence. "
+        "`verify=experiment_id` runs experiment setup and checks that experiment's saved model with its saved "
+        "bounds and, unless given, its `max_states` and `max_outputs`. It first loads the input mapper version the "
+        "model was learned with, which stays current; `input_mapper_loaded` in the result says when that is "
+        "another one "
+        "than before. `verify=[experiment_id, ...]` verifies several models in one "
+        "batch, those of one input mapper version together. Leave `checks.bounds` out when verifying, "
+        "and `seed` too: verify then draws tests no experiment has run. A passing check ends `verified`, or "
+        "`not_tested` when stored traces answered every test and none reached the system. A counterexample ends "
+        "`refuted` and is available for the next experiment. "
+        "`stored_conflicts` in the result means the stored traces already conflict: the experiment replays those "
+        "queries and stops without learning."
+    )
+    def start_learning(
+        alphabet: list[str] | None = None,
+        algorithm: str = "kv",
+        oracle: dict[str, Any] | None = None,
+        limits: dict[str, Any] | None = None,
+        checks: dict[str, Any] | None = None,
+        input_mappers: list[dict[str, Any]] | None = None,
+        verify: str | list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Start a background learning experiment, an input mapper batch, or a check of a finished model.
 
         :param alphabet: Feature inputs to learn.
         :param algorithm: AALpy learning algorithm.
         :param oracle: Equivalence-test strategy and its budget.
         :param limits: Caps on states, distinct outputs and time.
         :param checks: Properties, bounds, and the counter check.
-        :param adapters: Optional adapters to learn in sequence.
+        :param input_mappers: Optional input mappers to learn in sequence.
         :param verify: A finished experiment whose model to test instead of learning one, or several.
         :return: A brief status with the experiment or batch ID.
         """
@@ -133,24 +141,25 @@ def register(t: Tools) -> None:
                 raise ValueError(f"{name} has no option {unknown}; options: {list(OPTIONS[name])}")
             kw |= {OPTIONS[name][k]: v for k, v in given.items()}
         if verify is not None:
-            if adapters is not None:
-                raise ValueError("verify loads the adapter version of each model: leave adapters out")
+            if input_mappers is not None:
+                raise ValueError("verify loads the input mapper version of each model: leave input_mappers out")
             if isinstance(verify, list):
                 return experiments.verify_batch(verify, **kw).brief()
             kw["verify"] = verify
-        if adapters is not None:
-            return experiments.start_batch(adapters, **kw).brief()
-        before = project.adapter_id
+        if input_mappers is not None:
+            return experiments.start_batch(input_mappers, **kw).brief()
+        before = project.input_mapper_id
         experiment = experiments.start(**kw)
         out = experiment.brief() | {"oracle": experiment.params["oracle"]}
         if verify is not None and (loaded := project.loaded_instead_of(before)):
-            out["adapter_loaded"] = loaded
+            out["input_mapper_loaded"] = loaded
         if experiment.stored_conflicts:
             out["stored_conflicts"] = {
                 "count": experiment.stored_conflicts,
-                "next": "The stored traces already conflict under this mapper and input groups, so the experiment "
+                "next": "The stored traces already conflict under this output mapper and input groups, so the "
+                        "experiment "
                         "replays the conflicting queries and stops with a conflict report instead of learning. "
-                        "observations() lists the conflicts; change the mapper (set_output_mapper) "
+                        "observations() lists the conflicts; change the output mapper (set_output_mapper) "
                         "or the input groups (input_partitioning) first, unless you want that replay."}
         return out
 
@@ -210,7 +219,7 @@ def register(t: Tools) -> None:
 
     @t.tool("Find repeated inputs that drive hypothesis growth and test for counting or nesting. "
             "Override the candidate with `segment` and its starting word with `prefix`. Live "
-            "checks require the experiment's adapter, mapper, and input partition. Use `confirm=false` "
+            "checks require the experiment's input mapper, output mapper, and input partition. Use `confirm=false` "
             "to inspect the hypothesis alone.")
     def diagnose_growth(experiment_id: str | None = None, segment: list[str] | None = None,
                         prefix: list[str] | None = None, confirm: bool = True,

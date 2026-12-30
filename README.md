@@ -45,7 +45,7 @@ otchri and look for behavior that looks wrong; start with the guide tool.* Only 
 to test.
 
 `uvx` installs Otchri from PyPI with its dependencies; it needs Python 3.12+. `--project` is where Otchri keeps its
-traces, adapter and mapper versions, and event log.
+traces, input mapper and output mapper versions, and event log.
 
 <details>
 <summary>Codex, VS Code, Gemini CLI, Cursor, Claude Desktop, or a checkout</summary>
@@ -89,8 +89,8 @@ Use a separate project directory for each running Otchri server. A stopped serve
 
 ## How it works
 
-1. The agent reads the specification and writes an adapter (abstract inputs to real requests) and a mapper (responses to
-   output symbols).
+1. The agent reads the specification and writes an input mapper that turns abstract inputs into real requests and an
+   output mapper that turns responses into output symbols.
 2. Otchri learns a model with AALpy. When the abstraction is too coarse or too fine, it stops and shows the agent the
    queries that prove it.
 3. The agent checks the model against the specification, or compares it with the models of other implementations. Otchri
@@ -104,7 +104,7 @@ Use a separate project directory for each running Otchri server. A stopped serve
 
 | **Feature** | **What it does** |
 |---|---|
-| Agent-written abstraction | An adapter (abstract inputs → real requests) and a mapper (responses → output symbols), run in worker processes |
+| Agent-written abstraction | An input mapper (abstract inputs → real requests) and an output mapper (responses → output symbols), run in worker processes |
 | Refinement from evidence | Stops with the concrete queries when the abstraction is too coarse or too fine; stored traces are re-abstracted, not re-queried |
 | Learning | KV and L# from AALpy, Mealy machines, random-W and agent-proposed scenario tests |
 | Fast on slow systems | Repeated queries answered from the store, dead suffixes cut at terminal outputs, tests on parallel workers checked for independence |
@@ -133,9 +133,9 @@ Use a separate project directory for each running Otchri server. A stopped serve
 There are also demos for [SSH](https://github.com/emuskardin/otchri/tree/master/demo/ssh), [Redis](https://github.com/emuskardin/otchri/tree/master/demo/redis),
 [GIMP](https://github.com/emuskardin/otchri/tree/master/demo/gimp), [Emacs](https://github.com/emuskardin/otchri/tree/master/demo/emacs) and [cat](https://github.com/emuskardin/otchri/tree/master/demo/cat).
 
-Each demo includes its task, results, learned models, and an adapter and mapper. Shop, Git, Transactions and Obsidian have
+Each demo includes its task, results, learned models, and an input mapper and output mapper. Shop, Git, Transactions and Obsidian have
 a `record.sh` entry point for Claude Code. The demos study behaviour only: the targets are unmodified, and none of their code is here.
-The agent writes its own adapter and mapper during a recording. Each recorder prints a new directory under the demo's
+The agent writes its own input mapper and output mapper during a recording. Each recorder prints a new directory under the demo's
 ignored `project/` for generated code, traces, and the transcript. Render a session as a GIF with
 `uv run python demo/replay.py --project <project> --out demo.gif`.
 

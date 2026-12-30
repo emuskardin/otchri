@@ -14,7 +14,7 @@ The four targets, each opened as a program would, on a database file in a new te
 
 `legacy` and `autocommit_false` are the reference implementations; `duckdb` is the one under scrutiny.
 
-Write one adapter for all four, the target selected by its config. Reset closes every connection and cursor,
+Write one input mapper for all four, the target selected by its config. Reset closes every connection and cursor,
 deletes the previous run's temporary directory, creates a new one with a database that has one table
 `t(k INTEGER PRIMARY KEY)` and no rows (created through a separate connection that is then closed), opens the
 connection under test, and takes one cursor from it with `cursor()`.
@@ -31,12 +31,12 @@ otherwise:
 - `reconnect`: close the connection under test and open it again the same way, with a new cursor
 - `cur_insert_b`, `cur_insert_dup`: insert row b, or row a again, through the cursor taken at reset
 - `with_insert_b`: `with conn: conn.execute(insert b)`
-- `with_insert_b_raise`: `with conn:`, insert b, then raise an exception of the adapter's own in the block; the
-  adapter catches only that exception
+- `with_insert_b_raise`: `with conn:`, insert b, then raise an exception of the input mapper's own in the block; the
+  input mapper catches only that exception
 - `many_bac`: `executemany` of rows b, a, c, in that order (fails at a if a exists or is pending)
 - `sql_begin`, `sql_commit`, `sql_rollback`: `execute("BEGIN")`, `execute("COMMIT")`, `execute("ROLLBACK")`
 
-After every step the adapter reads the committed rows through a second, separate connection to the same database,
+After every step the input mapper reads the committed rows through a second, separate connection to the same database,
 opened for that read and closed after it, never through the connection under test or its cursor (a read through
 them could change their transaction state). A read that cannot happen because the database is locked is its own
 result, not an error of the step. Outputs are what a program relies on: the outcome of the call (ok, or the kind of
@@ -75,7 +75,7 @@ involved with query_sul before reporting it. Classify each as a violation of PEP
 documentation describes, or undocumented behaviour. PEP 249 leaves some things open (whether `executemany` is
 atomic, what `with conn:` does): report differences there as differences, not violations.
 
-Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the adapter's
+Write your files in {WORK} and always pass absolute paths to otchri. Touch nothing outside the input mapper's
 temporary directories.
 
 Finish with a short report: the Python, SQLite and DuckDB versions; per feature, the size of each target's model;

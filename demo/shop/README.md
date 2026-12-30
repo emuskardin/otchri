@@ -20,7 +20,7 @@ One session of about 2 minutes and 3,500 queries.
 3. **Negative quantities are accepted.** `add_item(qty=-1), checkout, pay` pays an order of -12.5.
 4. **Zero quantities are accepted.** `add_item(qty=0), checkout` creates an order of 0, although an empty cart is refused.
 
-The agent saw 3 and 4 in the raw responses; its mapper keeps only the status and the error code or order status.
+The agent saw 3 and 4 in the raw responses; its output mapper keeps only the status and the error code or order status.
 
 ## Run it
 
@@ -32,4 +32,4 @@ demo/shop/record.sh
 uv run python demo/replay.py --project demo/shop/project/run-XXXXXX --out demo.gif
 ```
 
-[shop_adapter.py](shop_adapter.py) and [shop_mapper.py](shop_mapper.py) are from one run. Another run writes its own.
+[shop_input_mapper.py](shop_input_mapper.py) and [shop_output_mapper.py](shop_output_mapper.py) are from one run. Another run writes its own.

@@ -1,26 +1,26 @@
-"""The trace store: queries, adapter lineage, counts, and migration."""
+"""The trace store: queries, input mapper lineage, counts, and migration."""
 
 import json
 import sqlite3
 
 import pytest
 
-from otchri.core.store import COMPLETE, ERROR, TraceStore, adapter_id
+from otchri.core.store import COMPLETE, ERROR, TraceStore, input_mapper_id
 
 
-def test_adapter_id_depends_on_source_and_config():
-    # Verify that identical adapter inputs produce the same ID and either source or config changes it.
-    assert adapter_id("src", {"u": 1}) == adapter_id("src", {"u": 1})
-    assert adapter_id("src", {"u": 1}) != adapter_id("src", {"u": 2})
-    assert adapter_id("src", {}) != adapter_id("src2", {})
+def test_input_mapper_id_depends_on_source_and_config():
+    # Verify that identical input mapper inputs produce the same ID and either source or config changes it.
+    assert input_mapper_id("src", {"u": 1}) == input_mapper_id("src", {"u": 1})
+    assert input_mapper_id("src", {"u": 1}) != input_mapper_id("src", {"u": 2})
+    assert input_mapper_id("src", {}) != input_mapper_id("src2", {})
 
 
 def test_store_roundtrip(tmp_path):
     # Write complete and failed queries, verify their filtering and totals, then check that the totals survive
     # reopening.
     s = TraceStore(tmp_path / "s.sqlite")
-    aid = s.add_adapter("src", {}, "/x.py", {"a": "doc"})
-    assert s.add_adapter("src", {}, "/x.py", {"a": "doc"}) == aid  # idempotent
+    aid = s.add_input_mapper("src", {}, "/x.py", {"a": "doc"})
+    assert s.add_input_mapper("src", {}, "/x.py", {"a": "doc"}) == aid  # idempotent
     r1 = s.add_query(aid, ["a", "a"], [{"v": 1}, {"v": 2}], wall_s=0.5)
     s.add_query(aid, ["a", "a"], [{"v": 1}], status=ERROR, error="boom")
     assert s.query(r1)["steps"] == [{"input": "a", "raw": {"v": 1}}, {"input": "a", "raw": {"v": 2}}]
@@ -39,10 +39,10 @@ def test_store_roundtrip(tmp_path):
 
 
 def test_traces_follow_the_lineage_and_start_after_a_query(tmp_path):
-    # Exercise inherited reads and counts across mapper scopes, run-ID cutoffs, cycles, and failed statuses.
+    # Exercise inherited reads and counts across output mapper scopes, run-ID cutoffs, cycles, and failed statuses.
     s = TraceStore(tmp_path / "s.sqlite")
-    old = s.add_adapter("v1", {}, "/v1.py", {"a": ""})
-    new = s.add_adapter("v2", {}, "/v2.py", {"a": ""})
+    old = s.add_input_mapper("v1", {}, "/v1.py", {"a": ""})
+    new = s.add_input_mapper("v2", {}, "/v2.py", {"a": ""})
     r1 = s.add_query(old, ["a"], [1])
     r2 = s.add_query(new, ["a", "a"], [1, 2], params=[{"p": "x"}, {}])
     s.add_query(new, ["a"], [], status=ERROR, error="reset failed")  # failed at reset: no steps at all
@@ -54,24 +54,24 @@ def test_traces_follow_the_lineage_and_start_after_a_query(tmp_path):
     assert traces[1].params == ({"p": "x"}, {}) and traces[1].raws == (1, 2)
     assert [t.query_id for t in s.traces(new, after=r1)] == [r2]
     assert s.traces(new, include_failed=True)[-1].actions == ()
-    mapper = s.add_mapper("mapper", "/mapper.py")
-    s.set_inherits(old, new, mapper=mapper)  # the snapshot includes r1, which old also owns
+    output_mapper = s.add_output_mapper("output_mapper", "/output_mapper.py")
+    s.set_inherits(old, new, output_mapper=output_mapper)  # the snapshot includes r1, which old also owns
     assert s.lineage(new) == [new, old]
-    assert [t.query_id for t in s.traces(old, mapper=mapper)] == [r1, r2]
+    assert [t.query_id for t in s.traces(old, output_mapper=output_mapper)] == [r1, r2]
     assert [t.query_id for t in s.traces(old)] == [r1]
-    assert s.trace_count(old, mapper) == 2
+    assert s.trace_count(old, output_mapper) == 2
     assert s.trace_count(old, None) == 1
     s.set_status([r2], ERROR)
-    inherited = s.traces(old, mapper=mapper, after=r1, include_failed=True)
+    inherited = s.traces(old, output_mapper=output_mapper, after=r1, include_failed=True)
     assert [(t.query_id, t.status) for t in inherited] == [(r2, ERROR)]
-    assert s.trace_count(old, mapper) == 1
+    assert s.trace_count(old, output_mapper) == 1
     s.close()
 
 
 def test_add_run_checks_lengths_and_keeps_counts_current(tmp_path):
     # Reject mismatched query data, then verify that accepted queries update usage totals and sort newest first.
     s = TraceStore(tmp_path / "s.sqlite")
-    aid = s.add_adapter("src", {}, "/x.py", {"a": ""})
+    aid = s.add_input_mapper("src", {}, "/x.py", {"a": ""})
     with pytest.raises(ValueError, match="more observations"):
         s.add_query(aid, ["a"], [1, 2])
     assert s.counts() == {"queries": 0, "steps": 0, "wall_s": 0}
@@ -83,7 +83,7 @@ def test_add_run_checks_lengths_and_keeps_counts_current(tmp_path):
 
 
 def test_an_old_store_is_migrated(tmp_path):
-    # A store from before parameter classes and adapter lineage gets the new columns on open.
+    # Open a store from before parameter classes and verify the renamed tables and added columns preserve its trace.
     db = sqlite3.connect(tmp_path / "s.sqlite")
     db.executescript("""
         CREATE TABLE adapters (id TEXT PRIMARY KEY, source TEXT NOT NULL, config TEXT NOT NULL,
@@ -102,7 +102,7 @@ def test_an_old_store_is_migrated(tmp_path):
     s = TraceStore(tmp_path / "s.sqlite")
     (t,) = s.traces("ad_1")
     assert (t.actions, t.raws, t.params) == (("a",), ({"v": 1},), ({},))
-    assert s.adapter("ad_1")["params"] == {} and s.adapter("ad_1")["inherits"] is None
+    assert s.input_mapper("ad_1")["params"] == {} and s.input_mapper("ad_1")["inherits"] is None
     s.close()
 
 
@@ -132,6 +132,17 @@ def test_a_phase_saved_as_preflight_is_read_as_the_abstraction_check(tmp_path):
     store = TraceStore(tmp_path / "t.sqlite")
     store.log_event("learning", {"type": "phase", "phase": "preflight", "round": 0})
     assert store.events(kind="learning")[0]["data"]["phase"] == "abstraction_check"
+
+
+def test_saved_experiments_use_current_mapper_fields(tmp_path):
+    # Read a saved experiment under the new field names and preserve input names that happen to match old fields.
+    store = TraceStore(tmp_path / "s.sqlite")
+    old = {"adapter_id": "ad_1", "mapper_id": "mp_1", "input_partition": {"mapper_id": {"all": []}}}
+    expected = {"input_mapper_id": "ad_1", "output_mapper_id": "mp_1", "input_partition": old["input_partition"]}
+    store.log_event("learning", {"experiment": "e1", "type": "admitted", "params": old})
+    assert store.learning_params("e1") == expected
+    assert store.events(kind="learning")[0]["data"]["params"] == expected
+    store.close()
 
 
 def test_what_is_saved_comes_back_unchanged_and_events_keep_their_names_on_disk(tmp_path):

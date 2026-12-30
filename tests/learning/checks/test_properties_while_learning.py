@@ -241,13 +241,14 @@ def test_a_finished_experiment_reports_its_violation_over_mcp(project, tmp_path)
 
 
 def test_waiting_on_a_batch_returns_a_violation_of_a_finished_experiment(project, tmp_path):
-    # Let the first adapter's experiment finish with a violation, then wait while the second, slow one is being learned.
+    # Let the first input mapper's experiment finish with a violation, then wait while the second, slow one is being
+    # learned.
     load_conn(project, tmp_path)
     slow = CONN.format(reopens=False).replace('"DATA"', '"DATA2"').replace(
         "class Conn", "import time\n\nclass Conn").replace(
         "def data(self):", "def data(self):\n        time.sleep(0.05)")
     (tmp_path / "slow.py").write_text(slow)
-    adapters = [{"path": str(tmp_path / "conn.py")}, {"path": str(tmp_path / "slow.py")}]
+    input_mappers = [{"path": str(tmp_path / "conn.py")}, {"path": str(tmp_path / "slow.py")}]
 
     def started():
         return sum(e["data"]["type"] == "started" for e in project.store.events(kind="learning"))
@@ -255,7 +256,7 @@ def test_waiting_on_a_batch_returns_a_violation_of_a_finished_experiment(project
     async def go():
         async with Client(build_server(project)) as client:
             await client.call_tool("start_learning", {
-                "oracle": {"walks_per_state": 300}, "adapters": adapters,
+                "oracle": {"walks_per_state": 300}, "input_mappers": input_mappers,
                 "checks": {"properties": [{**DATA, "target": "^data / DATA$"}]}})
             with anyio.fail_after(60):
                 while started() < 2:

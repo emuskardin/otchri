@@ -206,18 +206,20 @@ def register(t: Tools) -> None:
         res |= listed
         return provisional(res | what_next(res), experiment)
 
-    @t.tool("Compare the models of two or more implementations on the inputs they share, and confirm each difference "
-            "by sending its word to every implementation. Learn them with the same alphabet and mapper first: with "
-            "`different_mappers`, two names for one answer look like a difference. The search is "
-            "complete: for every two implementations, each input they answer differently in every combination of their "
-            "states. `found` groups the places by the `answers` to the last input (the experiments per output); each "
-            "place has its `word` and a `suspected_bug`, a `model_error` or `not_confirmed`, as in check_model. The "
-            "first differences come first. A place with `after_a_difference` comes only after the implementations have "
-            "answered differently earlier in the word: often a consequence of that, but another bug can hide there. "
-            "Of these, only those are listed that show an answer (of one implementation, in one state, to one input) "
-            "that no listed place shows; `only_repeat_answers` counts the others. "
-            "A call sends and lists at most `limit` places; `to_judge` counts all without a category. Judge them with "
-            "judge_suspected_bug and repeat the call until `to_judge` is 0.")
+    @t.tool(
+        "Compare the models of two or more implementations on the inputs they share, and confirm each difference "
+        "by sending its word to every implementation. Learn them with the same alphabet and output mapper first: with "
+        "`different_output_mappers`, two names for one answer look like a difference. The search is "
+        "complete: for every two implementations, each input they answer differently in every combination of their "
+        "states. `found` groups the places by the `answers` to the last input (the experiments per output); each "
+        "place has its `word` and a `suspected_bug`, a `model_error` or `not_confirmed`, as in check_model. The "
+        "first differences come first. A place with `after_a_difference` comes only after the implementations have "
+        "answered differently earlier in the word: often a consequence of that, but another bug can hide there. "
+        "Of these, only those are listed that show an answer (of one implementation, in one state, to one input) "
+        "that no listed place shows; `only_repeat_answers` counts the others. "
+        "A call sends and lists at most `limit` places; `to_judge` counts all without a category. Judge them with "
+        "judge_suspected_bug and repeat the call until `to_judge` is 0."
+    )
     def compare_models(experiment_ids: list[str], limit: int = 20) -> dict[str, Any]:
         """Compare learned models and confirm their differences on the implementations.
 
@@ -228,44 +230,58 @@ def register(t: Tools) -> None:
         compared = [experiments.get(experiment_id) for experiment_id in dict.fromkeys(experiment_ids)]
         if len(compared) < 2:
             raise ValueError("compare_models needs the experiments of at least two implementations")
-        versions = [project.store.adapter(experiment.params["adapter_id"]) for experiment in compared]
+        versions = [project.store.input_mapper(experiment.params["input_mapper_id"]) for experiment in compared]
         names = [label(version["origin"], version["config"]) for version in versions]
         if len(set(names)) < len(names):  # the same file under different paths, or an edited file
             names = [f"{name} ({version['id']})" for name, version in zip(names, versions, strict=True)]
         res = compare(project, {experiment.id: Learned(t.model(experiment.id), experiment.params, name)
                                 for experiment, name in zip(compared, names, strict=True)}, limit)
-        mappers = {experiment.id: experiment.params["mapper_id"] for experiment in compared}
-        if len(set(mappers.values())) > 1:
-            res["different_mappers"] = {id_: project.store.mapper_origin(mapper) for id_, mapper in mappers.items()}
+        output_mappers = {experiment.id: experiment.params["output_mapper_id"] for experiment in compared}
+        if len(set(output_mappers.values())) > 1:
+            res["different_output_mappers"] = {
+                id_: project.store.output_mapper_origin(output_mapper) for id_, output_mapper in output_mappers.items()
+            }
         return provisional(res | what_next(res), *compared)
 
-    @t.tool("Optional, after learning: fuzz parameter values from eligible states of a finished model. Each test "
-            "reaches a state by its access word, sends one input with a value outside the declared classes "
-            "(`mutations` of a class's value: empty, padded, long, unicode, nul, newline, special, path, null for "
-            "strings; zero, negative, off by one, 32/64-bit overflow, fraction, string for numbers; or `values` "
-            "you give per parameter, sent from every state before any mutation; `mutations=[]` sends only "
-            "them), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
-            "words, each a list of inputs: [['publish']]). The value is used for the whole episode, access word "
-            "included: every step using the same "
-            "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Queries no "
-            "class's prediction matches are deviations: a missing class or a bug; each names the model's output for "
-            "the same word with the class's own value (`class_value_gives`). Results are grouped by parameter "
-            "class and effect, with the `suspected_bugs` of every deviating word (`to_judge`, or their category). "
-            "`other_class`: values the system treated like another class (`behaves_like`), one "
-            "group per mutation, each one suspected bug: a bug when the value does not belong to that class. For "
-            "fuzzing, drop size classes and echoes of the value from the mapper. Keep relations such as whether a "
-            "published copy is equal in size or shorter. Episodes apply the model's bounds. "
-            "`bounded_tests_skipped` counts tests whose fuzzed input is blocked. Mapper errors keep their query IDs "
-            "in `errors` for inspecting the raw observations. Fuzz queries are stored, never evidence. A model whose "
-            "experiment did not finish its checks is named in `provisional`: a deviation from it can be a learning gap "
-            "rather than a fuzz finding. The parameters take turns by name, each mutation is tried once before it "
-            "repeats on another input, and every value is sent once, from rotating states, before any is sent from "
-            "a second state; `values_not_sent` counts the values no state has received yet. At most 500 queries per "
-            "call; continue with `start`.", target=True)
-    def fuzz_values(experiment_id: str | None = None, inputs: list[str] | None = None, states: list[str] | None = None,
-                    mutations: list[str] | None = None, values: dict[str, list[Any]] | None = None,
-                    suffix: str | list[list[str]] = "w", start: int = 0, max_queries: int = 100,
-                    confirm: bool = True, seed: int = 0, limit: int = 10) -> dict[str, Any]:
+    @t.tool(
+        "Optional, after learning: fuzz parameter values from eligible states of a finished model. Each test "
+        "reaches a state by its access word, sends one input with a value outside the declared classes "
+        "(`mutations` of a class's value: empty, padded, long, unicode, nul, newline, special, path, null for "
+        "strings; zero, negative, off by one, 32/64-bit overflow, fraction, string for numbers; or `values` "
+        "you give per parameter, sent from every state before any mutation; `mutations=[]` sends only "
+        "them), then each suffix (`suffix`: 'w' the model's characterizing set, 'none', or "
+        "words, each a list of inputs: [['publish']]). The value is used for the whole episode, access word "
+        "included: every step using the same "
+        "class of that parameter gets it, so the system sees one entity (not John, later John\\n). Queries no "
+        "class's prediction matches are deviations: a missing class or a bug; each names the model's output for "
+        "the same word with the class's own value (`class_value_gives`). Results are grouped by parameter "
+        "class and effect, with the `suspected_bugs` of every deviating word (`to_judge`, or their category). "
+        "`other_class`: values the system treated like another class (`behaves_like`), one "
+        "group per mutation, each one suspected bug: a bug when the value does not belong to that class. For "
+        "fuzzing, drop size classes and echoes of the value from the output mapper. Keep relations such as whether a "
+        "published copy is equal in size or shorter. Episodes apply the model's bounds. "
+        "`bounded_tests_skipped` counts tests whose fuzzed input is blocked. Output mapper errors keep their query IDs "
+        "in `errors` for inspecting the raw observations. Fuzz queries are stored, never evidence. A model whose "
+        "experiment did not finish its checks is named in `provisional`: a deviation from it can be a learning gap "
+        "rather than a fuzz finding. The parameters take turns by name, each mutation is tried once before it "
+        "repeats on another input, and every value is sent once, from rotating states, before any is sent from "
+        "a second state; `values_not_sent` counts the values no state has received yet. At most 500 queries per "
+        "call; continue with `start`.",
+        target=True,
+    )
+    def fuzz_values(
+        experiment_id: str | None = None,
+        inputs: list[str] | None = None,
+        states: list[str] | None = None,
+        mutations: list[str] | None = None,
+        values: dict[str, list[Any]] | None = None,
+        suffix: str | list[list[str]] = "w",
+        start: int = 0,
+        max_queries: int = 100,
+        confirm: bool = True,
+        seed: int = 0,
+        limit: int = 10,
+    ) -> dict[str, Any]:
         """Fuzz parameter values from the states of a learned model.
 
         :param experiment_id: Learning experiment whose model to use.
@@ -284,19 +300,19 @@ def register(t: Tools) -> None:
         """
         experiment = experiments.get(experiment_id)
         model = t.model(experiment.id)
-        changed = differences(project, experiment, adapter=False)
+        changed = differences(project, experiment, input_mapper=False)
         if changed:
             raise ValueError("fuzzing compares queries with the model's outputs, so the project must map them as it "
                              f"did for {experiment.id} (or learn again under the current setup): " + "; ".join(changed))
         missing = sorted(set(model["inputs"]) - project.inputs().keys())
         if missing:
-            raise ValueError(f"the model's inputs {missing} are not in the current adapter's alphabet")
+            raise ValueError(f"the model's inputs {missing} are not in the current input mapper's alphabet")
         report = fuzzing.fuzz(project, model, experiment_id=experiment.id, bounds=experiment.bounds, inputs=inputs,
                               states=states,
                               mutations=mutations, values=values, suffix=suffix, start=start, max_queries=max_queries,
                               confirm=confirm, seed=seed, limit=limit)
         provisional(report, experiment)
-        if experiment.params["adapter_id"] != project.adapter_id:
-            report["warnings"] = [f"the current adapter {project.adapter_id} is not the experiment's "
-                                  f"{experiment.params['adapter_id']}"]
+        if experiment.params["input_mapper_id"] != project.input_mapper_id:
+            report["warnings"] = [f"the current input mapper {project.input_mapper_id} is not the experiment's "
+                                  f"{experiment.params['input_mapper_id']}"]
         return report

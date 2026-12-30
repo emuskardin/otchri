@@ -4,7 +4,7 @@
 several flag sets and checked the models against the GNU documentation. **No bug found.**
 
 **Target:** the system's unmodified `cat` (GPL-3.0-or-later), run as a separate process in a bubblewrap sandbox without
-network. The adapter's config gives the flags: `{"flags": ["-s"]}`.
+network. The input mapper's config gives the flags: `{"flags": ["-s"]}`.
 
 | input | what it does |
 |---|---|
@@ -14,7 +14,7 @@ network. The adapter's config gives the flags: `{"flags": ["-s"]}`.
 | `eof` | close stdin and wait for `cat` to exit |
 | `drop_reader` | the reader of stdout goes away; `cat` dies from SIGPIPE |
 
-A step ends when `cat` has read its input and has been quiet for 30 ms. The mapper masks line numbers as `#`, so that the
+A step ends when `cat` has read its input and has been quiet for 30 ms. The output mapper masks line numbers as `#`, so that the
 model stays finite.
 
 ## Results
@@ -28,5 +28,5 @@ model stays finite.
 
 ## Files
 
-[cat_adapter.py](cat_adapter.py), [cat_mapper.py](cat_mapper.py), [learned_models/](learned_models), and
+[cat_input_mapper.py](cat_input_mapper.py), [cat_output_mapper.py](cat_output_mapper.py), [learned_models/](learned_models), and
 [task.md](task.md). The task was written after the runs, which were directed in chat; no agent has been given it.

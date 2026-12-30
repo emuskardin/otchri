@@ -1,4 +1,5 @@
-"""Tools that set what learning sees: the adapter (inputs), the mapper (outputs), input groups, probes that inform
+"""Tools that set what learning sees: the input mapper (inputs), the output mapper (outputs), input groups, probes
+that inform
 them, and scenarios."""
 
 from __future__ import annotations
@@ -19,11 +20,11 @@ def with_hint(summary: dict[str, Any]) -> dict[str, Any]:
     if summary.get("conflicts"):
         summary["next"] = ("The stored traces already conflict: learning an alphabet with these inputs stops before "
                            "its first query. start_learning reports the first conflict's cause without querying, or "
-                           "refine the inputs (probe, input_partitioning) or the mapper now.")
+                           "refine the inputs (probe, input_partitioning) or the output mapper now.")
     elif summary.get("terminal", {}).get("violations"):
-        summary["next"] = ("A stored trace goes on after an output that the mapper declares terminal "
+        summary["next"] = ("A stored trace goes on after an output that the output mapper declares terminal "
                            "(terminal.first_violations): learning an alphabet with these inputs stops before its "
-                           "first query. Take the output out of TERMINAL, or make the mapper tell the two cases "
+                           "first query. Take the output out of TERMINAL, or make the output mapper tell the two cases "
                            "apart, then set_output_mapper again.")
     return summary
 
@@ -31,7 +32,7 @@ def with_hint(summary: dict[str, Any]) -> dict[str, Any]:
 def validation(report: dict[str, Any], raw_limit: int | None) -> dict[str, Any]:
     """Group a validation report by what the inputs returned: each raw observation once.
 
-    :param report: ``Project.validate_adapter`` result.
+    :param report: ``Project.validate_input_mapper`` result.
     :param raw_limit: Preview characters per observation, None for all, 0 for none (only which inputs answered alike).
     :return: ``all_ok``, ``observed`` (a raw and the query of each input that returned it), ``failed`` inputs, and
         ``not_run``, the inputs the budget left out.
@@ -65,55 +66,67 @@ def register(t: Tools) -> None:
     """
     project = t.project
 
-    @t.tool("Set the input adapter: the Python file that turns each abstract input into real actions (see "
-            "guide('adapter')). Loads and versions it with its config, and returns its ID and the current learning "
-            "inputs. With `validate` (default), runs each concrete input from reset: `observed` "
-            "gives each distinct raw observation once with the inputs that returned it (input: query_id), `failed` "
-            "the inputs that failed and why, `not_run` the inputs the budget left out. Loading an unchanged file "
-            "keeps its ID and also re-validates. "
-            "For a behavior-preserving revision, pass the previous adapter ID as `same_as`: a matching replay "
-            "sample allows trace reuse under the current mapper, and raw-verified traces work with any mapper. "
-            "A refused `same_as` still loads the adapter, without the earlier traces. Each version keeps its own "
-            "input groups: loading it again restores them. A version loaded for the first time starts from the "
-            "groups of `same_as`, or of the adapter it replaces; a class they do not cover gets a group of its "
-            "own, and the `input_partitioning` field lists groups added or dropped. `raw_limit` caps the characters "
-            "shown per validation observation (null: all; 0: none).", target=True)
-    def set_input_adapter(path: str, config: dict[str, Any] | None = None, same_as: str | None = None,
-                          sample: int = 20, validate: bool = True,
-                          raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT) -> dict[str, Any]:
-        """Install a versioned adapter, optionally verify trace inheritance, and validate its inputs.
+    @t.tool(
+        "Set the input mapper: the Python file that turns each abstract input into real actions (see "
+        "guide('input_mapper')). Loads and versions it with its config, and returns its ID and the current learning "
+        "inputs. With `validate` (default), runs each concrete input from reset: `observed` "
+        "gives each distinct raw observation once with the inputs that returned it (input: query_id), `failed` "
+        "the inputs that failed and why, `not_run` the inputs the budget left out. Loading an unchanged file "
+        "keeps its ID and also re-validates. "
+        "For a behavior-preserving revision, pass the previous input mapper ID as `same_as`: a matching replay "
+        "sample allows trace reuse under the current output mapper, and raw-verified traces work with any "
+        "output mapper. "
+        "A refused `same_as` still loads the input mapper, without the earlier traces. Each version keeps its own "
+        "input groups: loading it again restores them. A version loaded for the first time starts from the "
+        "groups of `same_as`, or of the input mapper it replaces; a class they do not cover gets a group of its "
+        "own, and the `input_partitioning` field lists groups added or dropped. `raw_limit` caps the characters "
+        "shown per validation observation (null: all; 0: none).",
+        target=True,
+    )
+    def set_input_mapper(
+        path: str,
+        config: dict[str, Any] | None = None,
+        same_as: str | None = None,
+        sample: int = 20,
+        validate: bool = True,
+        raw_limit: RawLimit = DEFAULT_VALIDATE_RAW_LIMIT,
+    ) -> dict[str, Any]:
+        """Install a versioned input mapper, optionally verify trace inheritance, and validate its inputs.
 
-        :param path: Adapter source file.
-        :param config: Configuration supplied to the adapter.
+        :param path: Input mapper source file.
+        :param config: Configuration supplied to the input mapper.
         :param same_as: Earlier version whose evidence to verify.
         :param sample: Maximum traces to replay.
         :param validate: Run every input once from the initial state.
         :param raw_limit: Preview characters per validation observation, None for the full value, 0 for none.
-        :return: Adapter identity, inputs, any inheritance result, and the validation report.
+        :return: Input mapper identity, inputs, any inheritance result, and the validation report.
         """
-        before = project.store.adapter(project.adapter_id) if project.adapter_id else None
-        res = project.set_input_adapter(path, config, same_as=same_as, sample=sample)
+        before = project.store.input_mapper(project.input_mapper_id) if project.input_mapper_id else None
+        res = project.set_input_mapper(path, config, same_as=same_as, sample=sample)
         inputs = res["inputs"]
-        # the agent has seen these descriptions: this session's set_input_adapter returned them for the previous version
+        # the agent has seen these descriptions: this session's set_input_mapper returned them for the previous version
         if before is not None and t.shown_inputs.get(before["id"]) == inputs:
             res["inputs"] = sorted(inputs)
             res["inputs_unchanged"] = True
             if before["params"] == res.get("params"):
                 res.pop("params", None)
         if validate:
-            res["validation"] = validation(project.validate_adapter(), raw_limit)
-        t.shown_inputs[res["adapter_id"]] = inputs
+            res["validation"] = validation(project.validate_input_mapper(), raw_limit)
+        t.shown_inputs[res["input_mapper_id"]] = inputs
         return res
 
-    @t.tool("Set the output mapper: the Python file whose abstract(raw) -> str turns each raw output into a symbol "
-            "(see guide('mapper')). Every stored trace is re-abstracted immediately, without querying the system: "
-            "returns distinct outputs (each with the number of steps, not traces, that gave it), symbols per input, "
-            "conflicts and terminal violations under the new mapper.", target=True)
+    @t.tool(
+        "Set the output mapper: the Python file whose abstract(raw) -> str turns each raw output into a symbol "
+        "(see guide('output_mapper')). Every stored trace is re-abstracted immediately, without querying the system: "
+        "returns distinct outputs (each with the number of steps, not traces, that gave it), symbols per input, "
+        "conflicts and terminal violations under the new output mapper.",
+        target=True,
+    )
     def set_output_mapper(path: str) -> dict[str, Any]:
-        """Install a mapper and reinterpret eligible stored traces.
+        """Install an output mapper and reinterpret eligible stored traces.
 
-        :param path: Python mapper file.
-        :return: The new observation summary or mapper error.
+        :param path: Python output mapper file.
+        :return: The new observation summary or output mapper error.
         """
         return with_hint(project.set_output_mapper(path))
 
@@ -124,7 +137,7 @@ def register(t: Tools) -> None:
             "`merge=[inputs]` joins groups of one action into one "
             "group; `name` names it (merge=['edit[a]', 'edit[b]'], name='ok' gives edit[ok]), e.g. on "
             "experiment_status's merge_candidates; merging all of them, or naming the action, "
-            "makes it one coarse input again. The groups belong to the current adapter version. Stored traces and "
+            "makes it one coarse input again. The groups belong to the current input mapper version. Stored traces and "
             "scenarios are re-abstracted, without queries.")
     def input_partitioning(split: str | None = None, groups: dict[str, Any] | None = None,
                            merge: list[str] | None = None, name: str | None = None) -> dict[str, Any]:
@@ -137,7 +150,7 @@ def register(t: Tools) -> None:
         :return: Current inputs and groups, or updated inputs and an observation summary.
         """
         if split is None and groups is None and merge is None and name is None:
-            if project.adapter_id is None:
+            if project.input_mapper_id is None:
                 return {"inputs": {}, "groups": {}}
             ab = project.input_abstraction()
             return {"inputs": ab.symbols(), "groups": ab.partition}
@@ -153,19 +166,27 @@ def register(t: Tools) -> None:
                 out["view"] = with_hint(out["view"])
         return out
 
-    @t.tool("Probe the system to choose the abstraction. `volatility`: run the word `inputs` `repeats` times and "
-            "report, per step, which raw fields change between identical queries (ids, tokens, timestamps, reworded "
-            "messages): those must not reach the output symbols; with a mapper set, also says whether its symbols "
-            "are stable. `params`: run `input` under each of its parameter classes, after each of `prefixes` and "
-            "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
-            "input_partitioning(split=...). The reported outputs start at the probed input, after the prefix. "
-            "Inputs are abstract or concrete; an input that stands for several classes "
-            "sends one of them at random, drawn once for all repeats or all classes compared and named in `sent` "
-            "(volatility) or `prefix_sent`/`suffix_sent` (params), so spell a concrete one such as "
-            "`edit(text=short)` to choose.", target=True)
-    def probe(kind: Literal["volatility", "params"], inputs: list[str] | None = None, repeats: int = 3,
-              input: str | None = None, prefixes: list[list[str]] | None = None,  # noqa: A002
-              suffixes: list[list[str]] | None = None) -> dict[str, Any]:
+    @t.tool(
+        "Probe the system to choose the abstraction. `volatility`: run the word `inputs` `repeats` times and "
+        "report, per step, which raw fields change between identical queries (ids, tokens, timestamps, reworded "
+        "messages): those must not reach the output symbols; with an output mapper set, also says whether its symbols "
+        "are stable. `params`: run `input` under each of its parameter classes, after each of `prefixes` and "
+        "followed by each of `suffixes`, and group the classes that behave alike: a proposal for "
+        "input_partitioning(split=...). The reported outputs start at the probed input, after the prefix. "
+        "Inputs are abstract or concrete; an input that stands for several classes "
+        "sends one of them at random, drawn once for all repeats or all classes compared and named in `sent` "
+        "(volatility) or `prefix_sent`/`suffix_sent` (params), so spell a concrete one such as "
+        "`edit(text=short)` to choose.",
+        target=True,
+    )
+    def probe(
+        kind: Literal["volatility", "params"],
+        inputs: list[str] | None = None,
+        repeats: int = 3,
+        input: str | None = None,
+        prefixes: list[list[str]] | None = None,  # noqa: A002
+        suffixes: list[list[str]] | None = None,
+    ) -> dict[str, Any]:
         """Run the probe of one kind.
 
         :param kind: volatility or params.
@@ -174,7 +195,7 @@ def register(t: Tools) -> None:
         :param input: Input whose classes to compare (params).
         :param prefixes: Words before the input (params).
         :param suffixes: Words after the input (params).
-        :return: Variable fields and mapper stability, or suggested groups, with evidence query IDs.
+        :return: Variable fields and output mapper stability, or suggested groups, with evidence query IDs.
         """
         if kind == "volatility":
             need(kind, inputs=inputs)

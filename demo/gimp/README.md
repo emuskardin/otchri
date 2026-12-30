@@ -5,7 +5,7 @@ compared the models with a reference written from the documentation. **One findi
 `gimp-selection-sharpen` cuts at 55, not at 127 as documented.
 
 **Target:** the system's unmodified `gimp-console` (GPL-3.0-or-later), run as a separate process in a bubblewrap sandbox
-without network. After every input the adapter reads the selection mask, pixel by pixel. [ref_adapter.py](ref_adapter.py)
+without network. After every input the input mapper reads the selection mask, pixel by pixel. [ref_input_mapper.py](ref_input_mapper.py)
 is the reference: the same inputs on a plain set of pixels, without GIMP.
 
 ## Results
@@ -24,7 +24,7 @@ is the reference: the same inputs on a plain set of pixels, without GIMP.
 
 **`feather` hides a counter.** A first model with 6 states passed all its tests and was wrong: each further feather changes
 the pixels a little, for 85 feathers, and `sharpen` makes that visible. Two long scenarios showed it, and Otchri stopped
-with `unbounded_state`. The adapter now allows three feathers (`max_feathers`).
+with `unbounded_state`. The input mapper now allows three feathers (`max_feathers`).
 
 ## `sharpen` cuts at 55
 
@@ -37,7 +37,7 @@ same numbers on 2.10.38: in a 400 x 40 image with a rectangle 200 wide, feather 
 
 ## Files
 
-[gimp_adapter.py](gimp_adapter.py), [ref_adapter.py](ref_adapter.py),
-[gimp_selection_mapper.py](gimp_selection_mapper.py), [gimp_values_mapper.py](gimp_values_mapper.py) (for feather),
+[gimp_input_mapper.py](gimp_input_mapper.py), [ref_input_mapper.py](ref_input_mapper.py),
+[gimp_selection_output_mapper.py](gimp_selection_output_mapper.py), [gimp_values_output_mapper.py](gimp_values_output_mapper.py) (for feather),
 [learned_models/](learned_models), and [task.md](task.md). The task was written after the runs, which were directed in
 chat; no agent has been given it.

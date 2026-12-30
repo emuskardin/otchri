@@ -2,10 +2,11 @@
 
 AALpy asks for whole words: ``query``, and ``adaptive_query`` for L#. A word that earlier recordings (the stored
 traces) answer is not run. Any other word goes through AALpy's own ``SUL.query`` or ``SUL.adaptive_query``, which call
-``pre``, ``step`` and ``post`` here: one recorded query on the adapter. Every query enters the experiment's evidence,
+``pre``, ``step`` and ``post`` here: one recorded query on the input mapper. Every query enters the experiment's
+evidence,
 and the ON_QUERY checks (``otchri.learning.checks``) see it.
 
-``on_worker`` gives the same system on another adapter worker, for AALpy's ``ParallelOracleWrapper``.
+``on_worker`` gives the same system on another input mapper worker, for AALpy's ``ParallelOracleWrapper``.
 """
 
 from __future__ import annotations
@@ -21,13 +22,13 @@ from typing import Any
 
 from aalpy.base import SUL
 
-from otchri.adapter.host import AdapterError, AdapterHost, AdapterTimeout
 from otchri.core.bounds import BOUNDED, Bounds, not_taken
 from otchri.core.inputs import Combo
 from otchri.core.obstree import ObservationTree
 from otchri.core.project.budget import BudgetExceeded
 from otchri.core.project.project import Project
 from otchri.core.project.view import View
+from otchri.input_mapper.host import InputMapperHost, WorkerError, WorkerTimeout
 from otchri.learning.checks import evidence
 from otchri.learning.checks.pipeline import CheckPipeline, Seen, Stop
 
@@ -88,7 +89,8 @@ class StoredSUL(SUL):
 
 
 class RecordingSUL(SUL):
-    """Runs words on the system through the project's adapter and mapper, and records every query. It answers from the
+    """Runs words on the system through the project's input mapper and output mapper, and records every query. It
+    answers from the
     recordings when they hold the word."""
 
     def __init__(self, project: Project, view: View, stop: threading.Event, max_outputs: int,
@@ -103,7 +105,7 @@ class RecordingSUL(SUL):
         :param max_outputs: Maximum number of distinct output symbols.
         :param rng: Generator used to choose parameter classes.
         :param counts: Counters shared with the experiment.
-        :param terminal: Output symbols declared absorbing by the mapper.
+        :param terminal: Output symbols declared absorbing by the output mapper.
         :param experiment_id: Learning experiment that scheduled the queries, if any.
         :param bounds: Inputs not taken past a depth (answered BOUNDED without reaching the system), if any.
         :param pipeline: The experiment's checks, whose ON_QUERY stage sees every new answer; by default the evidence
@@ -113,13 +115,13 @@ class RecordingSUL(SUL):
         """
         super().__init__()
         self.project, self.tree, self.abstraction = project, view.tree, view.abstraction
-        self.experiment_id, self.mapper_id, self.bounds = experiment_id, view.mapper_id, bounds
+        self.experiment_id, self.output_mapper_id, self.bounds = experiment_id, view.output_mapper_id, bounds
         self.stop, self.rng, self.counts, self.terminal = stop, rng, counts, terminal
         self.checks = pipeline or CheckPipeline(evidence.evidence_checks(view, max_outputs, terminal, bounds))
         self.terminal_audit_every = terminal_audit_every
         self.deadline: float | None = None  # time.monotonic() after which no new query starts
         self.purpose = "membership"
-        self.host: AdapterHost | None = None  # None: the project's own adapter worker
+        self.host: InputMapperHost | None = None  # None: the project's own input mapper worker
         self.worker: int | None = None  # the worker's index when others run at the same time
         # shared with the copies on other workers
         self._lock = threading.Lock()  # tree, counts, ON_QUERY checks
@@ -130,8 +132,8 @@ class RecordingSUL(SUL):
         self._to_the_end = False
         self._last_query: int | None = None
 
-    def on_worker(self, host: AdapterHost | None, *, parallel: bool) -> RecordingSUL:
-        """The same system on an adapter worker, for equivalence tests. It shares the experiment's evidence and
+    def on_worker(self, host: InputMapperHost | None, *, parallel: bool) -> RecordingSUL:
+        """The same system on an input mapper worker, for equivalence tests. It shares the experiment's evidence and
         counters.
 
         :param host: The worker, or None for the project's own.
@@ -177,13 +179,13 @@ class RecordingSUL(SUL):
             self._to_the_end = False
 
     def pre(self) -> None:
-        """Start a query: reset the adapter."""
+        """Start a query: reset the input mapper."""
         self._check_can_start()
         self._query = self.project.new_query(self.purpose, self.host, experiment_id=self.experiment_id,
                                              worker=self.worker)
         self._tracker = self.bounds.tracker() if self.bounds else None
-        self._inputs, self._outputs = [], []  # what the adapter ran
-        self._supplied: list[str] = []  # outputs given without the adapter
+        self._inputs, self._outputs = [], []  # what the input mapper ran
+        self._supplied: list[str] = []  # outputs given without the input mapper
         self._ended: str | None = None  # the terminal output, once seen
         self._cut: bool | None = None  # whether the inputs after it are skipped
         with self._query:  # an error ends the query and records it
@@ -221,7 +223,7 @@ class RecordingSUL(SUL):
             self.counts["queries"] += 1
             self.counts["steps"] += len(inputs)
             self._count_supplied(self._supplied)
-            self.project.evidence.remember_symbols(self.mapper_id, query_id, self._outputs)
+            self.project.evidence.remember_symbols(self.output_mapper_id, query_id, self._outputs)
             if parallel:
                 self._parallel_queries.add(query_id)
             conflicts = self.tree.insert(inputs, self._outputs, query_id,
@@ -392,7 +394,7 @@ class RecordingSUL(SUL):
             self.checks.on_query(Seen(outputs=(BOUNDED,)))
 
     def _count_supplied(self, supplied: list[str]) -> None:
-        """Account for outputs given without the adapter, with the lock held."""
+        """Account for outputs given without the input mapper, with the lock held."""
         self.counts["synthetic_steps"] = self.counts.get("synthetic_steps", 0) + len(supplied)
 
     def _check_can_start(self) -> None:
@@ -400,13 +402,13 @@ class RecordingSUL(SUL):
         check_running(self.stop, self.deadline)
 
     def _map(self, raw: Any) -> str:
-        """Map one response. If the mapper raises, the query is recorded as it is.
+        """Map one response. If the output mapper raises, the query is recorded as it is.
 
-        :param raw: Raw adapter response.
+        :param raw: Raw input mapper response.
         :return: Mapped output symbol.
         """
         try:
             return self.project.map_raws([raw])[0]
-        except (AdapterError, AdapterTimeout):
+        except (WorkerError, WorkerTimeout):
             self._query.finish()
             raise

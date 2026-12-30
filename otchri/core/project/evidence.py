@@ -1,4 +1,4 @@
-"""The stored traces that count as evidence, under the current mapper and input groups."""
+"""The stored traces that count as evidence, under the current output mapper and input groups."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 
 from otchri.core.inputs import InputAbstraction
-from otchri.core.project.current import current_mapper, require_adapter
+from otchri.core.project.current import current_output_mapper, require_input_mapper
 from otchri.core.project.view import AbstractQuery, View
 from otchri.core.store import COMPLETE, PARALLEL_PENDING, Trace, TraceStore
 
@@ -20,28 +20,28 @@ class Evidence:
         """Start with nothing read.
 
         :param store: Project trace store.
-        :param map_raws: The current mapper over a batch of raw observations.
+        :param map_raws: The current output mapper over a batch of raw observations.
         :param lock: The project's lock on versions, workers and views.
         """
         self.store, self.map_raws = store, map_raws
         self._lock = lock
-        self._symbols: dict[tuple[str, int], tuple[str, ...]] = {}  # (mapper id, query id) -> output symbols
-        self._traces: dict[tuple[str, str], list[Trace]] = {}  # (adapter, mapper) -> complete traces so far
+        self._symbols: dict[tuple[str, int], tuple[str, ...]] = {}  # (output mapper id, query id) -> output symbols
+        self._traces: dict[tuple[str, str], list[Trace]] = {}  # (input mapper, output mapper) -> complete traces so far
 
     def view(self, aid: str, mid: str, abstraction: InputAbstraction, alphabet: Collection[str] | None,
              prefix_length: Callable[[tuple[str, ...]], int] | None) -> View:
         """Abstract the complete, eligible traces.
 
-        :param aid: Current adapter version.
-        :param mid: Current mapper version.
-        :param abstraction: Input groups of the adapter version.
+        :param aid: Current input mapper version.
+        :param mid: Current output mapper version.
+        :param abstraction: Input groups of the input mapper version.
         :param alphabet: Optional allowlist of abstract inputs. The first other one ends a trace.
         :param prefix_length: Optional further limit on each trace's reusable prefix.
         :return: Abstract queries and their observation tree.
         """
         with self._lock:
             traces = self._traces.setdefault((aid, mid), [])
-            traces += self.store.traces(aid, after=traces[-1].query_id if traces else 0, mapper=mid)
+            traces += self.store.traces(aid, after=traces[-1].query_id if traces else 0, output_mapper=mid)
             allowed = None if alphabet is None else set(alphabet)
             restricted = allowed is not None or prefix_length is not None
             kept = []
@@ -58,7 +58,7 @@ class Evidence:
     def _map_traces(self, mid: str, traces: list[Trace]) -> None:
         """Map the traces whose output symbols are not known yet, in one batch.
 
-        :param mid: Current mapper version.
+        :param mid: Current output mapper version.
         :param traces: Traces, each up to the last step that is needed.
         :return: None.
         """
@@ -103,40 +103,40 @@ class Evidence:
             self._traces.clear()  # newly eligible queries can precede already cached traces
 
     def revoke_inherited(self, query_id: int) -> bool:
-        """Withdraw one trace from the active adapter's inherited evidence.
+        """Withdraw one trace from the active input mapper's inherited evidence.
 
-        :param query_id: Earlier adapter's query contradicted by a replay on the active version.
-        :return: Whether the active adapter inherited this trace and stopped reusing it.
+        :param query_id: Earlier input mapper's query contradicted by a replay on the active version.
+        :return: Whether the active input mapper inherited this trace and stopped reusing it.
         """
         with self._lock:
-            aid = require_adapter(self.store)
-            parent = self.store.adapter(aid)["inherits"]
+            aid = require_input_mapper(self.store)
+            parent = self.store.input_mapper(aid)["inherits"]
             if parent is None or not self.store.revoke_inheritance(
-                    aid, parent, current_mapper(self.store), query_id=query_id):
+                    aid, parent, current_output_mapper(self.store), query_id=query_id):
                 return False
             self._traces.clear()
             return True
 
-    def symbols(self, mapper_id: str, query_id: int) -> tuple[str, ...]:
-        """Read the symbols previously observed for a query under the selected mapper.
+    def symbols(self, output_mapper_id: str, query_id: int) -> tuple[str, ...]:
+        """Read the symbols previously observed for a query under the selected output mapper.
 
-        :param mapper_id: Version that produced the output symbols.
+        :param output_mapper_id: Version that produced the output symbols.
         :param query_id: Recorded query ID.
         :return: Cached symbols in order, or an empty tuple when unavailable.
         """
         with self._lock:
-            return self._symbols.get((mapper_id, query_id), ())
+            return self._symbols.get((output_mapper_id, query_id), ())
 
-    def remember_symbols(self, mapper_id: str, query_id: int, symbols: list[str]) -> None:
+    def remember_symbols(self, output_mapper_id: str, query_id: int, symbols: list[str]) -> None:
         """Cache a recorded query's mapped observations.
 
-        :param mapper_id: Version that produced the output symbols.
+        :param output_mapper_id: Version that produced the output symbols.
         :param query_id: Recorded query ID.
         :param symbols: Mapped observations in order.
         :return: None.
         """
         with self._lock:
-            self._symbols[(mapper_id, query_id)] = tuple(symbols)
+            self._symbols[(output_mapper_id, query_id)] = tuple(symbols)
 
 
 def _usable_steps(word: tuple[str, ...], allowed: set[str] | None,

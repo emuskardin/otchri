@@ -4,12 +4,12 @@ import random
 import re
 
 from live_session import CHANGES, LiveSession, changed
-from random_target import MAPPERS, Target
+from random_target import OUTPUT_MAPPERS, Target
 from seeds import run_seeds
 
 TIMEOUT = 5  # seconds a worker may take to answer
 LENGTH = 40  # calls in a session, after its setup
-ADAPTERS = ("base.py", "same.py", "other.py", "wider.py", "narrow.py")
+INPUT_MAPPERS = ("base.py", "same.py", "other.py", "wider.py", "narrow.py")
 CATEGORIES = ("bug", "underspecification", "intended", "abstraction_error", "unclear")
 BUDGET = {"max_queries": "queries", "max_steps": "steps", "max_wall_s": "wall_s"}
 
@@ -23,12 +23,12 @@ class Session:
         folder.mkdir()
         self.target = Target(random.Random(seed), folder, max_states=4)
         self.live = LiveSession(folder / "project", timeout=TIMEOUT)
-        self.mappers: dict[str, str] = {}  # mapper ID -> file name
-        self.groups: dict[str, dict] = {}  # adapter ID -> its groups when it was last current
+        self.output_mappers: dict[str, str] = {}  # output mapper ID -> file name
+        self.groups: dict[str, dict] = {}  # input mapper ID -> its groups when it was last current
         self.judged: dict[str, tuple[str, str]] = {}  # suspected bug ID -> its category and reason
         self.same_as: dict[str, str] = {}  # suspected bug ID -> the one whose judgment it follows
         self.checked: set[str] = set()  # suspected bugs known to be what the machine does
-        self.faults: set[str] = set()  # `adapter` and `mapper` while they fail
+        self.faults: set[str] = set()  # `input_mapper` and `output_mapper` while they fail
 
     def path(self, file):
         """:return: The path of a target file, as a tool takes it."""
@@ -48,7 +48,7 @@ class Session:
                     self.target.switch(*arguments)
                     (self.faults.add if len(arguments) > 1 else self.faults.discard)(arguments[0])
                 elif tool == "restart":
-                    evidence = None if "mapper" in self.faults else await self.live.evidence()
+                    evidence = None if "output_mapper" in self.faults else await self.live.evidence()
                     await self.live.restart()
                     moved = changed(self.now, await self.live.state())
                     assert not moved, moved
@@ -81,8 +81,8 @@ class Session:
         follow = getattr(self, f"after_{tool}", None)
         if follow is not None:
             follow(arguments, reply, before, used)
-        if now["adapter"]:
-            self.groups[now["adapter"]] = now["groups"]
+        if now["input_mapper"]:
+            self.groups[now["input_mapper"]] = now["groups"]
         self.check_suspected_bugs()
 
     def check_suspected_bugs(self):
@@ -92,9 +92,12 @@ class Session:
             if bug_id not in self.checked:
                 for query in self.live.project.suspected_bugs.get(bug_id)["queries"]:
                     given = [step or {} for step in query.get("values") or [None] * len(query["steps"])]
-                    steps = [(action, combo | value)
-                             for (action, combo), value in zip(query["steps"], given, strict=True)]
-                    possible = self.possible(query["adapter_id"], query["mapper_id"], steps, len(query["outputs"]))
+                    steps = [
+                        (action, combo | value) for (action, combo), value in zip(query["steps"], given, strict=True)
+                    ]
+                    possible = self.possible(
+                        query["input_mapper_id"], query["output_mapper_id"], steps, len(query["outputs"])
+                    )
                     assert query["outputs"] in possible, f"the machine never does {query}"
                 self.checked.add(bug_id)
             original = bug_id
@@ -103,16 +106,16 @@ class Session:
             assert (bug["category"], bug.get("reason")) == self.judged.get(original, (None, None)), bug
             assert bug.get("same_as") == self.same_as.get(bug_id)
 
-    def possible(self, adapter_id, mapper_id, steps, length):
-        """What an adapter version can answer to concrete steps, with the target changed and not.
+    def possible(self, input_mapper_id, output_mapper_id, steps, length):
+        """What an input mapper version can answer to concrete steps, with the target changed and not.
 
-        :param adapter_id: Adapter version.
-        :param mapper_id: Mapper version.
+        :param input_mapper_id: Input mapper version.
+        :param output_mapper_id: Output mapper version.
         :param steps: Action and class or value by parameter, per step.
         :param length: Steps that were answered.
         :return: The mapped outputs of both machines.
         """
-        classes, mapping = self.target.classes, MAPPERS[self.mappers[mapper_id]][1]
+        classes, mapping = self.target.classes, OUTPUT_MAPPERS[self.output_mappers[output_mapper_id]][1]
         letters = [classes.get(given["kind"], classes["a"]) if action == "send" else action for action, given in steps]
         return [[mapping.get(output) for output in machine.outputs(letters[:length])]
                 for machine in self.target.machines]
@@ -162,12 +165,16 @@ class Session:
             if kind == "model_error":  # the machine gives the observed outputs, and not the predicted ones
                 error = outcome["model_error"]
                 experiment = experiments[error["experiment_id"]]
-                steps = [(action, {"kind": given.removeprefix("kind=").rstrip(")")}) for action, _, given in
-                         (step.partition("(") for step in error["sent"])]
-                possible = self.possible(experiment["adapter_id"], experiment["mapper_id"], steps, len(steps))
+                steps = [
+                    (action, {"kind": given.removeprefix("kind=").rstrip(")")})
+                    for action, _, given in (step.partition("(") for step in error["sent"])
+                ]
+                possible = self.possible(
+                    experiment["input_mapper_id"], experiment["output_mapper_id"], steps, len(steps)
+                )
                 assert error["observed"] in possible and error["observed"] != error["predicted"]
             elif kind == "not_confirmed" and not self.faults and not self.now["limits"]:
-                assert re.search("same adapter version|same raw observations", outcome["not_confirmed"]), outcome
+                assert re.search("same input mapper version|same raw observations", outcome["not_confirmed"]), outcome
 
     def after_set_budget(self, arguments, reply, before, used):
         """Only a limit that was given changes: null removes it, and a negative one is refused."""
@@ -176,24 +183,24 @@ class Session:
             wanted = before["limits"] | arguments
             assert self.now["limits"] == {name: value for name, value in wanted.items() if value is not None}
 
-    def after_set_input_adapter(self, arguments, reply, before, used):
+    def after_set_input_mapper(self, arguments, reply, before, used):
         """A file that loads is current afterwards, whatever else fails, with the groups it had before."""
         file = arguments["path"].rsplit("/", 1)[-1]
         parent = arguments.get("same_as")
-        fine = file in ADAPTERS and (parent is None or (parent in before["versions"] and arguments["sample"] > 0))
+        fine = file in INPUT_MAPPERS and (parent is None or (parent in before["versions"] and arguments["sample"] > 0))
         assert reply.ok == fine, reply.text
         if reply.ok:
-            aid = reply.data["adapter_id"]
-            assert self.now["adapter"] == aid and self.live.files[aid] == file
+            aid = reply.data["input_mapper_id"]
+            assert self.now["input_mapper"] == aid and self.live.files[aid] == file
             assert self.now["groups"] == self.groups.get(aid, self.now["groups"])  # none noted: loaded by a batch
 
     def after_set_output_mapper(self, arguments, reply, before, used):
-        """A mapper file that loads is current afterwards, even when it fails on stored observations."""
+        """An output mapper file that loads is current afterwards, even when it fails on stored observations."""
         file = arguments["path"].rsplit("/", 1)[-1]
-        assert reply.ok == (file in MAPPERS), reply.text
+        assert reply.ok == (file in OUTPUT_MAPPERS), reply.text
         if reply.ok:
-            self.mappers[reply.data["mapper_id"]] = file
-            assert self.now["mapper"] == reply.data["mapper_id"]
+            self.output_mappers[reply.data["output_mapper_id"]] = file
+            assert self.now["output_mapper"] == reply.data["output_mapper_id"]
 
     def after_input_partitioning(self, arguments, reply, before, used):
         """The reply lists the inputs that are current afterwards."""
@@ -207,7 +214,7 @@ class Session:
                 self.after_sending_again(arguments["suspected_bug"], reply, before)
             return
         word, limits = arguments["inputs"], before["limits"]
-        if "unknown" in word or not before["adapter"]:
+        if "unknown" in word or not before["input_mapper"]:
             assert not reply.ok
             return
         fits = (used["queries"] + 1 <= limits.get("max_queries", used["queries"] + 1)
@@ -215,15 +222,15 @@ class Session:
                 and limits.get("max_wall_s") != 0)
         assert reply.ok == fits, reply.text
         if reply.ok:
-            assert reply.data["status"] == "complete" or "adapter" in self.faults, reply.text
+            assert reply.data["status"] == "complete" or "input_mapper" in self.faults, reply.text
             steps = reply.data["steps"]
             letters = [self.target.letter(step["input"].split("[")[0], step.get("params")) for step in steps]
-            outputs = self.target.machine(self.live.files[before["adapter"]]).outputs(letters)
-            mapping = MAPPERS[self.mappers[before["mapper"]]][1] if before["mapper"] else {}
+            outputs = self.target.machine(self.live.files[before["input_mapper"]]).outputs(letters)
+            mapping = OUTPUT_MAPPERS[self.output_mappers[before["output_mapper"]]][1] if before["output_mapper"] else {}
             for step, output in zip(steps, outputs, strict=True):
                 if "output" in step:
                     assert step["output"] == mapping[output]
-                else:  # no mapper, or one that fails on this query
+                else:  # no output mapper, or one that fails on this query
                     assert step["raw"]["output"] == output
 
     def after_sending_again(self, bug_id, reply, before):
@@ -272,16 +279,16 @@ class Session:
         return category is None and categories.get(same_as) is not None and not set(followed) & set(ids)
 
     def after_start_learning(self, arguments, reply, before, used):
-        """Only an experiment that asked the system verifies a model, on the adapter version the model is from."""
+        """Only an experiment that asked the system verifies a model, on the input mapper version the model is from."""
         if "verify" not in arguments or not reply.ok:
             return
-        versions = {row["experiment_id"]: row["adapter_id"] for row in self.now["experiments"]}
+        versions = {row["experiment_id"]: row["input_mapper_id"] for row in self.now["experiments"]}
         if isinstance(arguments["verify"], str):
             if reply.data["status"] in ("verified", "not_tested"):
                 assert (reply.data["status"] == "verified") == (reply.data["system_queries"] > 0), reply.text
-            assert versions[reply.data["experiment_id"]] == versions[arguments["verify"]] == self.now["adapter"]
+            assert versions[reply.data["experiment_id"]] == versions[arguments["verify"]] == self.now["input_mapper"]
             return
-        assert ("adapter_loaded" in reply.data) == (self.now["adapter"] != before["adapter"]), reply.text
+        assert ("input_mapper_loaded" in reply.data) == (self.now["input_mapper"] != before["input_mapper"]), reply.text
         assert {row["verify"] for row in reply.data["experiments"]} == set(arguments["verify"])
         ran = [row for row in reply.data["experiments"] if "experiment_id" in row]
         assert all(versions[row["experiment_id"]] == versions[row["verify"]] for row in ran), reply.text
@@ -306,16 +313,19 @@ def word_of(session, rng, longest):
     return [*word, "unknown"] if rng.random() < 0.05 else word
 
 
-def set_input_adapter(session, rng):
-    arguments = {"path": session.path(some(rng, ADAPTERS, "broken_adapter.py")), "validate": rng.random() < 0.5}
+def set_input_mapper(session, rng):
+    arguments = {
+        "path": session.path(some(rng, INPUT_MAPPERS, "broken_input_mapper.py")),
+        "validate": rng.random() < 0.5,
+    }
     if rng.random() < 0.5:
         arguments |= {"same_as": some(rng, list(session.now["versions"]), "ad_unknown"),
                       "sample": rng.choice([0, 1, 2, 20])}
-    return "set_input_adapter", arguments
+    return "set_input_mapper", arguments
 
 
 def set_output_mapper(session, rng):
-    return "set_output_mapper", {"path": session.path(some(rng, list(MAPPERS), "broken_mapper.py"))}
+    return "set_output_mapper", {"path": session.path(some(rng, list(OUTPUT_MAPPERS), "broken_output_mapper.py"))}
 
 
 def input_partitioning(session, rng):
@@ -382,7 +392,7 @@ def start_learning(session, rng):
             known = [experiment["experiment_id"] for experiment in session.now["experiments"]]
             arguments |= {"verify": [some(rng, known, "experiment_unknown") for _ in range(rng.randint(1, 3))]}
         case 1:
-            arguments |= {"adapters": [{"path": session.path(rng.choice(ADAPTERS))} for _ in range(2)]}
+            arguments |= {"input_mappers": [{"path": session.path(rng.choice(INPUT_MAPPERS))} for _ in range(2)]}
         case 2:
             arguments |= {"alphabet": rng.sample(inputs, k=rng.randint(1, len(inputs)))}
         case _:
@@ -430,15 +440,15 @@ def read(session, rng):
 
 
 def switch(session, rng):
-    """Break the target or the mapper, let the target behave like the other machine, or undo one of them."""
-    name = rng.choice(["adapter", "mapper", "changed", "changed"])
+    """Break the target or the output mapper, let the target behave like the other machine, or undo one of them."""
+    name = rng.choice(["input_mapper", "output_mapper", "changed", "changed"])
     if (session.target.switches / name).exists():
         return "switch", (name,)
     return "switch", (name, f"{rng.choice(['raises', 'exits'])} {rng.randint(0, 5)}")
 
 
 OPERATIONS = {  # how often each is drawn, and how
-    "set_input_adapter": (4, set_input_adapter), "set_output_mapper": (3, set_output_mapper),
+    "set_input_mapper": (4, set_input_mapper), "set_output_mapper": (3, set_output_mapper),
     "input_partitioning": (3, input_partitioning),
     "query_sul": (4, query_sul), "send again": (8, send_again), "set_budget": (4, set_budget),
     "judge_suspected_bug": (12, judge_suspected_bug), "propose_scenarios": (1, propose_scenarios),
@@ -447,7 +457,7 @@ OPERATIONS = {  # how often each is drawn, and how
     "fuzz_values": (1, fuzz_values), "read": (4, read), "switch": (5, switch),
     "restart": (2, lambda session, rng: ("restart", {})),
     # the setup of most sessions, so that they start with a model and its suspected bugs
-    "load base": (0, lambda session, rng: ("set_input_adapter", {"path": session.path("base.py")})),
+    "load base": (0, lambda session, rng: ("set_input_mapper", {"path": session.path("base.py")})),
     "map plain": (0, lambda session, rng: ("set_output_mapper", {"path": session.path("plain.py")})),
     "split send": (0, lambda session, rng: ("input_partitioning", {"split": "send"})),
     "learn all": (0, lambda session, rng: ("start_learning", {"oracle": {"walks_per_state": 2}})),

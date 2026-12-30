@@ -1,4 +1,4 @@
-"""Terminal outputs (the mapper's TERMINAL) and parallel adapter workers, with their independence checks."""
+"""Terminal outputs (the output mapper's TERMINAL) and parallel input mapper workers, with their independence checks."""
 
 import itertools
 import json
@@ -7,14 +7,14 @@ from contextlib import nullcontext
 
 import pytest
 from aalpy.oracles import ParallelOracleWrapper
-from conftest import COUNTER_ADAPTER, MAPPER, load_counter, wait_experiment
+from conftest import COUNTER_INPUT_MAPPER, OUTPUT_MAPPER, load_counter, wait_experiment
 from conftest import load_conn as _conn
 
-from otchri.adapter.host import AdapterError
 from otchri.analysis.model import run
 from otchri.core.bounds import BOUNDED
 from otchri.core.obstree import Conflict
 from otchri.core.store import COMPLETE, INTERFERED, PARALLEL_PENDING
+from otchri.input_mapper.host import WorkerError
 from otchri.learning.checks.pipeline import Stop
 from otchri.learning.experiments.experiment import Experiment
 from otchri.learning.experiments.registry import ExperimentRegistry
@@ -106,12 +106,12 @@ def test_equivalence_audits_an_inferred_suffix_after_a_cached_terminal(project, 
     assert st["refinement_report"]["inputs"] == word
 
 
-# The vault keeps its state either in the adapter (one per worker: independent) or in a file all workers share.
+# The vault keeps its state either in the input mapper (one per worker: independent) or in a file all workers share.
 VAULT = textwrap.dedent("""
     from pathlib import Path
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Vault(Adapter):
+    class Vault(InputMapper):
         def setup(self):
             shared = self.config.get("shared")
             self.file = Path(shared) if shared else None
@@ -147,7 +147,7 @@ VAULT = textwrap.dedent("""
 
 def _vault(project, tmp_path, shared=False):
     (tmp_path / "vault.py").write_text(VAULT)
-    project.set_input_adapter(tmp_path / "vault.py", {"shared": str(tmp_path / "state")} if shared else {})
+    project.set_input_mapper(tmp_path / "vault.py", {"shared": str(tmp_path / "state")} if shared else {})
     (tmp_path / "m.py").write_text("def abstract(raw):\n    return raw\n")
     project.set_output_mapper(tmp_path / "m.py")
 
@@ -182,14 +182,14 @@ def test_the_isolation_checks_queries_are_evidence_when_the_workers_agree(projec
                                                                           verify):
     # The check runs the word that exposes the cap. When the workers agree, its queries refute a model without the cap.
     # When one hides the failed decrement, none of its queries count and the experiment goes on with one worker.
-    adapter = tmp_path / "counter.py"
-    adapter.write_text(COUNTER_ADAPTER.read_text().replace(
+    input_mapper = tmp_path / "counter.py"
+    input_mapper.write_text(COUNTER_INPUT_MAPPER.read_text().replace(
         'raw = {"ok": ok}', 'raw = {"ok": ok or bool(self.worker and self.config["worker_mismatch"])}'
     ))
-    project.set_input_adapter(adapter, {"limit": 8, "worker_mismatch": not workers_match})
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text(MAPPER)
-    project.set_output_mapper(mapper)
+    project.set_input_mapper(input_mapper, {"limit": 8, "worker_mismatch": not workers_match})
+    output_mapper = tmp_path / "output_mapper.py"
+    output_mapper.write_text(OUTPUT_MAPPER)
+    project.set_output_mapper(output_mapper)
     word = ["inc"] * 10 + ["dec"] * 9
     expected = ["ok"] * (len(word) - 1) + ["no"]
     _check_words(monkeypatch, tuple(word))
@@ -258,16 +258,16 @@ def test_worker_setup_outputs_count_towards_the_budget_during_learning(project, 
 
 def test_independence_replays_the_same_parameter_classes(project, tmp_path):
     # Compare solo and concurrent queries of a parameterized action using the same concrete class choices.
-    adapter = tmp_path / "adapter.py"
-    adapter.write_text(VAULT + """
+    input_mapper = tmp_path / "input_mapper.py"
+    input_mapper.write_text(VAULT + """
     @action(params={"value": {"left": "left", "right": "right"}})
     def echo(self, value):
         return value
 """)
-    project.set_input_adapter(adapter)
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text("def abstract(raw): return raw\n")
-    project.set_output_mapper(mapper)
+    project.set_input_mapper(input_mapper)
+    output_mapper = tmp_path / "output_mapper.py"
+    output_mapper.write_text("def abstract(raw): return raw\n")
+    project.set_output_mapper(output_mapper)
     hosts = project.hosts.workers(2)
     try:
         result = parallel.check(project, project.input_abstraction(), hosts, ["echo"], 2)
@@ -276,7 +276,7 @@ def test_independence_replays_the_same_parameter_classes(project, tmp_path):
         hosts[1].close()
 
 
-@pytest.mark.parametrize("error", [AdapterError("port in use"), Stop("stopped")], ids=["adapter", "stop"])
+@pytest.mark.parametrize("error", [WorkerError("port in use"), Stop("stopped")], ids=["input_mapper", "stop"])
 def test_an_isolation_query_cut_short_by_another_worker_leaves_the_budget(project, tmp_path, monkeypatch, error):
     # One copy fails while another is in the middle of a word. The interrupted query is recorded with an error, and no
     # longer counts as running: the one query left in the budget can still be used.
@@ -303,9 +303,9 @@ def test_an_isolation_query_cut_short_by_another_worker_leaves_the_budget(projec
 
 
 FLIP = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Flip(Adapter):
+    class Flip(InputMapper):
         calls = 0
 
         def reset(self):
@@ -322,9 +322,9 @@ def test_a_system_that_varies_by_itself_fails_the_isolation_check_and_is_reporte
     # Each copy answers odd and even in turn, also alone. The check fails, and the experiment goes on with one worker
     # and reports the system instead of the workers.
     (tmp_path / "flip.py").write_text(FLIP)
-    (tmp_path / "mapper.py").write_text("def abstract(raw): return raw\n")
-    project.set_input_adapter(tmp_path / "flip.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw): return raw\n")
+    project.set_input_mapper(tmp_path / "flip.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     _check_words(monkeypatch, ("ping",))
     status = wait_experiment(ExperimentRegistry(project).start(workers=2, walks_per_state=5))
     assert not status["parallel"]["independence"]["ok"]
@@ -338,9 +338,9 @@ def test_an_isolation_query_that_contradicts_the_evidence_stops_before_learning(
     (tmp_path / "answer").write_text("old")
     (tmp_path / "told.py").write_text(textwrap.dedent("""
         from pathlib import Path
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Told(Adapter):
+        class Told(InputMapper):
             def reset(self):
                 pass
 
@@ -348,9 +348,9 @@ def test_an_isolation_query_that_contradicts_the_evidence_stops_before_learning(
             def ask(self):
                 return Path(self.config["answer"]).read_text()
     """))
-    (tmp_path / "mapper.py").write_text("def abstract(raw): return raw\n")
-    project.set_input_adapter(tmp_path / "told.py", {"answer": str(tmp_path / "answer")})
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw): return raw\n")
+    project.set_input_mapper(tmp_path / "told.py", {"answer": str(tmp_path / "answer")})
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     project.query_sul(["ask"])
     (tmp_path / "answer").write_text("new")
     status = wait_experiment(ExperimentRegistry(project).start(workers=2, walks_per_state=5))
@@ -386,15 +386,15 @@ def test_interference_during_learning_stops_the_experiment(project, tmp_path, mo
     assert len(report["alone"]["query_ids"]) == 6 and report["alone"]["output"] != report["parallel_query"]["output"]
     assert st["system_queries_by_purpose"]["determinism"]["queries"] == 6
     assert len(project.view().conflicts) == 0
-    assert project.store.get_meta("independence")[project.adapter_id]["ok"] is False
+    assert project.store.get_meta("independence")[project.input_mapper_id]["ok"] is False
 
 
 def test_nondeterminism_met_in_parallel_is_not_blamed_on_the_workers(project, tmp_path, monkeypatch):
     # Every worker answers A and B in turn by itself. The replays alone disagree too, so the system is named.
     (tmp_path / "turns.py").write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Turns(Adapter):
+        class Turns(InputMapper):
             resets = 0
 
             def reset(self):
@@ -404,9 +404,9 @@ def test_nondeterminism_met_in_parallel_is_not_blamed_on_the_workers(project, tm
             def go(self):
                 return "AB"[Turns.resets % 2]
     """))
-    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.set_input_adapter(tmp_path / "turns.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.set_input_mapper(tmp_path / "turns.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 2})
     experiment = ExperimentRegistry(project).start(walks_per_state=20, workers=2)
     st = wait_experiment(experiment)
@@ -418,9 +418,9 @@ def test_nondeterminism_met_in_parallel_is_not_blamed_on_the_workers(project, tm
 def test_two_parallel_queries_that_are_both_wrong_show_interference(project, tmp_path):
     # Two workers give two different answers, and neither is the one given alone: both queries are the workers' fault.
     (tmp_path / "named.py").write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Named(Adapter):
+        class Named(InputMapper):
             def reset(self):
                 pass
 
@@ -428,9 +428,9 @@ def test_two_parallel_queries_that_are_both_wrong_show_interference(project, tmp
             def go(self):
                 return f"worker {self.worker}" if self.worker else "alone"
     """))
-    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.set_input_adapter(tmp_path / "named.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.set_input_mapper(tmp_path / "named.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     hosts, ids = project.hosts.workers(3), []
     try:
         for host in hosts[1:]:
@@ -438,7 +438,7 @@ def test_two_parallel_queries_that_are_both_wrong_show_interference(project, tmp
                 made.reset(required_steps=1)
                 made.step("go", {})
                 ids.append(made.finish())
-            project.evidence.remember_symbols(project.mapper_id, ids[-1], project.map_raws(made.raws))
+            project.evidence.remember_symbols(project.output_mapper_id, ids[-1], project.map_raws(made.raws))
     finally:
         for host in hosts[1:]:
             host.close()
@@ -456,9 +456,9 @@ def _class_conflict(project, tmp_path, answer, workers):
     :return: The experiment, the IDs of the two queries, and the experiment's report.
     """
     (tmp_path / "classes.py").write_text(textwrap.dedent(f"""
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class S(Adapter):
+        class S(InputMapper):
             resets = 0
 
             def reset(self):
@@ -468,12 +468,19 @@ def _class_conflict(project, tmp_path, answer, workers):
             def go(self, n):
                 return {answer}
     """))
-    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.set_input_adapter(tmp_path / "classes.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
-    experiment = Experiment(project,
-                            {"adapter_id": project.adapter_id, "mapper_id": project.mapper_id, "alphabet": ["go"],
-                                      "walk_len": 2, "workers": 2})
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.set_input_mapper(tmp_path / "classes.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
+    experiment = Experiment(
+        project,
+        {
+            "input_mapper_id": project.input_mapper_id,
+            "output_mapper_id": project.output_mapper_id,
+            "alphabet": ["go"],
+            "walk_len": 2,
+            "workers": 2,
+        },
+    )
     hosts, ids, symbols = project.hosts.workers(max(workers) + 1), [], []
     try:
         for worker, label in zip(workers, ("small", "big"), strict=True):
@@ -483,7 +490,7 @@ def _class_conflict(project, tmp_path, answer, workers):
                 made.step("go", {"n": label})
                 ids.append(made.finish())
             symbols.append(project.map_raws(made.raws))
-            project.evidence.remember_symbols(project.mapper_id, ids[-1], symbols[-1])
+            project.evidence.remember_symbols(project.output_mapper_id, ids[-1], symbols[-1])
     finally:
         for host in hosts[1:]:
             host.close()

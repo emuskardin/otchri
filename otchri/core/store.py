@@ -1,8 +1,8 @@
 """Concrete trace store (SQLite).
 
-Every query Otchri sends is kept concretely: the adapter version that ran it, the abstract inputs, and the raw
-observation of each step. Abstract views (observation trees per mapper version) are *derived* from these traces,
-so changing the mapper never requires re-querying the system.
+Every query Otchri sends is kept concretely: the input mapper version that ran it, the abstract inputs, and the raw
+observation of each step. Abstract views (observation trees per output mapper version) are *derived* from these traces,
+so changing the output mapper never requires re-querying the system.
 """
 
 from __future__ import annotations
@@ -18,15 +18,22 @@ from pathlib import Path
 from typing import Any
 
 from otchri.core.fields import given
+from otchri.core.storage_names import (
+    EVENT_KINDS,
+    independence_mapper_names,
+    learning_mapper_names,
+    mapper_ids,
+    migrate_mapper_tables,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS adapters (
+CREATE TABLE IF NOT EXISTS input_mappers (
     id TEXT PRIMARY KEY, source TEXT NOT NULL, config TEXT NOT NULL, origin TEXT NOT NULL,
     inputs TEXT NOT NULL, created REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, adapter_id TEXT NOT NULL REFERENCES adapters(id),
+    id INTEGER PRIMARY KEY AUTOINCREMENT, input_mapper_id TEXT NOT NULL REFERENCES input_mappers(id),
     inputs TEXT NOT NULL, status TEXT NOT NULL, error TEXT, purpose TEXT NOT NULL,
     created REAL NOT NULL, wall_s REAL NOT NULL DEFAULT 0
 );
@@ -34,12 +41,12 @@ CREATE TABLE IF NOT EXISTS steps (
     run_id INTEGER NOT NULL REFERENCES runs(id), idx INTEGER NOT NULL, input TEXT NOT NULL, raw TEXT NOT NULL,
     PRIMARY KEY (run_id, idx)
 );
-CREATE INDEX IF NOT EXISTS runs_adapter ON runs(adapter_id, status);
+CREATE INDEX IF NOT EXISTS runs_input_mapper ON runs(input_mapper_id, status);
 CREATE TABLE IF NOT EXISTS inherited_runs (
-    adapter_id TEXT NOT NULL REFERENCES adapters(id), run_id INTEGER NOT NULL REFERENCES runs(id),
-    mapper_id TEXT REFERENCES mappers(id), PRIMARY KEY (adapter_id, run_id)
+    input_mapper_id TEXT NOT NULL REFERENCES input_mappers(id), run_id INTEGER NOT NULL REFERENCES runs(id),
+    output_mapper_id TEXT REFERENCES output_mappers(id), PRIMARY KEY (input_mapper_id, run_id)
 );
-CREATE TABLE IF NOT EXISTS mappers (
+CREATE TABLE IF NOT EXISTS output_mappers (
     id TEXT PRIMARY KEY, source TEXT NOT NULL, origin TEXT NOT NULL, created REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -50,12 +57,16 @@ CREATE TABLE IF NOT EXISTS events (
 # columns added after the first release; created on open when missing
 MIGRATIONS = (
     ("steps", "params", "TEXT NOT NULL DEFAULT '{}'"),  # chosen parameter class per step
-    ("adapters", "params", "TEXT NOT NULL DEFAULT '{}'"),  # action -> {param: [class names]}
-    ("adapters", "inherits", "TEXT"),  # an earlier version shown to behave the same: its traces count for this one
+    ("input_mappers", "params", "TEXT NOT NULL DEFAULT '{}'"),  # action -> {param: [class names]}
+    ("input_mappers", "inherits", "TEXT"),  # an earlier version shown to behave the same: its traces count for this one
     ("runs", "attempted_steps", "INTEGER"),  # older queries are charged by their recorded observations
     ("runs", "job_id", "TEXT"),
     ("runs", "worker", "INTEGER"),
-    ("inherited_runs", "steps", "INTEGER"),  # reused up to this many steps (the adapter's reusable_prefix); NULL: all
+    (
+        "inherited_runs",
+        "steps",
+        "INTEGER",
+    ),  # reused up to this many steps (the input mapper's reusable_prefix); NULL: all
     ("steps", "vals", "TEXT"),  # concrete values sent instead of their class's value (fuzzing); NULL: none
     ("runs", "failed_step", "TEXT"),  # the input that failed, with its classes and values; NULL: none did
 )
@@ -67,22 +78,22 @@ PARALLEL_PENDING = "parallel_pending"  # kept for inspection until the concurren
 FUZZ = "fuzz"  # sent a value outside the declared classes (post-learning fuzzing): never evidence
 
 
-def adapter_id(source: str, config: dict[str, Any]) -> str:
-    """Hash an adapter together with the configuration that selects its target.
+def input_mapper_id(source: str, config: dict[str, Any]) -> str:
+    """Hash an input mapper together with the configuration that selects its target.
 
-    :param source: Adapter source text.
-    :param config: JSON-serializable adapter configuration.
-    :return: The content-addressed adapter ID.
+    :param source: Input mapper source text.
+    :param config: JSON-serializable input mapper configuration.
+    :return: The content-addressed input mapper ID.
     """
     blob = source.encode() + b"\0" + json.dumps(config, sort_keys=True).encode()
     return "ad_" + hashlib.sha256(blob).hexdigest()[:12]
 
 
-def mapper_id(source: str) -> str:
-    """Hash a mapper version.
+def output_mapper_id(source: str) -> str:
+    """Hash an output mapper version.
 
-    :param source: Mapper source text.
-    :return: The content-addressed mapper ID.
+    :param source: Output mapper source text.
+    :return: The content-addressed output mapper ID.
     """
     return "mp_" + hashlib.sha256(source.encode()).hexdigest()[:12]
 
@@ -90,7 +101,7 @@ def mapper_id(source: str) -> str:
 @dataclass(frozen=True)
 class Trace:
     query_id: int
-    actions: tuple[str, ...]  # as the adapter names them
+    actions: tuple[str, ...]  # as the input mapper names them
     raws: tuple[Any, ...]
     status: str
     params: tuple[dict[str, str], ...]  # chosen parameter class per step ({} for actions without parameters)
@@ -129,7 +140,7 @@ def _from_saved(record: dict[str, Any]) -> dict[str, Any]:
     :return: The record with the names the code uses.
     """
     names = {saved: name for name, saved in SAVED_NAMES.items()}
-    renamed = {names.get(field, field): value for field, value in record.items()}
+    renamed = mapper_ids({names.get(field, field): value for field, value in record.items()})
     if renamed.get("phase") == "preflight":  # its name before 0.2.0
         renamed["phase"] = "abstraction_check"
     return renamed
@@ -144,8 +155,13 @@ class TraceStore:
         """
         self.path = Path(path)
         self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.executescript(SCHEMA)
+        try:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            migrate_mapper_tables(self._db)
+            self._db.executescript(SCHEMA)
+        except BaseException:
+            self._db.close()
+            raise
         for table, column, decl in MIGRATIONS:
             cols = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
             if column not in cols:
@@ -197,7 +213,16 @@ class TraceStore:
         if row is None:
             return default
         value = json.loads(row[0])
-        return [_from_saved(entry) for entry in value] if key in EARLIER_LISTS else value
+        if key in EARLIER_LISTS:
+            value = [_from_saved(entry) for entry in value]
+        query_field = {"candidates": "expect", "suspected_bugs": "queries"}.get(key)
+        if query_field:
+            for entry in value:
+                if query_field in entry:
+                    entry[query_field] = [mapper_ids(query) for query in entry[query_field]]
+        if key == "independence":
+            return independence_mapper_names(value)
+        return value
 
     def set_meta(self, key: str, value: Any) -> None:
         """Write a JSON metadata value.
@@ -209,64 +234,64 @@ class TraceStore:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, json.dumps(value)))
 
-    # -- adapters ----------------------------------------------------------------------------------------------
-    def add_adapter(self, source: str, config: dict[str, Any], origin: str, inputs: dict[str, str],
+    # -- input mappers ----------------------------------------------------------------------------------------------
+    def add_input_mapper(self, source: str, config: dict[str, Any], origin: str, inputs: dict[str, str],
                     params: dict[str, dict[str, list[str]]] | None = None) -> str:
-        """Save the definition of a content-addressed adapter version.
+        """Save the definition of a content-addressed input mapper version.
 
-        :param source: Adapter source text.
-        :param config: Configuration supplied to the adapter.
+        :param source: Input mapper source text.
+        :param config: Configuration supplied to the input mapper.
         :param origin: Original source path.
         :param inputs: Action descriptions by name.
         :param params: Optional parameter classes by action and parameter.
-        :return: The adapter version ID.
+        :return: The input mapper version ID.
         """
-        aid = adapter_id(source, config)
+        aid = input_mapper_id(source, config)
         with self._lock:
             self._db.execute(
-                "INSERT OR IGNORE INTO adapters (id, source, config, origin, inputs, created, params) "
+                "INSERT OR IGNORE INTO input_mappers (id, source, config, origin, inputs, created, params) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (aid, source, json.dumps(config, sort_keys=True), origin, json.dumps(inputs), time.time(),
                  json.dumps(params or {})),
             )
         return aid
 
-    def adapter(self, aid: str) -> dict[str, Any] | None:
-        """Read a saved adapter definition.
+    def input_mapper(self, aid: str) -> dict[str, Any] | None:
+        """Read a saved input mapper definition.
 
-        :param aid: Adapter version ID.
+        :param aid: Input mapper version ID.
         :return: The version record, or ``None``.
         """
         row = self._one(
-            "SELECT id, source, config, origin, inputs, created, params, inherits FROM adapters WHERE id=?", (aid,)
+            "SELECT id, source, config, origin, inputs, created, params, inherits FROM input_mappers WHERE id=?", (aid,)
         )
         if row is None:
             return None
         return {"id": row[0], "source": row[1], "config": json.loads(row[2]), "origin": row[3],
                 "inputs": json.loads(row[4]), "created": row[5], "params": json.loads(row[6]), "inherits": row[7]}
 
-    def adapters(self) -> list[dict[str, Any]]:
-        """List adapter versions with their direct trace counts.
+    def input_mappers(self) -> list[dict[str, Any]]:
+        """List input mapper versions with their direct trace counts.
 
-        :return: Adapter records in creation order.
+        :return: Input mapper records in creation order.
         """
         rows = self._all(
             "SELECT a.id, a.config, a.origin, a.inputs, a.created, a.inherits, "
-            "(SELECT COUNT(*) FROM runs r WHERE r.adapter_id = a.id AND r.status = ?) "
-            "FROM adapters a ORDER BY a.created", (COMPLETE,))
+            "(SELECT COUNT(*) FROM runs r WHERE r.input_mapper_id = a.id AND r.status = ?) "
+            "FROM input_mappers a ORDER BY a.created", (COMPLETE,))
         return [{"id": r[0], "config": json.loads(r[1]), "origin": r[2], "inputs": sorted(json.loads(r[3])),
                  "created": r[4], "inherits": r[5], "own_traces": r[6]} for r in rows]
 
     def set_inherits(self, aid: str, parent: str, query_ids: list[int] | None = None,
-                     *, mapper: str | None = None, raw_verified: frozenset[int] | set[int] = frozenset(),
+                     *, output_mapper: str | None = None, raw_verified: frozenset[int] | set[int] = frozenset(),
                      prefixes: dict[int, int] | None = None) -> None:
-        """Record a fixed set of eligible historical queries for an adapter.
+        """Record a fixed set of eligible historical queries for an input mapper.
 
-        :param aid: Adapter receiving the evidence.
+        :param aid: Input mapper receiving the evidence.
         :param parent: Version named as the source of the evidence.
         :param query_ids: Eligible query IDs, or ``None`` to snapshot the parent's eligible traces.
-        :param mapper: Required mapper ID, or ``None`` for evidence verified against raw observations.
-        :param raw_verified: Queries with individually verified raw observations, reusable under any mapper.
+        :param output_mapper: Required output mapper ID, or ``None`` for evidence verified against raw observations.
+        :param raw_verified: Queries with individually verified raw observations, reusable under any output mapper.
         :param prefixes: Queries reused only up to a number of steps, by query ID.
         :return: None.
         """
@@ -274,20 +299,22 @@ class TraceStore:
         with self._lock:
             if query_ids is None:
                 evidence = self._evidence_query(incremental=True)
-                rows = self._all(evidence, {"aid": parent, "mapper": mapper, "after": 0, "status": COMPLETE})
+                rows = self._all(
+                    evidence, {"aid": parent, "output_mapper": output_mapper, "after": 0, "status": COMPLETE}
+                )
                 query_ids = [query_id for query_id, _ in rows]
             parent_cuts = self._cuts(parent)  # a query the parent reuses only up to a cut stays cut for this version
             rows = []
             for query_id in query_ids:
                 cuts = [steps[query_id] for steps in (prefixes, parent_cuts) if query_id in steps]
-                mapper_needed = None if query_id in raw_verified else mapper
-                rows.append((aid, query_id, mapper_needed, min(cuts, default=None)))
+                output_mapper_needed = None if query_id in raw_verified else output_mapper
+                rows.append((aid, query_id, output_mapper_needed, min(cuts, default=None)))
 
             self._db.execute("BEGIN")
             try:
-                self._db.execute("UPDATE adapters SET inherits=? WHERE id=?", (parent, aid))
-                self._db.execute("DELETE FROM inherited_runs WHERE adapter_id=?", (aid,))
-                self._db.executemany("INSERT INTO inherited_runs (adapter_id, run_id, mapper_id, steps) "
+                self._db.execute("UPDATE input_mappers SET inherits=? WHERE id=?", (parent, aid))
+                self._db.execute("DELETE FROM inherited_runs WHERE input_mapper_id=?", (aid,))
+                self._db.executemany("INSERT INTO inherited_runs (input_mapper_id, run_id, output_mapper_id, steps) "
                                      "VALUES (?, ?, ?, ?)", rows)
                 self._db.execute("COMMIT")
             except BaseException:
@@ -295,36 +322,39 @@ class TraceStore:
                 raise
 
     def _cuts(self, aid: str, after: int = 0) -> dict[int, int]:
-        """Queries an adapter reuses only up to a number of steps.
+        """Queries an input mapper reuses only up to a number of steps.
 
-        :param aid: Adapter version.
+        :param aid: Input mapper version.
         :param after: Exclusive lower bound on query IDs.
         :return: Steps kept, by query ID.
         """
-        return dict(self._all("SELECT run_id, steps FROM inherited_runs WHERE adapter_id=? AND run_id>? "
+        return dict(self._all("SELECT run_id, steps FROM inherited_runs WHERE input_mapper_id=? AND run_id>? "
                               "AND steps IS NOT NULL", (aid, after)))
 
-    def revoke_inheritance(self, aid: str, parent: str, mapper: str | None, *, query_id: int | None = None) -> bool:
+    def revoke_inheritance(
+        self, aid: str, parent: str, output_mapper: str | None, *, query_id: int | None = None
+    ) -> bool:
         """Withdraw a failed comparison and its eligible evidence from the named parent.
 
-        :param aid: Adapter receiving the evidence.
-        :param parent: Earlier adapter version being rechecked.
-        :param mapper: Mapper used for the failed check, or None for a raw comparison.
+        :param aid: Input mapper receiving the evidence.
+        :param parent: Earlier input mapper version being rechecked.
+        :param output_mapper: Output mapper used for the failed check, or None for a raw comparison.
         :param query_id: Withdraw only this trace when supplied.
         :return: Whether any inherited traces were withdrawn.
         """
         with self._lock:
-            row = self._one("SELECT inherits FROM adapters WHERE id=?", (aid,))
+            row = self._one("SELECT inherits FROM input_mappers WHERE id=?", (aid,))
             if row is None or row[0] != parent:
                 return False
             self._db.execute("BEGIN")
             try:
                 removed = self._db.execute(
-                    "DELETE FROM inherited_runs WHERE adapter_id=? AND (mapper_id IS NULL OR mapper_id=?) "
-                    "AND (? IS NULL OR run_id=?)", (aid, mapper, query_id, query_id),
+                    "DELETE FROM inherited_runs WHERE input_mapper_id=? AND (output_mapper_id IS NULL OR "
+                    "output_mapper_id=?) "
+                    "AND (? IS NULL OR run_id=?)", (aid, output_mapper, query_id, query_id),
                 ).rowcount
-                self._db.execute("UPDATE adapters SET inherits=NULL WHERE id=? AND NOT EXISTS "
-                                 "(SELECT 1 FROM inherited_runs WHERE adapter_id=?)", (aid, aid))
+                self._db.execute("UPDATE input_mappers SET inherits=NULL WHERE id=? AND NOT EXISTS "
+                                 "(SELECT 1 FROM inherited_runs WHERE input_mapper_id=?)", (aid, aid))
                 self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
@@ -334,41 +364,44 @@ class TraceStore:
     def lineage(self, aid: str) -> list[str]:
         """Follow recorded inheritance links, stopping at a repeated version.
 
-        :param aid: Starting adapter version ID.
+        :param aid: Starting input mapper version ID.
         :return: Version IDs in child-to-parent order.
         """
         out = [aid]
         while True:
-            row = self._one("SELECT inherits FROM adapters WHERE id=?", (out[-1],))
+            row = self._one("SELECT inherits FROM input_mappers WHERE id=?", (out[-1],))
             if row is None or row[0] is None or row[0] in out:
                 return out
             out.append(row[0])
 
-    # -- mappers ---------------------------------------------------------------------------------------------------
-    def add_mapper(self, source: str, origin: str) -> str:
-        """Save the definition of a content-addressed mapper version.
+    # -- output mappers
+    # ---------------------------------------------------------------------------------------------------
+    def add_output_mapper(self, source: str, origin: str) -> str:
+        """Save the definition of a content-addressed output mapper version.
 
-        :param source: Mapper source text.
+        :param source: Output mapper source text.
         :param origin: Original source path.
-        :return: The mapper version ID.
+        :return: The output mapper version ID.
         """
-        mid = mapper_id(source)
+        mid = output_mapper_id(source)
         with self._lock:
-            self._db.execute("INSERT OR IGNORE INTO mappers VALUES (?, ?, ?, ?)", (mid, source, origin, time.time()))
+            self._db.execute(
+                "INSERT OR IGNORE INTO output_mappers VALUES (?, ?, ?, ?)", (mid, source, origin, time.time())
+            )
         return mid
 
-    def mapper_origin(self, mid: str) -> str | None:
-        """Look up the source path of a saved mapper.
+    def output_mapper_origin(self, mid: str) -> str | None:
+        """Look up the source path of a saved output mapper.
 
-        :param mid: Mapper version ID.
+        :param mid: Output mapper version ID.
         :return: The original source path, or ``None``.
         """
-        row = self._one("SELECT origin FROM mappers WHERE id=?", (mid,))
+        row = self._one("SELECT origin FROM output_mappers WHERE id=?", (mid,))
         return row[0] if row else None
 
-    def mapper_source(self, mid: str) -> str | None:
-        """Return the saved source of a mapper version, if present."""
-        row = self._one("SELECT source FROM mappers WHERE id=?", (mid,))
+    def output_mapper_source(self, mid: str) -> str | None:
+        """Return the saved source of an output mapper version, if present."""
+        row = self._one("SELECT source FROM output_mappers WHERE id=?", (mid,))
         return row[0] if row else None
 
     # -- event log (what a replay is rendered from) ---------------------------------------------------------------
@@ -394,15 +427,26 @@ class TraceStore:
         if kind is None:
             rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? ORDER BY id", (after,))
         else:
-            rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? AND kind=? ORDER BY id", (after, kind))
-        return [{"id": r[0], "t": r[1], "kind": r[2], "data": _from_saved(json.loads(r[3]))} for r in rows]
+            earlier_kind = next((old for old, new in EVENT_KINDS.items() if new == kind), kind)
+            rows = self._all("SELECT id, t, kind, data FROM events WHERE id>? AND kind IN (?, ?) ORDER BY id",
+                             (after, kind, earlier_kind))
+        events = []
+        for event_id, timestamp, saved_kind, payload in rows:
+            data = _from_saved(json.loads(payload))
+            if saved_kind == "learning":
+                data = learning_mapper_names(data)
+            elif saved_kind == "suspected_bug":
+                data["queries"] = [mapper_ids(query) for query in data["queries"]]
+            events.append({"id": event_id, "t": timestamp, "kind": EVENT_KINDS.get(saved_kind, saved_kind),
+                           "data": data})
+        return events
 
     def learning_params(self, experiment_id: str) -> dict[str, Any] | None:
         """Read an experiment's saved configuration without loading its hypotheses."""
         row = self._one("SELECT json_extract(data, '$.params') FROM events WHERE kind='learning' "
                         "AND json_extract(data, '$.type') IN ('admitted', 'started') "
                         "AND json_extract(data, '$.job')=? ORDER BY id LIMIT 1", (experiment_id,))
-        return json.loads(row[0]) if row and row[0] is not None else None
+        return mapper_ids(json.loads(row[0])) if row and row[0] is not None else None
 
     # -- queries -----------------------------------------------------------------------------------------------
     def add_query(self, aid: str, inputs: list[str], raws: list[Any], *, status: str = COMPLETE,
@@ -412,7 +456,7 @@ class TraceStore:
                   values: list[dict[str, Any] | None] | None = None) -> int:
         """Write a query and its successful observation prefix in one transaction.
 
-        :param aid: Adapter version that executed the query.
+        :param aid: Input mapper version that executed the query.
         :param inputs: Actions attempted or submitted for the query.
         :param raws: Successful raw observations in step order.
         :param status: Recorded query status.
@@ -443,7 +487,8 @@ class TraceStore:
             self._db.execute("BEGIN")
             try:
                 cur = self._db.execute(
-                    "INSERT INTO runs (adapter_id, inputs, status, error, purpose, created, wall_s, attempted_steps, "
+                    "INSERT INTO runs (input_mapper_id, inputs, status, error, purpose, created, wall_s, "
+                    "attempted_steps, "
                     "job_id, worker, failed_step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (aid, json.dumps(inputs), status, error, purpose, time.time(), wall_s,
                      attempted_steps, experiment_id, worker, json.dumps(failed_step) if failed_step else None),
@@ -508,7 +553,7 @@ class TraceStore:
         :return: Query record with observations, or ``None``.
         """
         row = self._one(
-            "SELECT id, adapter_id, inputs, status, error, purpose, created, wall_s, job_id, worker, failed_step "
+            "SELECT id, input_mapper_id, inputs, status, error, purpose, created, wall_s, job_id, worker, failed_step "
             "FROM runs WHERE id=?", (query_id,)
         )
         if row is None:
@@ -519,7 +564,7 @@ class TraceStore:
             steps.append({"input": action, "raw": json.loads(raw),
                           **given(params=json.loads(params) or None, values=json.loads(values) if values else None)})
         (query_id, aid, inputs, status, error, purpose, created, wall_s, experiment_id, worker, failed_step) = row
-        return {"query_id": query_id, "adapter_id": aid, "inputs": json.loads(inputs), "status": status,
+        return {"query_id": query_id, "input_mapper_id": aid, "inputs": json.loads(inputs), "status": status,
                 "error": error, "purpose": purpose, "created": created, "wall_s": wall_s,
                 **given(experiment_id=experiment_id, worker=worker,
                         failed_step=json.loads(failed_step) if failed_step else None),
@@ -528,56 +573,56 @@ class TraceStore:
     def list_queries(self, aid: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         """List recently recorded queries.
 
-        :param aid: Optional adapter version filter.
+        :param aid: Optional input mapper version filter.
         :param limit: Maximum number of rows.
         :return: Query summaries in descending ID order.
         """
-        sql = "SELECT id, adapter_id, inputs, status, purpose, created, job_id, worker FROM runs"
+        sql = "SELECT id, input_mapper_id, inputs, status, purpose, created, job_id, worker FROM runs"
         args: tuple = ()
         if aid is not None:
-            sql, args = sql + " WHERE adapter_id=?", (aid,)
+            sql, args = sql + " WHERE input_mapper_id=?", (aid,)
         rows = self._all(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
-        return [{"query_id": query_id, "adapter_id": adapter, "inputs": json.loads(inputs), "status": status,
+        return [{"query_id": query_id, "input_mapper_id": input_mapper, "inputs": json.loads(inputs), "status": status,
                  "purpose": purpose, "created": created, **given(experiment_id=experiment_id, worker=worker)}
-                for query_id, adapter, inputs, status, purpose, created, experiment_id, worker in rows]
+                for query_id, input_mapper, inputs, status, purpose, created, experiment_id, worker in rows]
 
     @staticmethod
     def _evidence_query(*, incremental: bool = False, include_failed: bool = False) -> str:
         filters = " AND r.id>:after" if incremental else ""
         if not include_failed:
             filters += " AND r.status=:status"
-        # Search each index independently. A cycle can list an adapter's own query as inherited too.
+        # Search each index independently. A cycle can list an input mapper's own query as inherited too.
         return (
-            f"SELECT r.id, r.status FROM runs r WHERE r.adapter_id=:aid{filters} "
+            f"SELECT r.id, r.status FROM runs r WHERE r.input_mapper_id=:aid{filters} "
             "UNION ALL "
             "SELECT r.id, r.status FROM inherited_runs i JOIN runs r ON r.id=i.run_id "
-            "WHERE i.adapter_id=:aid AND (i.mapper_id IS NULL OR i.mapper_id=:mapper) "
-            f"AND r.adapter_id<>:aid{filters}"
+            "WHERE i.input_mapper_id=:aid AND (i.output_mapper_id IS NULL OR i.output_mapper_id=:output_mapper) "
+            f"AND r.input_mapper_id<>:aid{filters}"
         )
 
-    def trace_count(self, aid: str, mapper: str | None) -> int:
+    def trace_count(self, aid: str, output_mapper: str | None) -> int:
         """Count complete traces eligible as evidence.
 
-        :param aid: Adapter version to examine.
-        :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
+        :param aid: Input mapper version to examine.
+        :param output_mapper: Current output mapper ID, or ``None`` to include only raw-verified inherited evidence.
         :return: Count of eligible traces.
         """
         evidence = self._evidence_query()
         return self._one(f"SELECT COUNT(*) FROM ({evidence})",
-                         {"aid": aid, "mapper": mapper, "status": COMPLETE})[0]
+                         {"aid": aid, "output_mapper": output_mapper, "status": COMPLETE})[0]
 
     def traces(self, aid: str, *, include_failed: bool = False, after: int = 0,
-               mapper: str | None = None) -> list[Trace]:
-        """Read raw traces eligible for an adapter and mapper.
+               output_mapper: str | None = None) -> list[Trace]:
+        """Read raw traces eligible for an input mapper and output mapper.
 
-        :param aid: Adapter version to examine.
+        :param aid: Input mapper version to examine.
         :param include_failed: Whether to include queries whose status is other than complete.
         :param after: Exclusive lower bound on query IDs.
-        :param mapper: Current mapper ID, or ``None`` to include only raw-verified inherited evidence.
+        :param output_mapper: Current output mapper ID, or ``None`` to include only raw-verified inherited evidence.
         :return: Query traces in ascending ID order.
         """
         evidence = self._evidence_query(incremental=True, include_failed=include_failed)
-        args = {"aid": aid, "mapper": mapper, "after": after, "status": COMPLETE}
+        args = {"aid": aid, "output_mapper": output_mapper, "after": after, "status": COMPLETE}
         with self._lock:
             rows = self._all(f"SELECT r.id, r.status, s.input, s.raw, s.params FROM ({evidence}) r "
                              "LEFT JOIN steps s ON s.run_id = r.id ORDER BY r.id, s.idx", args)

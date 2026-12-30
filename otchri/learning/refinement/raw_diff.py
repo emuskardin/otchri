@@ -1,4 +1,4 @@
-"""Where two raw observations differ, and which of the differences the mapper sees."""
+"""Where two raw observations differ, and which of the differences the output mapper sees."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import json
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout
-from otchri.core.project.current import NoMapper
+from otchri.core.project.current import NoOutputMapper
+from otchri.input_mapper.host import WorkerError, WorkerTimeout
 
 VALUE_LIMIT = 120
 
@@ -90,32 +90,34 @@ def _replace(raw: Any, keys: tuple, value: Any) -> Any:
 
 def symbol_diff(map_raws: Callable[[list[Any]], list[str]], raw_a: Any, raw_b: Any, *,
                 limit: int | None = None) -> dict[str, Any]:
-    """Show what tells two raw observations apart for the mapper.
+    """Show what tells two raw observations apart for the output mapper.
 
     Each changed field gets the other observation's value alone, in ``raw_a`` and in ``raw_b``; the fields whose value
-    changes the symbol the mapper gives either one decide it (a field can matter only in one of them, as when another
-    field selects what the mapper reads). When no field decides alone (the symbol depends on several together), or the
-    mapper fails on a changed observation, every change is shown.
+    changes the symbol the output mapper gives either one decide it (a field can matter only in one of them, as when
+    another
+    field selects what the output mapper reads). When no field decides alone (the symbol depends on several
+    together), or the
+    output mapper fails on a changed observation, every change is shown.
 
-    :param map_raws: The mapper over a batch of raw observations.
+    :param map_raws: The output mapper over a batch of raw observations.
     :param raw_a: First raw observation.
     :param raw_b: Second raw observation.
     :param limit: Most changes to show, or None for all.
-    :return: ``raw_diff`` with the deciding changes and ``changes_mapper_ignores`` counting the others, or
+    :return: ``raw_diff`` with the deciding changes and ``changes_output_mapper_ignores`` counting the others, or
         ``raw_diff`` with every change.
     """
     changes = list(walk(raw_a, raw_b))
     try:
         base_a, base_b, *symbols = map_raws([raw_a, raw_b, *(_replace(raw_a, keys, b) for keys, _, b in changes),
                                              *(_replace(raw_b, keys, a) for keys, a, _ in changes)])
-    except (AdapterError, AdapterTimeout, NoMapper):
+    except (WorkerError, WorkerTimeout, NoOutputMapper):
         decides = []
     else:
         in_a, in_b = symbols[:len(changes)], symbols[len(changes):]
         decides = [c for c, sa, sb in zip(changes, in_a, in_b, strict=True) if sa != base_a or sb != base_b]
     diff: dict[str, Any] = {"raw_diff": [_change(*c) for c in itertools.islice(decides or changes, limit)]}
     if decides:
-        diff["changes_mapper_ignores"] = len(changes) - len(decides)
+        diff["changes_output_mapper_ignores"] = len(changes) - len(decides)
     return diff
 
 

@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.core.inputs import combo_name, concrete_name
 from otchri.core.project.budget import BudgetExceeded
 from otchri.core.project.project import Project
+from otchri.input_mapper.host import WorkerError, WorkerTimeout
 from otchri.learning.refinement.raw_diff import clip, json_diff
 
 
@@ -48,14 +48,14 @@ def volatility(project: Project, inputs: list[str], repeats: int = 3) -> dict[st
     report: dict[str, Any] = {"query_ids": [r["query_id"] for r in queries], "steps": steps,
                               "note": "only the responses of these steps are compared; error responses can carry "
                                       "their own changing fields (a request counter), so include a rejected input"}
-    if project.mapper_id:
+    if project.output_mapper_id:
         try:
             symbols = [project.map_raws([s["raw"] for s in r["steps"]]) for r in queries]
-        except (AdapterError, AdapterTimeout) as exc:
-            return report | {"mapper_error": str(exc)}
-        report["mapper_stable"] = all(s == symbols[0] for s in symbols)
-        if not report["mapper_stable"]:
-            report["mapper_symbols"] = symbols
+        except (WorkerError, WorkerTimeout) as exc:
+            return report | {"output_mapper_error": str(exc)}
+        report["output_mapper_stable"] = all(s == symbols[0] for s in symbols)
+        if not report["output_mapper_stable"]:
+            report["output_mapper_symbols"] = symbols
     return report
 
 
@@ -119,7 +119,7 @@ def probe_params(project: Project, text: str, prefixes: list[list[str]] | None =
         name = "_".join(combo_name(combo) for combo in alike[:3])
         proposal[f"{name}_etc" if len(alike) > 3 else name] = alike
     return report | {"suggested_groups": proposal,
-                     "note": _probe_note(text, len(groups), project.mapper_id is not None)}
+                     "note": _probe_note(text, len(groups), project.output_mapper_id is not None)}
 
 
 def _probe_answer(project: Project, result: dict[str, Any], skip: int) -> dict[str, Any]:
@@ -128,17 +128,18 @@ def _probe_answer(project: Project, result: dict[str, Any], skip: int) -> dict[s
     :param project: Project that ran it.
     :param result: The query.
     :param skip: Number of steps before the probed input.
-    :return: ``outputs``, as symbols or without a mapper as raw observations; ``error`` when the adapter or the mapper
+    :return: ``outputs``, as symbols or without an output mapper as raw observations; ``error`` when the input
+        mapper or the output mapper
         failed.
     """
     if result["status"] != "complete":
         return {"error": str(result["error"]).splitlines()[0]}
     raws = [step["raw"] for step in result["steps"][skip:]]
-    if project.mapper_id is None:
+    if project.output_mapper_id is None:
         return {"outputs": [clip(raw, 300) for raw in raws]}
     try:
         return {"outputs": project.map_raws(raws)}
-    except (AdapterError, AdapterTimeout) as exc:
+    except (WorkerError, WorkerTimeout) as exc:
         return {"error": str(exc).splitlines()[0]}
 
 
@@ -147,7 +148,7 @@ def _probe_note(text: str, groups: int, mapped: bool) -> str:
 
     :param text: The probed input.
     :param groups: Number of groups.
-    :param mapped: Whether outputs were compared through a mapper.
+    :param mapped: Whether outputs were compared through an output mapper.
     :return: The note.
     """
     note = "Combinations in one group behaved identically on every prefix and suffix tried. "
@@ -158,6 +159,8 @@ def _probe_note(text: str, groups: int, mapped: bool) -> str:
                  "Each combination ran once per context: if the system may be nondeterministic, probe again "
                  "before you split.")
     if mapped:
-        return note + (" Behaviour is compared through the current mapper: classes it maps alike are grouped, even if "
-                       "the system treats them differently in what the mapper leaves out, such as a stored size.")
-    return note + " Outputs are raw: no mapper is set yet."
+        return note + (
+            " Behaviour is compared through the current output mapper: classes it maps alike are grouped, even if "
+            "the system treats them differently in what the output mapper leaves out, such as a stored size."
+        )
+    return note + " Outputs are raw: no output mapper is set yet."

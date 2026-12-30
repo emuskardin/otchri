@@ -6,12 +6,12 @@ import random
 from dataclasses import dataclass
 from typing import Any
 
-from otchri.adapter.host import AdapterError, AdapterTimeout
 from otchri.analysis.fuzzing.plan import Spec, Test, kind_of, mutate, spelling
 from otchri.analysis.model import model_from_dict
 from otchri.core.bounds import Bounds
 from otchri.core.inputs import Combo, InputAbstraction
 from otchri.core.project.budget import BudgetExceeded
+from otchri.input_mapper.host import WorkerError, WorkerTimeout
 
 
 class Fuzzer:
@@ -41,7 +41,7 @@ class Fuzzer:
         label = f"{spec.action}.{spec.param}={spec.cls}"
         try:
             base = self.project.sample_value(spec.action, spec.param, spec.cls)["value"]
-        except (AdapterError, AdapterTimeout) as exc:
+        except (WorkerError, WorkerTimeout) as exc:
             message = str(exc).partition("\n")[0][:200]
             return {"skipped": f"{label}: {message}"}
         if kind_of(base) != spec.kind:
@@ -75,8 +75,8 @@ class Fuzzer:
             return out
         try:
             out["observed"] = self.project.map_raws([step["raw"] for step in res["steps"]])
-        except (AdapterError, AdapterTimeout) as exc:
-            out["error"] = "mapper: " + str(exc).partition("\n")[0]
+        except (WorkerError, WorkerTimeout) as exc:
+            out["error"] = "output mapper: " + str(exc).partition("\n")[0]
             return out
         out["matches"] = [name for name, outputs in self.predictions(test, out).items() if outputs == out["observed"]]
         return out

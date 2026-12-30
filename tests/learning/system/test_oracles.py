@@ -3,7 +3,7 @@
 import textwrap
 
 import pytest
-from conftest import EXPLOIT, SHOP_MAPPER, SHOP_STATES
+from conftest import EXPLOIT, SHOP_OUTPUT_MAPPER, SHOP_STATES
 from conftest import wait_experiment as _wait
 
 from otchri.analysis import model as analysis
@@ -20,7 +20,7 @@ def test_combined_oracle_learns_the_whole_shop(shop_experiment):
 
 def test_scenarios_needed_for_scenario_oracle(shop_project):
     # Reject scenario-only learning without scenarios and reject a scenario with an unknown input.
-    shop_project.set_output_mapper(SHOP_MAPPER)
+    shop_project.set_output_mapper(SHOP_OUTPUT_MAPPER)
     with pytest.raises(ValueError, match="propose_scenarios"):
         ExperimentRegistry(shop_project).start(oracle="scenarios")
     with pytest.raises(ValueError, match="unknown input .fly."):
@@ -29,7 +29,7 @@ def test_scenarios_needed_for_scenario_oracle(shop_project):
 
 def test_scenario_oracle_reaches_deep_behavior(shop_project):
     # Learn using only the supplied scenario and verify a scenario counterexample leads to the planted behavior.
-    shop_project.set_output_mapper(SHOP_MAPPER)
+    shop_project.set_output_mapper(SHOP_OUTPUT_MAPPER)
     shop_project.add_scenarios([{"inputs": EXPLOIT, "rationale": "does a payment outlive its cancelled order?"}])
     experiment = ExperimentRegistry(shop_project).start(oracle="scenarios")
     st = _wait(experiment)
@@ -40,11 +40,11 @@ def test_scenario_oracle_reaches_deep_behavior(shop_project):
 
 # One of many classes, "odd", behaves differently: only for it does get show the value, or the end leave a way back.
 ODD_CLASS = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
     KINDS = {"odd": "odd", **{f"even{i}": f"even{i}" for i in range(12)}}
 
-    class OddClass(Adapter):
+    class OddClass(InputMapper):
         def reset(self):
             self.kind = self.ended = None
 
@@ -69,9 +69,9 @@ ODD_CLASS = textwrap.dedent("""
 @pytest.fixture
 def odd_class(project, tmp_path):
     (tmp_path / "odd.py").write_text(ODD_CLASS)
-    (tmp_path / "mapper.py").write_text("TERMINAL = {'END'}\n\ndef abstract(raw):\n    return raw\n")
-    project.set_input_adapter(tmp_path / "odd.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("TERMINAL = {'END'}\n\ndef abstract(raw):\n    return raw\n")
+    project.set_input_mapper(tmp_path / "odd.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     return project
 
 

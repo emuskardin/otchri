@@ -10,18 +10,18 @@ from conftest import call_tools, mealy, wait_experiment
 from mcp import Client
 from random_target import Target
 
-from otchri.adapter.host import AdapterError
 from otchri.analysis.fuzzing import fuzz as fuzzing
 from otchri.core.inputs import InputAbstraction
+from otchri.input_mapper.host import WorkerError
 from otchri.learning.experiments.registry import ExperimentRegistry
 from otchri.server.app import build_server
 
 # Accounts: register a name, log in with it, buy a quantity once logged in. Planted: a name with a NUL byte crashes
 # registration (an output the model never shows), and a quantity past 2**31 is refused like a negative one.
 ACCOUNTS = textwrap.dedent("""
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Accounts(Adapter):
+    class Accounts(InputMapper):
         def reset(self):
             self.users, self.me = set(), None
 
@@ -53,9 +53,9 @@ ACCOUNTS = textwrap.dedent("""
 def accounts(project, tmp_path):
     """The accounts system learned with `buy` split by quantity class: three states."""
     (tmp_path / "accounts.py").write_text(ACCOUNTS)
-    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw['r']\n")
-    project.set_input_adapter(tmp_path / "accounts.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw):\n    return raw['r']\n")
+    project.set_input_mapper(tmp_path / "accounts.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     project.set_partition(project.input_abstraction().split("buy", None), reason="test")
     experiment = ExperimentRegistry(project).start(walks_per_state=20, walk_len=6)
     status = wait_experiment(experiment)
@@ -178,14 +178,14 @@ def test_given_values_and_paging(accounts):
 
 @pytest.fixture
 def labels(project, tmp_path):
-    adapter = tmp_path / "labels.py"
-    adapter.write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+    input_mapper = tmp_path / "labels.py"
+    input_mapper.write_text(textwrap.dedent("""
+        from otchri.input_mapper import InputMapper, action
 
         def unavailable():
             raise ValueError("class factory unavailable")
 
-        class Labels(Adapter):
+        class Labels(InputMapper):
             def reset(self):
                 self.name = "a"
 
@@ -208,10 +208,10 @@ def labels(project, tmp_path):
             def display(self, name):
                 return name
     """))
-    mapper = tmp_path / "identity.py"
-    mapper.write_text("def abstract(raw):\n    return raw\n")
-    project.set_input_adapter(adapter)
-    project.set_output_mapper(mapper)
+    output_mapper = tmp_path / "identity.py"
+    output_mapper.write_text("def abstract(raw):\n    return raw\n")
+    project.set_input_mapper(input_mapper)
+    project.set_output_mapper(output_mapper)
     project.set_partition(project.input_abstraction().split("pick", None), reason="test")
     transitions = [
         (state, symbol, output, dest)
@@ -228,7 +228,7 @@ def labels(project, tmp_path):
 def test_confirmation_compares_the_value_and_outcome(labels, monkeypatch, confirmation):
     project, model = labels
     last_draw = {
-        "unavailable": AdapterError("sample unavailable"), "different value": "replacement", "different output": "a",
+        "unavailable": WorkerError("sample unavailable"), "different value": "replacement", "different output": "a",
     }[confirmation]
     draws = iter(("a", "a", last_draw))
 
@@ -236,7 +236,7 @@ def test_confirmation_compares_the_value_and_outcome(labels, monkeypatch, confir
         if cls == "b":
             return {"value": "b", "fresh": False}
         value = next(draws)
-        if isinstance(value, AdapterError):
+        if isinstance(value, WorkerError):
             raise value
         return {"value": value, "fresh": True}
 
@@ -350,8 +350,8 @@ def test_unrepresentable_mutation_is_omitted(labels):
     assert notes["unavailable_mutations"] == ["pick.name=a~fraction"]
 
 
-def test_fuzz_tool_checks_the_experiments_mapper(accounts, tmp_path):
-    # Over MCP the tool fuzzes a finished experiment, and refuses once the mapper differs from the experiment's.
+def test_fuzz_tool_checks_the_experiments_output_mapper(accounts, tmp_path):
+    # Over MCP the tool fuzzes a finished experiment, and refuses once the output mapper differs from the experiment's.
     project, experiment = accounts
 
     async def go():
@@ -382,17 +382,17 @@ def test_fuzz_tool_checks_the_experiments_mapper(accounts, tmp_path):
     assert other_replayed.structured_content["matches"]
     assert "(one): behaves like negative, buy(qty=one~int32_overflow" in other_replayed.structured_content["title"]
     assert other_replayed.structured_content["title"].endswith(": bad, where the class value gives ok")
-    assert refused.is_error and f"mapper: {experiment.id} used" in refused.content[0].text
+    assert refused.is_error and f"output mapper: {experiment.id} used" in refused.content[0].text
     assert "set_output_mapper(path=" in refused.content[0].text
 
 
 @pytest.fixture
 def echo(project, tmp_path):
-    adapter = tmp_path / "echo.py"
-    adapter.write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+    input_mapper = tmp_path / "echo.py"
+    input_mapper.write_text(textwrap.dedent("""
+        from otchri.input_mapper import InputMapper, action
 
-        class Echo(Adapter):
+        class Echo(InputMapper):
             def reset(self):
                 pass
 
@@ -400,15 +400,15 @@ def echo(project, tmp_path):
             def push(self, value):
                 return {"value": value}
     """))
-    project.set_input_adapter(adapter)
+    project.set_input_mapper(input_mapper)
     return project
 
 
 def test_fuzz_applies_the_experiments_bounds_to_targets_and_suffixes(echo, tmp_path):
     # At a cap of one, fuzz from reset and skip the cap-blocked suffix and the test from the full state.
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text("def abstract(raw): return 'ok'\n")
-    echo.set_output_mapper(mapper)
+    output_mapper = tmp_path / "output_mapper.py"
+    output_mapper.write_text("def abstract(raw): return 'ok'\n")
+    echo.set_output_mapper(output_mapper)
     echo.add_scenarios([{"inputs": ["push", "push"]}])
     experiment = ExperimentRegistry(echo).start(oracle="scenarios", bounds=[{"up": ["push"], "max": 1}])
     assert wait_experiment(experiment)["hypothesis_states"] == 2
@@ -423,14 +423,14 @@ def test_fuzz_applies_the_experiments_bounds_to_targets_and_suffixes(echo, tmp_p
     assert query["inputs"] == ["push"] and query["steps"][0]["values"] == {"value": "other"}
 
 
-def test_fuzz_preserves_the_report_when_the_mapper_rejects_a_value(echo, tmp_path):
-    # A mapper exception appears in the fuzz report with its raw query and pagination cursor.
-    mapper = tmp_path / "mapper.py"
-    mapper.write_text("def abstract(raw):\n"
+def test_fuzz_preserves_the_report_when_the_output_mapper_rejects_a_value(echo, tmp_path):
+    # An output mapper exception appears in the fuzz report with its raw query and pagination cursor.
+    output_mapper = tmp_path / "output_mapper.py"
+    output_mapper.write_text("def abstract(raw):\n"
                       "    if raw['value'] == 'broken':\n"
                       "        raise ValueError('unsupported value')\n"
                       "    return 'ok'\n")
-    echo.set_output_mapper(mapper)
+    echo.set_output_mapper(output_mapper)
     experiment = ExperimentRegistry(echo).start(walks_per_state=0)
     assert wait_experiment(experiment)["status"] == "done"
 
@@ -447,15 +447,17 @@ def test_fuzz_preserves_the_report_when_the_mapper_rejects_a_value(echo, tmp_pat
     assert query["status"] == "fuzz" and query["steps"][0]["raw"] == {"value": "broken"}
 
 
-def test_a_failure_of_the_adapters_own_code_is_no_suspected_bug(project, tmp_path):
-    # A fuzzed value the adapter's arithmetic cannot take (Python raises on the adapter's line) is reported as the
-    # adapter's own failure without a suspected bug; an error the adapter raises on purpose, its way of reporting a
+def test_a_failure_of_the_input_mappers_own_code_is_no_suspected_bug(project, tmp_path):
+    # A fuzzed value the input mapper's arithmetic cannot take (Python raises on the input mapper's line) is reported
+    # as the
+    # input mapper's own failure without a suspected bug; an error the input mapper raises on purpose, its way of
+    # reporting a
     # target that dropped the connection, stays a suspected bug.
-    adapter = tmp_path / "counter.py"
-    adapter.write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+    input_mapper = tmp_path / "counter.py"
+    input_mapper.write_text(textwrap.dedent("""
+        from otchri.input_mapper import InputMapper, action
 
-        class Counter(Adapter):
+        class Counter(InputMapper):
             def reset(self):
                 pass
 
@@ -465,9 +467,9 @@ def test_a_failure_of_the_adapters_own_code_is_no_suspected_bug(project, tmp_pat
                     raise ConnectionError("the target dropped the connection")
                 return {"n": step + 1}
     """))
-    project.set_input_adapter(adapter)
-    (tmp_path / "mapper.py").write_text("def abstract(raw): return 'ok'\n")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    project.set_input_mapper(input_mapper)
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw): return 'ok'\n")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     experiment = ExperimentRegistry(project).start(walks_per_state=0)
     assert wait_experiment(experiment)["status"] == "done"
 
@@ -475,7 +477,7 @@ def test_a_failure_of_the_adapters_own_code_is_no_suspected_bug(project, tmp_pat
                                                       "values": {"step": ["x", "drop"]}, "suffix": "none"})])
     errors = {g["example"]["value"]: g for g in result.structured_content["errors"]}
     own = errors['"x"']
-    assert own["example"]["error"].startswith("step 0 (add): the adapter's own code raised TypeError")
+    assert own["example"]["error"].startswith("step 0 (add): the input mapper's own code raised TypeError")
     assert "suspected_bugs" not in own
     dropped = errors['"drop"']
     assert dropped["example"]["error"] == "step 0 (add): ConnectionError: the target dropped the connection"
@@ -485,11 +487,11 @@ def test_a_failure_of_the_adapters_own_code_is_no_suspected_bug(project, tmp_pat
 def test_a_reset_that_fails_while_fuzzing_makes_no_suspected_bug(project, tmp_path):
     # Learn a target, let its worker die at every reset and fuzz it: no input was sent, so nothing could be replayed.
     target = Target(random.Random(0), tmp_path, max_states=3)
-    project.set_input_adapter(tmp_path / "base.py")
+    project.set_input_mapper(tmp_path / "base.py")
     project.set_output_mapper(tmp_path / "plain.py")
     project.set_partition(project.input_abstraction().split("send", None), reason="one class per input")
     assert wait_experiment(ExperimentRegistry(project).start(walks_per_state=5))["status"] == "done"
-    target.switch("adapter", "exits 0")
+    target.switch("input_mapper", "exits 0")
     (report,) = call_tools(project, [("fuzz_values", {"values": {"kind": ["z"]}, "mutations": []})])
     assert "exited during 'reset'" in report.structured_content["errors"][0]["example"]["error"]
     assert project.suspected_bugs.all() == []
@@ -510,14 +512,14 @@ def fuzz_every_state(project, experiment, **arguments):
 
 
 def learned(project, folder, source, *, split):
-    """Learn an adapter whose observations are its symbols, with one input split by class.
+    """Learn an input mapper whose observations are its symbols, with one input split by class.
 
     :return: The finished experiment.
     """
     (folder / "target.py").write_text(textwrap.dedent(source))
-    (folder / "mapper.py").write_text("def abstract(raw): return raw\n")
-    project.set_input_adapter(folder / "target.py")
-    project.set_output_mapper(folder / "mapper.py")
+    (folder / "output_mapper.py").write_text("def abstract(raw): return raw\n")
+    project.set_input_mapper(folder / "target.py")
+    project.set_output_mapper(folder / "output_mapper.py")
     if split:
         project.set_partition(project.input_abstraction().split(split, None), reason="the classes differ")
     experiment = ExperimentRegistry(project).start(walks_per_state=10)
@@ -529,9 +531,9 @@ def test_a_value_treated_like_another_class_is_one_suspected_bug(project, tmp_pa
     # A box takes small numbers and refuses big ones, open or closed. Send an overflowing number from both states, one
     # per call: that it is treated like a big one is one behaviour, whose suspected bug lists the queries of both.
     experiment = learned(project, tmp_path, """
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Box(Adapter):
+        class Box(InputMapper):
             def reset(self):
                 self.open = False
 
@@ -569,9 +571,9 @@ def test_every_suffix_is_sent_after_a_deviation(project, tmp_path):
     # The target answers a long text otherwise at once, and crashes at save only after it. The first suffix shows the
     # deviation; the crash behind the second is found all the same, by the same test.
     experiment = learned(project, tmp_path, """
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Note(Adapter):
+        class Note(InputMapper):
             def reset(self):
                 self.text = ""
 
@@ -605,9 +607,9 @@ def test_a_deviation_that_only_several_suffixes_show_is_saved(project, tmp_path)
     # A value answers one suffix like the first class and another like the second, so no class is right about both.
     # The suspected bug has both queries, and sending it again sends both.
     experiment = learned(project, tmp_path, """
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class File(Adapter):
+        class File(InputMapper):
             def reset(self):
                 self.kind = None
 
@@ -642,9 +644,9 @@ def test_another_class_shows_also_when_another_suffix_crashes(project, tmp_path)
     # A value acts like the admin's name when it reads, and crashes the target when it saves. Both are suspected bugs:
     # the crash does not hide that the value has the admin's rights, whichever suffix comes first.
     experiment = learned(project, tmp_path, """
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class Rights(Adapter):
+        class Rights(InputMapper):
             def reset(self):
                 self.name = ""
 

@@ -47,9 +47,9 @@ class Session:
         result = await self.client.call_tool(tool, arguments)
         return result.content[0].text if result.is_error else result.structured_content
 
-    async def load(self, box="box", mapper="fine"):
-        await self.call("set_input_adapter", path=str(INNER / f"{box}.py"), config={"dir": str(self.world)})
-        await self.call("set_output_mapper", path=str(INNER / f"{mapper}.py"))
+    async def load(self, box="box", output_mapper="fine"):
+        await self.call("set_input_mapper", path=str(INNER / f"{box}.py"), config={"dir": str(self.world)})
+        await self.call("set_output_mapper", path=str(INNER / f"{output_mapper}.py"))
 
     async def learn(self, **arguments):
         """:return: The status that the experiment ends with."""
@@ -90,17 +90,23 @@ async def failed_replay():
              matches=result["matches"], seen=result["seen"], next=result["next"][:125])
 
 
-async def two_mappers():
+async def two_output_mappers():
     async with Session() as s:
         await s.load()
         first = await s.learn(alphabet=BOX)
         await s.load("box2", "coarse")
         second = await s.learn(alphabet=BOX)
         result = await s.call("compare_models", experiment_ids=[first["experiment_id"], second["experiment_id"]])
-        show("3. compare_models on two equal boxes, learned with different mappers", equivalent=result["equivalent"],
-             different_mappers=list(result.get("different_mappers", {}).values()),
-             places=[place.get("suspected_bug") or place["not_confirmed"]
-                     for group in result["found"] for place in group["places"]])
+        show(
+            "3. compare_models on two equal boxes, learned with different output mappers",
+            equivalent=result["equivalent"],
+            different_output_mappers=list(result.get("different_output_mappers", {}).values()),
+            places=[
+                place.get("suspected_bug") or place["not_confirmed"]
+                for group in result["found"]
+                for place in group["places"]
+            ],
+        )
 
 
 async def lost_after_restart():
@@ -169,8 +175,16 @@ async def lost_answers():
 
 async def main():
     started = time.monotonic()
-    for finding in (failed_probe, failed_replay, two_mappers, lost_after_restart, outdated_check, outdated_learning,
-                    forgotten_limit, lost_answers):
+    for finding in (
+        failed_probe,
+        failed_replay,
+        two_output_mappers,
+        lost_after_restart,
+        outdated_check,
+        outdated_learning,
+        forgotten_limit,
+        lost_answers,
+    ):
         await finding()
     print(f"\n{time.monotonic() - started:.0f} s")
 

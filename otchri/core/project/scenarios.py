@@ -15,7 +15,7 @@ def in_groups(stored: list[dict[str, Any]], abstraction: InputAbstraction, *, fo
     :param stored: Saved scenarios, each with the parameter classes of every step.
     :param abstraction: The current input groups.
     :param for_learning: Whether to include a test word that preserves concrete class choices.
-    :return: The words with their rationales, without the scenarios that the adapter version cannot run.
+    :return: The words with their rationales, without the scenarios that the input mapper version cannot run.
     """
     out = []
     for scenario in stored:

@@ -1,1 +1,1 @@
-"""Project state: trace store, observation tree, adapter/mapper management, budgets."""
+"""Project state: trace store, observation tree, input_mapper/output_mapper management, budgets."""

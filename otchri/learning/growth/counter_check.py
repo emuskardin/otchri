@@ -400,8 +400,8 @@ class _Check:
                 f"after {seg} k times and {pop} k times the system behaves as before, for every k tried "
                 f"(1..{self.balanced['tried']}). This suggests nesting or a stack with no bound in the tested range.",
                 f"Either drop the nesting (leave {sorted(set(seg))} or {sorted(set(pop))} out of the alphabet), or "
-                f"bound the depth. {_bound_option(seg, pop)}The adapter can track the depth and skip inputs that "
-                "would exceed the chosen limit. Then set_input_adapter and start_learning again.")
+                f"bound the depth. {_bound_option(seg, pop)}The input mapper can track the depth and skip inputs that "
+                "would exceed the chosen limit. Then set_input_mapper and start_learning again.")
 
     def _counter(self) -> tuple[str, str, str]:
         """:return: The conclusion for a count that nothing takes back."""
@@ -412,10 +412,10 @@ class _Check:
                 f"with no bound in the tested range ({what}; the count is {self.fields['symbols']} in the output "
                 "symbols).",
                 f"Either drop the behaviour that counts (leave {sorted(set(self.segment))} out of the alphabet, or "
-                "change how the adapter concretizes them so repeating them changes nothing), or bound it. "
+                "change how the input mapper concretizes them so repeating them changes nothing), or bound it. "
                 f"{_bound_option(self.segment, self.undone_by)}"
-                f"A count of observed values ({what}) can be bounded in the adapter. Track the count, skip inputs "
-                "that would exceed the chosen limit, then set_input_adapter and start_learning again.")
+                f"A count of observed values ({what}) can be bounded in the input mapper. Track the count, skip inputs "
+                "that would exceed the chosen limit, then set_input_mapper and start_learning again.")
 
 
 def _bound_option(up: list[str], down: list[str] | None) -> str:

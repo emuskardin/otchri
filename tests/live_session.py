@@ -10,7 +10,7 @@ from typing import Any
 from otchri.core.project.project import Project
 
 # what a tool error starts with when the server means it; anything else is a crash inside a tool
-MEANT_ERRORS = ("NoAdapter", "NoMapper", "BudgetExceeded", "AdapterError", "AdapterTimeout", "ValueError",
+MEANT_ERRORS = ("NoInputMapper", "NoOutputMapper", "BudgetExceeded", "WorkerError", "WorkerTimeout", "ValueError",
                 "FileNotFoundError")
 LOGGED = 300  # characters of a call in a failure message: proposed scenarios are long
 
@@ -121,17 +121,17 @@ class LiveSession:
         :return: One entry per part of the state, under the names that CHANGES uses.
         """
         parts = {}
-        for section in ("adapters", "experiments", "budget", "suspected_bugs"):
+        for section in ("input_mappers", "experiments", "budget", "suspected_bugs"):
             parts[section] = (await self._ask("project_summary", {"section": section, "limit": 10_000})).data[section]
         overview = (await self._ask("project_summary", {})).data
         assert len(overview["experiments"]) == len(parts["experiments"])
         assert sum(overview.get("suspected_bugs", {}).values()) == len(parts["suspected_bugs"])
         self.used = parts["budget"]["used"]
-        self.files = {a["id"]: Path(a["origin"]).name for a in parts["adapters"]}  # file names by adapter ID
+        self.files = {a["id"]: Path(a["origin"]).name for a in parts["input_mappers"]}  # file names by input mapper ID
         return {
-            "adapter": overview["current_adapter"],
-            "versions": {a["id"]: a["inherits"] for a in parts["adapters"]},
-            "mapper": overview["mapper"] and overview["mapper"]["id"],
+            "input_mapper": overview["current_input_mapper"],
+            "versions": {a["id"]: a["inherits"] for a in parts["input_mappers"]},
+            "output_mapper": overview["output_mapper"] and overview["output_mapper"]["id"],
             "groups": (await self._ask("input_partitioning", {})).data["groups"],
             "inputs": overview["inputs"],
             "scenarios": overview["scenarios"],
@@ -142,17 +142,19 @@ class LiveSession:
         }
 
     async def evidence(self):
-        """The usable traces and what they say under the current mapper: cached in memory, saved in the project."""
-        adapters = (await self._ask("project_summary", {"section": "adapters"})).data["adapters"]
+        """The usable traces and what they say under the current output mapper: cached in memory, saved in the
+        project."""
+        input_mappers = (await self._ask("project_summary", {"section": "input_mappers"})).data["input_mappers"]
         seen = await self._ask("observations", {"top": None})
-        # a mapper that fails names the observation by its place in the batch it was sent, which depends on the cache
-        return {a["id"]: a["traces"] for a in adapters}, re.sub(r"raw #\d+", "raw", seen.text)
+        # an output mapper that fails names the observation by its place in the batch it was sent, which depends on the
+        # cache
+        return {a["id"]: a["traces"] for a in input_mappers}, re.sub(r"raw #\d+", "raw", seen.text)
 
 
 # the parts of the state each tool may change; every other tool, and every call that ends in an error, changes none
 CHANGES = {
-    "set_input_adapter": {"adapter", "versions", "groups", "inputs", "scenarios"},
-    "set_output_mapper": {"mapper"},
+    "set_input_mapper": {"input_mapper", "versions", "groups", "inputs", "scenarios"},
+    "set_output_mapper": {"output_mapper"},
     "input_partitioning": {"groups", "inputs"},
     "propose_scenarios": {"scenarios"},
     "set_budget": {"limits"},
@@ -161,7 +163,7 @@ CHANGES = {
     "fuzz_values": {"suspected_bugs"},
     "compare_models": {"suspected_bugs"},
     "judge_suspected_bug": {"suspected_bugs"},
-    "start_learning": {"experiments", "suspected_bugs", "adapter", "versions", "groups", "inputs", "scenarios"},
+    "start_learning": {"experiments", "suspected_bugs", "input_mapper", "versions", "groups", "inputs", "scenarios"},
 }
 
 

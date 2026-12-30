@@ -11,7 +11,7 @@ real system. A query is filtered (inputs not taken are left out), the rest is an
 and BOUNDED is put back in place. Evidence from earlier experiments, bounded or not, answers bounded queries as before.
 
 Bounds count inputs, so they suit plain counters and stacks. A count that depends on observed values (a term, a
-lag between two parties) is bounded in the adapter instead, which knows those values.
+lag between two parties) is bounded in the input mapper instead, which knows those values.
 """
 
 from __future__ import annotations

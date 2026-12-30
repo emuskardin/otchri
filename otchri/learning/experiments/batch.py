@@ -1,4 +1,5 @@
-"""Several experiments, one after another: the same feature learned on several adapters, or several models verified."""
+"""Several experiments, one after another: the same feature learned on several input mappers, or several models
+verified."""
 
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ class Batch(ABC):
                  params: dict[str, Any]):
         """Create a batch, not started.
 
-        :param project: Project whose adapter the batch loads, one after another.
+        :param project: Project whose input mapper the batch loads, one after another.
         :param start: Starts a child experiment, with the target already reserved.
         :param items: What each experiment is for, in order. The batch adds its ``experiment``.
         :param params: Options shared by the child experiments.
@@ -85,7 +86,7 @@ class Batch(ABC):
             except Exception as exc:  # a batch thread must always end with a status
                 self.error = f"{self._name(item)}: {type(exc).__name__}: {exc}"
                 return "failed"
-            if self.stop_event.is_set():  # stopped while the adapter loaded
+            if self.stop_event.is_set():  # stopped while the input mapper loaded
                 experiment.stop_event.set()
             experiment.thread.join()
             self.error = self._why_stop(experiment)
@@ -131,42 +132,43 @@ class Batch(ABC):
         return out
 
 
-class AdapterBatch(Batch):
-    """The same feature learned on several adapters (implementations, configurations): each adapter is loaded, then
+class InputMapperBatch(Batch):
+    """The same feature learned on several input mappers (implementations, configurations): each input mapper is
+    loaded, then
     learned with the same parameters. An experiment that does not finish (it needs refinement, or fails) ends the batch,
     since its abstraction likely needs work on the others too."""
 
-    def __init__(self, project: Project, start: Callable[..., Experiment], adapters: list[dict[str, Any]],
+    def __init__(self, project: Project, start: Callable[..., Experiment], input_mappers: list[dict[str, Any]],
                  params: dict[str, Any]):
         """:param project: See Batch.
-        :param start: Starts learning on the loaded adapter.
-        :param adapters: Ordered adapter paths, configurations, and optional inheritance references.
+        :param start: Starts learning on the loaded input mapper.
+        :param input_mappers: Ordered input mapper paths, configurations, and optional inheritance references.
         :param params: Learning options shared by the child experiments."""
-        super().__init__(project, start, [{"adapter": adapter} for adapter in adapters], params)
+        super().__init__(project, start, [{"input_mapper": input_mapper} for input_mapper in input_mappers], params)
 
     def _start_item(self, item: dict[str, Any]) -> Experiment:
-        spec = item["adapter"]
-        loaded = self.project.set_input_adapter(spec["path"], spec.get("config"), same_as=spec.get("same_as"))
-        item["adapter_id"] = loaded["adapter_id"]
+        spec = item["input_mapper"]
+        loaded = self.project.set_input_mapper(spec["path"], spec.get("config"), same_as=spec.get("same_as"))
+        item["input_mapper_id"] = loaded["input_mapper_id"]
         if "same_as" in loaded:
             item["same_as"] = {k: v for k, v in loaded["same_as"].items() if k in ("ok", "reason")}
         return self.start(**self.params)
 
     def _name(self, item: dict[str, Any]) -> str:
-        return item["adapter"]["path"]
+        return item["input_mapper"]["path"]
 
     def _why_stop(self, experiment: Experiment) -> str | None:
         if experiment.status in ("done", "time_limit"):
             return None
-        return f"{experiment.id} ended {experiment.status!r}; the adapters after it were not learned"
+        return f"{experiment.id} ended {experiment.status!r}; the input mappers after it were not learned"
 
     def _row(self, item: dict[str, Any]) -> dict[str, Any]:
-        spec = item["adapter"]
-        row: dict[str, Any] = {"adapter": Path(spec["path"]).name}
+        spec = item["input_mapper"]
+        row: dict[str, Any] = {"input_mapper": Path(spec["path"]).name}
         if spec.get("config"):
             row["config"] = spec["config"]
-        if "adapter_id" in item and "experiment" not in item:
-            row["adapter_id"] = item["adapter_id"]
+        if "input_mapper_id" in item and "experiment" not in item:
+            row["input_mapper_id"] = item["input_mapper_id"]
         if "same_as" in item:
             row["same_as"] = item["same_as"]
         return row
@@ -176,24 +178,26 @@ class AdapterBatch(Batch):
 
 
 class VerifyBatch(Batch):
-    """The models of several finished experiments, each verified on the adapter version it was learned with. A refuted
+    """The models of several finished experiments, each verified on the input mapper version it was learned with. A
+    refuted
     one says nothing about the others, so the batch goes on after it. It ends at one that was stopped, by a call or
     because the budget is used up."""
 
     def __init__(self, project: Project, start: Callable[..., Experiment], experiment_ids: list[str],
                  params: dict[str, Any]):
         """:param project: See Batch.
-        :param start: Loads the adapter version of the experiment ``verify`` and starts verifying its model.
-        :param experiment_ids: The experiments, those of one adapter version together.
+        :param start: Loads the input mapper version of the experiment ``verify`` and starts verifying its model.
+        :param experiment_ids: The experiments, those of one input mapper version together.
         :param params: Options shared by the child experiments."""
         super().__init__(project, start, [{"verify": experiment_id} for experiment_id in experiment_ids], params)
-        self.adapter_before = project.adapter_id
+        self.input_mapper_before = project.input_mapper_id
 
     def brief(self) -> dict[str, Any]:
-        """:return: As for any batch, with ``adapter_loaded`` when it ended with another adapter version than before."""
+        """:return: As for any batch, with ``input_mapper_loaded`` when it ended with another input mapper version
+        than before."""
         out = super().brief()
-        if self.status != "running" and (loaded := self.project.loaded_instead_of(self.adapter_before)):
-            out["adapter_loaded"] = loaded
+        if self.status != "running" and (loaded := self.project.loaded_instead_of(self.input_mapper_before)):
+            out["input_mapper_loaded"] = loaded
         return out
 
     def _start_item(self, item: dict[str, Any]) -> Experiment:

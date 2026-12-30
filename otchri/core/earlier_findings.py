@@ -94,9 +94,9 @@ def _query(store: TraceStore, expected: dict[str, Any]) -> dict[str, Any]:
     """:return: A candidate's expected query, with the groups its word uses instead of the whole partition."""
     query = dict(expected)
     partition = query.pop("input_partition", None)
-    adapter = store.adapter(expected["adapter_id"])
-    if adapter is not None and partition is not None:
-        inputs = InputAbstraction(adapter["inputs"], adapter["params"], partition)
-        with suppress(ValueError):  # groups that do not fit the adapter: the query keeps its concrete steps
+    input_mapper = store.input_mapper(expected["input_mapper_id"])
+    if input_mapper is not None and partition is not None:
+        inputs = InputAbstraction(input_mapper["inputs"], input_mapper["params"], partition)
+        with suppress(ValueError):  # groups that do not fit the input mapper: the query keeps its concrete steps
             query["groups"] = inputs.groups_in(expected["word"])
     return query

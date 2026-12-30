@@ -55,7 +55,7 @@ class ConflictDiagnosis:
         report = self._replayed(stop.conflict)
         if stop.detail.get("stored"):
             report["before_first_query"] = (
-                f"The stored traces already had {stop.detail['stored']} conflict(s) under this mapper and "
+                f"The stored traces already had {stop.detail['stored']} conflict(s) under this output mapper and "
                 "input groups (set_output_mapper and input_partitioning list them as `conflicts`). The learner "
                 "stopped before sending a membership or equivalence query. Change the abstraction as `next` "
                 "says to re-abstract the stored traces.")

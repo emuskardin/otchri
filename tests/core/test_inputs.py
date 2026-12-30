@@ -159,7 +159,7 @@ def test_group_specs():
         ab.split("put", {"all": [{"qty": "huge"}]})
 
 
-def test_a_partition_is_fitted_to_another_adapter_version():
+def test_a_partition_is_fitted_to_another_input_mapper_version():
     # Groups saved under one version fit another: classes it lacks leave their group, new classes get their own
     # group, and groups that cannot be fitted make the action coarse again.
     partition = _ab().split("put", OK_BAD)

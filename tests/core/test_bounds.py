@@ -1,9 +1,9 @@
-"""Input bounds, output accounting, and trace reuse across adapter versions."""
+"""Input bounds, output accounting, and trace reuse across input mapper versions."""
 
 from __future__ import annotations
 
 import pytest
-from conftest import COUNTER_ADAPTER, FIXTURES, MAPPER, load_counter, wait_experiment
+from conftest import COUNTER_INPUT_MAPPER, FIXTURES, OUTPUT_MAPPER, load_counter, wait_experiment
 
 from otchri.analysis import model as analysis
 from otchri.core.bounds import BOUNDED, Bounds
@@ -12,9 +12,9 @@ from otchri.learning.system.sul import RecordingSUL
 
 PUSH_POP = [{"up": ["inc"], "down": ["dec"], "max": 3}]
 SINGLE_INCREMENT = [{"up": ["inc"], "max": 1}]
-REUSABLE_COUNTER_ADAPTER = FIXTURES / "reusable_counter_adapter.py"
+REUSABLE_COUNTER_INPUT_MAPPER = FIXTURES / "reusable_counter_input_mapper.py"
 CAPPED_COUNTER_CONFIG = {"limit": 2, "expose_count": True}
-TAKEN_MAPPER = """\
+TAKEN_OUTPUT_MAPPER = """\
 def abstract(raw):
     if raw.get("taken") is False:
         return "-"
@@ -125,8 +125,8 @@ def test_bounds_are_validated_before_the_experiment_starts(counter):
 
 def test_evidence_beyond_the_bound_does_not_count_toward_the_output_budget(project, tmp_path):
     # An older query exposes ten counts, while the bounded model needs only 0–2 and the skip output.
-    count_mapper = "def abstract(raw):\n    return str(raw['n'])\n"
-    load_counter(project, tmp_path, expose_count=True, mapper=count_mapper)
+    count_output_mapper = "def abstract(raw):\n    return str(raw['n'])\n"
+    load_counter(project, tmp_path, expose_count=True, output_mapper=count_output_mapper)
     old_query = project.query_sul(["inc"] * 10)
     bounds = [{"up": ["inc"], "down": ["dec"], "max": 2}]
 
@@ -140,7 +140,7 @@ def test_evidence_beyond_the_bound_does_not_count_toward_the_output_budget(proje
 @pytest.fixture
 def counter_traces(project, tmp_path):
     """Seed one trace that crosses the future cap and one that stays below it."""
-    load_counter(project, tmp_path, expose_count=True, mapper=TAKEN_MAPPER)
+    load_counter(project, tmp_path, expose_count=True, output_mapper=TAKEN_OUTPUT_MAPPER)
     deep_query = project.query_sul(["inc"] * 4)
     shallow_query = project.query_sul(["inc", "dec"])
     return deep_query["query_id"], shallow_query["query_id"]
@@ -149,21 +149,26 @@ def counter_traces(project, tmp_path):
 def test_reusable_prefix_keeps_traces_up_to_the_bound(project, counter_traces):
     # Full replay finds the changed increment; prefix replay retains exactly the valid evidence.
     deep_query_id, shallow_query_id = counter_traces
-    previous_id = project.adapter_id
-    original = {trace.query_id: trace for trace in project.store.traces(previous_id, mapper=project.mapper_id)}
+    previous_id = project.input_mapper_id
+    original = {
+        trace.query_id: trace for trace in project.store.traces(previous_id, output_mapper=project.output_mapper_id)
+    }
 
-    plain = project.set_input_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)["same_as"]
+    plain = project.set_input_mapper(COUNTER_INPUT_MAPPER, CAPPED_COUNTER_CONFIG, same_as=previous_id)["same_as"]
     assert plain["ok"] is False
     assert plain["old_query"] == deep_query_id
     assert plain["step"] == 2
 
-    loaded = project.set_input_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=previous_id)
+    loaded = project.set_input_mapper(REUSABLE_COUNTER_INPUT_MAPPER, CAPPED_COUNTER_CONFIG, same_as=previous_id)
     reuse = loaded["same_as"]
 
     assert reuse["ok"], reuse
     assert reuse["inherited_traces"] == 2
     assert reuse["cut_by_reusable_prefix"] == 1
-    traces = {trace.query_id: trace for trace in project.store.traces(loaded["adapter_id"], mapper=project.mapper_id)}
+    traces = {
+        trace.query_id: trace
+        for trace in project.store.traces(loaded["input_mapper_id"], output_mapper=project.output_mapper_id)
+    }
     deep = traces[deep_query_id]
     assert deep.actions == ("inc", "inc")
     assert deep.raws == original[deep_query_id].raws[:2]
@@ -190,7 +195,7 @@ def test_cached_blocked_input_counts_as_an_extra_output(counter):
 
 
 def test_cached_terminal_and_bounded_answers_have_separate_counters(project, tmp_path):
-    load_counter(project, tmp_path, mapper=MAPPER + "\nTERMINAL = {'ok'}\n")
+    load_counter(project, tmp_path, output_mapper=OUTPUT_MAPPER + "\nTERMINAL = {'ok'}\n")
     project.query_sul(["inc"])
     experiments = ExperimentRegistry(project)
     source = experiments.start(alphabet=["inc"], bounds=SINGLE_INCREMENT, walks_per_state=0)
@@ -207,7 +212,7 @@ def test_cached_terminal_and_bounded_answers_have_separate_counters(project, tmp
 
 def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(project, tmp_path):
     # A skipped input after an absorbing output does not consume another output slot.
-    load_counter(project, tmp_path, mapper=MAPPER + "\nTERMINAL = {'ok'}\n")
+    load_counter(project, tmp_path, output_mapper=OUTPUT_MAPPER + "\nTERMINAL = {'ok'}\n")
     project.query_sul(["inc"])
 
     experiment = ExperimentRegistry(project).start(alphabet=["inc"], bounds=SINGLE_INCREMENT, max_outputs=1)
@@ -221,13 +226,18 @@ def test_cached_terminal_output_needs_no_budget_for_an_unseen_bounded_output(pro
 def test_a_cut_is_passed_down_to_later_versions(project, counter_traces):
     # A later revision inherits the same truncated run even without a prefix hook of its own.
     deep_query_id, _ = counter_traces
-    bounded = project.set_input_adapter(REUSABLE_COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=project.adapter_id)
+    bounded = project.set_input_mapper(
+        REUSABLE_COUNTER_INPUT_MAPPER, CAPPED_COUNTER_CONFIG, same_as=project.input_mapper_id
+    )
     assert bounded["same_as"]["cut_by_reusable_prefix"] == 1
-    bounded_id = bounded["adapter_id"]
+    bounded_id = bounded["input_mapper_id"]
 
-    later = project.set_input_adapter(COUNTER_ADAPTER, CAPPED_COUNTER_CONFIG, same_as=bounded_id)
+    later = project.set_input_mapper(COUNTER_INPUT_MAPPER, CAPPED_COUNTER_CONFIG, same_as=bounded_id)
 
     assert later["same_as"]["ok"], later
-    traces = {trace.query_id: trace for trace in project.store.traces(later["adapter_id"], mapper=project.mapper_id)}
+    traces = {
+        trace.query_id: trace
+        for trace in project.store.traces(later["input_mapper_id"], output_mapper=project.output_mapper_id)
+    }
     assert traces[deep_query_id].actions == ("inc", "inc")
     assert [raw["n"] for raw in traces[deep_query_id].raws] == [1, 2]

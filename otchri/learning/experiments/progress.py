@@ -46,7 +46,7 @@ def _growth_warning(segment: list[str], tails: list[int], rounds: int) -> str:
             f"finite model and keeps adding states. diagnose_growth(experiment_id, segment={segment}) confirms "
             "the count on the system and names any raw field that tracks it. Leave the counting inputs out, or "
             "bound the count with start_learning(checks={'bounds': [...]}) when individual inputs determine"
-            " it, or in the adapter otherwise.")
+            " it, or in the input mapper otherwise.")
 
 
 def duration(seconds: float) -> str:
@@ -320,8 +320,8 @@ class ExperimentProgress(ExperimentRecord):
         if self.status in FINISHED and self.model:
             out |= self._after_learning(out)
         if self.status == "refuted":
-            loaded = self.params["adapter_id"] == self.project.adapter_id
-            first = "" if loaded else f"{self.project.call_to_load(self.params['adapter_id'])}, then "
+            loaded = self.params["input_mapper_id"] == self.project.input_mapper_id
+            first = "" if loaded else f"{self.project.call_to_load(self.params['input_mapper_id'])}, then "
             out["next_tools"] = [f"{first}start_learning(): the counterexample is stored, so learning again corrects "
                                  f"the model of {self.params['verify']}. {TARGET_CHANGED}"]
         if self.error:

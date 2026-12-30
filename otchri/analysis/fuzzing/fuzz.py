@@ -57,7 +57,7 @@ def fuzz(project: Any, model: dict[str, Any], *, experiment_id: str, bounds: Bou
          max_queries: int = 100, confirm: bool = True, seed: int = 0, limit: int = 10) -> dict[str, Any]:
     """Fuzz parameter values from the states of a learned model and report what the model does not predict.
 
-    :param project: Project whose adapter and mapper run the tests.
+    :param project: Project whose input mapper and output mapper run the tests.
     :param model: The learned model.
     :param experiment_id: The model's experiment, for the report.
     :param bounds: The model's learning bounds, applied to each episode.
@@ -86,8 +86,20 @@ def fuzz(project: Any, model: dict[str, Any], *, experiment_id: str, bounds: Bou
     ab = project.input_abstraction()
     terminal = project.terminal_outputs()
     # A numeric cursor refers to the plan made with the original class samples. Episode samples can still be fresh.
-    parameters = (experiment_id, project.adapter_id, project.mapper_id, model, ab.partition, sorted(terminal),
-                  inputs, states, mutations, values, words, seed)
+    parameters = (
+        experiment_id,
+        project.input_mapper_id,
+        project.output_mapper_id,
+        model,
+        ab.partition,
+        sorted(terminal),
+        inputs,
+        states,
+        mutations,
+        values,
+        words,
+        seed,
+    )
     if bounds:
         parameters += (bounds.specs,)
     plan_key = "fuzz_plan:" + sha256(spelling(parameters).encode()).hexdigest()

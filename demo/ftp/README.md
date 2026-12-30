@@ -63,10 +63,10 @@ The agent looks for state that a later command should not see, and compares the 
 
 The run (2026-12-16/17) was stopped before its last features, which combine pending state with a change of identity. Bug 5
 came from the models, and bugs 6 and 7 from replaying scenarios that the agent had proposed. Bugs 1 to 4 were found first in
-an earlier run, whose adapter and models are not kept; this run found 1, 2 and 4 again. The `data_port` and `data_epsv`
+an earlier run, whose input mapper and models are not kept; this run found 1, 2 and 4 again. The `data_port` and `data_epsv`
 models of ftpserverlib were learned again on 2026-12-24, since its active mode had failed in the run: it used port 20, which
 needs root.
 
-[task.md](task.md), [ftp_adapter.py](ftp_adapter.py) and [ftp_mapper.py](ftp_mapper.py) belong to this run (the task
+[task.md](task.md), [ftp_input_mapper.py](ftp_input_mapper.py) and [ftp_output_mapper.py](ftp_output_mapper.py) belong to this run (the task
 now leaves out ftpserverlib), and [learned_models/](learned_models) has its nine models.
 [servers.py](servers.py) starts pyftpdlib or Twisted.

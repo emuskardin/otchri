@@ -10,16 +10,16 @@ import random
 import sys
 import time
 
-import outer_mapper as mapper
+import outer_output_mapper as output_mapper
 from features import FEATURES
-from outer_adapter import Outer
+from outer_input_mapper import Outer
 
-from otchri.adapter import collect_actions
+from otchri.input_mapper import collect_actions
 
 NEEDS_STDIO = {"start", "start_batch", "start_verify", "stop", "finish", "kill"}
 JUDGING = ("bug1", "bug2", "intended1", "join12", "join21", "join_both", "by_hand")
 CHECKING = ("check", "check_never", "check_absent", "same", "same_diff", "compare", "suspicious")
-# the parts of the mapper's state that a group of inputs may change
+# the parts of the output mapper's state that a group of inputs may change
 MAY_CHANGE = {
     ("map_fine", "map_coarse", "map_bad", "map_term"): {"map", "conf"},
     ("split", "split_ok", "merge", "merge_clash", "merge_all"): {"groups", "conf"},
@@ -35,12 +35,12 @@ def broken_rules(name, raw):
     """What a step broke.
 
     :param name: The input.
-    :param raw: The adapter's observation.
+    :param raw: The input mapper's observation.
     :return: One line per broken rule.
     """
-    reply, before, after = raw["reply"], mapper.digest(raw["before"]), mapper.digest(raw["after"])
-    broken = mapper.flags(raw)
-    if mapper.reply(raw).startswith("CRASH") or "PROTOCOL" in reply["text"]:
+    reply, before, after = raw["reply"], output_mapper.digest(raw["before"]), output_mapper.digest(raw["after"])
+    broken = output_mapper.flags(raw)
+    if output_mapper.reply(raw).startswith("CRASH") or "PROTOCOL" in reply["text"]:
         broken.append(f"crash: {reply['text'][:300]}")
     running = "running" in before["exps"]
     changed = {part for part in after if after[part] != before[part]} - {"world"}
@@ -69,18 +69,18 @@ def main():
     if seed % 2:
         config["prepare"] = []
     names = [name for name in sorted(collect_actions(Outer)) if stdio or name not in NEEDS_STDIO]
-    adapter = Outer(config)
-    adapter.setup()
+    input_mapper = Outer(config)
+    input_mapper.setup()
     steps, shortest = 0, {}
     end = time.monotonic() + seconds
     try:
         while time.monotonic() < end:
-            adapter.reset()
+            input_mapper.reset()
             first = ["load_a", "map_fine", rng.choice(["learn_box", "learn_all", "split"])] if seed % 2 else []
             word = []
             for name in first + rng.choices(names, k=14):
                 word.append(name)
-                raw = getattr(adapter, name)()
+                raw = getattr(input_mapper, name)()
                 steps += 1
                 if raw.get("bounded"):
                     continue
@@ -88,7 +88,7 @@ def main():
                     if len(word) < len(shortest.get((name, rule), [None] * 100)):
                         shortest[name, rule] = list(word)
     finally:
-        adapter.teardown()
+        input_mapper.teardown()
     print(f"seed {seed}: {steps} steps, {len(shortest)} broken rules")
     for (name, rule), word in shortest.items():
         print(f"  {name}: {rule}\n    {' '.join(word)}")

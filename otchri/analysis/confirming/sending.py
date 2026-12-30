@@ -1,13 +1,13 @@
-"""Send the queries of suspected bugs to the system, with the adapter and mapper version they belong to."""
+"""Send the queries of suspected bugs to the system, with the input mapper and output mapper version they belong to."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from otchri.adapter.host import MapperHost
 from otchri.core.inputs import InputAbstraction, concrete_name
 from otchri.core.project.project import Project
 from otchri.core.suspected_bugs import seen
+from otchri.input_mapper.host import OutputMapperHost
 
 
 def concrete_steps(project: Project, query: dict[str, Any]) -> list[list[Any]]:
@@ -19,8 +19,8 @@ def concrete_steps(project: Project, query: dict[str, Any]) -> list[list[Any]]:
     """
     if "steps" in query:
         return query["steps"]
-    adapter = project.store.adapter(query["adapter_id"])
-    ungrouped = InputAbstraction(adapter["inputs"], adapter["params"])
+    input_mapper = project.store.input_mapper(query["input_mapper_id"])
+    ungrouped = InputAbstraction(input_mapper["inputs"], input_mapper["params"])
     groups = query.get("groups", {})
     steps = []
     for name in query["word"]:
@@ -37,19 +37,19 @@ def spelled(query: dict[str, Any]) -> list[str]:
     return [concrete_name(action, classes) for action, classes in query["steps"]]
 
 
-def send(project: Project, mapper: MapperHost, query: dict[str, Any]) -> dict[str, Any]:
+def send(project: Project, output_mapper: OutputMapperHost, query: dict[str, Any]) -> dict[str, Any]:
     """Send a query once.
 
     :param project: The project.
-    :param mapper: The query's mapper.
+    :param output_mapper: The query's output mapper.
     :param query: Query with its concrete steps.
     :return: Query ID, raw and mapped outputs, any error, and whether the system answered as the query says.
     """
     steps = [(action, classes) for action, classes in query["steps"]]
     result = project.execute(steps, purpose="suspected_bug", values=query.get("values"),
-                             adapter_id=query["adapter_id"])
+                             input_mapper_id=query["input_mapper_id"])
     raws = [step["raw"] for step in result["steps"]]
-    observed = mapper.map(raws)
+    observed = output_mapper.map(raws)
     # a query that failed when it was saved has to fail again, after the same outputs
     fails_as_before = bool(result["error"]) == bool(query.get("error"))
     answer = {"query_id": result["query_id"], "observed": observed, "raw": raws,
@@ -75,22 +75,30 @@ def send_again(project: Project, bug_id: str) -> dict[str, Any]:
         observations.
     """
     bug = project.suspected_bugs.get(bug_id)
-    if not bug["queries"] or not all(query.get("mapper_id") for query in bug["queries"]):
+    if not bug["queries"] or not all(query.get("output_mapper_id") for query in bug["queries"]):
         raise ValueError(f"{bug_id} was recorded without the queries that show it: send its word with "
                          "query_sul(inputs=[...])")
     answers = []
     with project.target.access():
         for query in bug["queries"]:
             query["steps"] = concrete_steps(project, query)
-            with project.hosts.mapper_for(query["mapper_id"]) as mapper:
-                answers.append(send(project, mapper, query))
+            with project.hosts.output_mapper_for(query["output_mapper_id"]) as output_mapper:
+                answers.append(send(project, output_mapper, query))
     missed = [(query, answer) for query, answer in zip(bug["queries"], answers, strict=True) if not answer["matches"]]
     if missed and all(_failed_early(query, answer) for query, answer in missed):
         matches, updated = None, bug
     else:
         matches = not missed
         updated = project.suspected_bugs.sent_again(bug, [answer["query_id"] for answer in answers], matches)
-    queries = [{"adapter_id": query["adapter_id"], "word": query["word"], "expected": query["outputs"], **answer}
-               for query, answer in zip(bug["queries"], answers, strict=True)]
-    return {"suspected_bug": bug_id, "title": updated["title"], "category": updated["category"], "matches": matches,
-            "seen": seen(updated), "queries": queries}
+    queries = [
+        {"input_mapper_id": query["input_mapper_id"], "word": query["word"], "expected": query["outputs"], **answer}
+        for query, answer in zip(bug["queries"], answers, strict=True)
+    ]
+    return {
+        "suspected_bug": bug_id,
+        "title": updated["title"],
+        "category": updated["category"],
+        "matches": matches,
+        "seen": seen(updated),
+        "queries": queries,
+    }

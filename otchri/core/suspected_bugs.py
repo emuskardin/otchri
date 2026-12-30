@@ -1,6 +1,7 @@
 """Suspected bugs: behaviour that the system showed and that may be a bug, and how the agent judged it.
 
-A suspected bug lists the queries that show it. Each has the adapter and mapper version, the word, the concrete steps
+A suspected bug lists the queries that show it. Each has the input mapper and output mapper version, the word, the
+concrete steps
 and the outputs the system gave, so it can be sent again after the project has moved on.
 ``otchri.analysis.confirming.confirm`` sends the word a check found and saves a suspected bug only when the system
 answers as the check said.
@@ -10,7 +11,7 @@ The agent judges each one: it gives a category and a reason. One without a categ
 The same queries with the same outputs are one suspected bug. Whatever finds them again, a later experiment or another
 check, adds its experiments and queries to it, and the category stays. Another word is another suspected bug, also when
 it ends with the same input and output: only the agent decides that two show the same bug (``same_as``). A new one with
-the word of earlier ones but other outputs, or on another adapter version, names them in ``same_word_as``.
+the word of earlier ones but other outputs, or on another input mapper version, names them in ``same_word_as``.
 """
 
 from __future__ import annotations
@@ -37,13 +38,13 @@ def behaviour(queries: list[dict[str, Any]], effect: Any = None) -> str:
     :return: A key that is equal for the same behaviour.
     """
     if effect is not None:
-        return json.dumps([queries[0]["adapter_id"], queries[0]["mapper_id"], effect])
+        return json.dumps([queries[0]["input_mapper_id"], queries[0]["output_mapper_id"], effect])
     return json.dumps(sorted(_query_key(query) for query in queries))
 
 
 def _query_key(query: dict[str, Any]) -> str:
     """:return: A key that is equal for queries that ask the same and get the same answers."""
-    fields = ("adapter_id", "mapper_id", "word", "outputs", "suspicious_step", "values")
+    fields = ("input_mapper_id", "output_mapper_id", "word", "outputs", "suspicious_step", "values")
     key = {field: query.get(field) for field in fields}
     key["groups"] = query.get("groups") or {}
     key["fails"] = bool(query.get("error"))
@@ -51,7 +52,8 @@ def _query_key(query: dict[str, Any]) -> str:
 
 
 def last_steps(queries: list[dict[str, Any]]) -> set[str]:
-    """The last step of each query: the input and the output, on which adapter version and with which mapper.
+    """The last step of each query: the input and the output, on which input mapper version and with which output
+    mapper.
 
     :param queries: Queries of a suspected bug.
     :return: One key per different last step.
@@ -60,7 +62,7 @@ def last_steps(queries: list[dict[str, Any]]) -> set[str]:
     for query in queries:
         last_input = query["word"][-1] if query["word"] else None
         last_output = query["outputs"][-1] if query.get("outputs") else None
-        keys.add(json.dumps([query.get("adapter_id"), query.get("mapper_id"), last_input, last_output]))
+        keys.add(json.dumps([query.get("input_mapper_id"), query.get("output_mapper_id"), last_input, last_output]))
     return keys
 
 

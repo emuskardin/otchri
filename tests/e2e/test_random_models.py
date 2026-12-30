@@ -5,7 +5,7 @@ import re
 
 import pytest
 from live_session import LiveSession
-from random_target import MAPPERS, Machine, Target, difference, learned
+from random_target import OUTPUT_MAPPERS, Machine, Target, difference, learned
 from seeds import run_seeds
 
 TIMEOUT = 5  # seconds a worker may take to answer
@@ -20,16 +20,16 @@ class Case:
         self.rng = random.Random(seed)
         self.target = Target(self.rng, folder, max_states=6)
         self.session = LiveSession(folder / "project", timeout=TIMEOUT)
-        self.mapper = self.rng.choice(["plain.py", "upper.py", "merged.py"])
+        self.output_mapper = self.rng.choice(["plain.py", "upper.py", "merged.py"])
 
     def path(self, file):
         """:return: The path of a target file, as a tool takes it."""
         return str(self.target.folder / file)
 
     async def reference(self, file):
-        """The machine an adapter file serves, under the current input groups and the case's mapper.
+        """The machine an input mapper file serves, under the current input groups and the case's output mapper.
 
-        :param file: Adapter file name.
+        :param file: Input mapper file name.
         :return: The machine over the abstract inputs, every one of which sends one letter.
         """
         listed = await self.session.get("input_partitioning")
@@ -38,7 +38,7 @@ class Case:
             inputs[f"send[{group}]"] = self.target.letter("send", combos[0])
         if "send" in inputs:
             inputs["send"] = self.target.letter("send", {"kind": "a"})
-        return self.target.machine(file).seen_as(inputs, MAPPERS[self.mapper][1])
+        return self.target.machine(file).seen_as(inputs, OUTPUT_MAPPERS[self.output_mapper][1])
 
     async def split(self):
         """Split `send` so that each group sends one letter, unless all its classes do and it stays whole."""
@@ -63,9 +63,9 @@ class Case:
         return self.rng.choices(list(reference.table[reference.initial]), k=self.rng.randint(1, 8))
 
     async def learn(self, file):
-        """Learn the current adapter with tests that tell its machine from every other of its size.
+        """Learn the current input mapper with tests that tell its machine from every other of its size.
 
-        :param file: Adapter file name.
+        :param file: Input mapper file name.
         :return: The experiment ID, the learned machine and the reference.
         """
         reference = await self.reference(file)
@@ -85,7 +85,7 @@ class Case:
     async def disturb(self, file):
         """Do something before learning that must not change what is learned."""
         session, reference = self.session, await self.reference(file)
-        match self.rng.choice(["explore", "restart", "budget", "mapper", "revision"]):
+        match self.rng.choice(["explore", "restart", "budget", "output_mapper", "revision"]):
             case "explore":
                 await self.explore(reference)
             case "restart":
@@ -97,12 +97,12 @@ class Case:
                 used = (await session.get("project_summary", section="budget"))["budget"]
                 assert used["used"]["queries"] <= used["limits"]["max_queries"]
                 await session.get("set_budget", max_queries=None)
-            case "mapper":  # another level of outputs, and back
-                await session.get("set_output_mapper", path=self.path(self.rng.choice(list(MAPPERS))))
-                await session.get("set_output_mapper", path=self.path(self.mapper))
+            case "output_mapper":  # another level of outputs, and back
+                await session.get("set_output_mapper", path=self.path(self.rng.choice(list(OUTPUT_MAPPERS))))
+                await session.get("set_output_mapper", path=self.path(self.output_mapper))
             case "revision" if file == "base.py":
-                old = (await session.get("project_summary"))["current_adapter"]
-                loaded = await session.get("set_input_adapter", path=self.path("same.py"), same_as=old,
+                old = (await session.get("project_summary"))["current_input_mapper"]
+                loaded = await session.get("set_input_mapper", path=self.path("same.py"), same_as=old,
                                            validate=self.rng.random() < 0.5)
                 assert loaded["same_as"]["ok"], loaded["same_as"]
 
@@ -124,7 +124,7 @@ async def check_queries(case, experiment_id, model, reference):
     predicted = await session.get("query_model", kind="predict", experiment_id=experiment_id, inputs=word)
     assert [step["output"] for step in predicted["steps"]] == reference.outputs(word)
 
-    output = rng.choice(sorted(set(MAPPERS[case.mapper][1].values())))
+    output = rng.choice(sorted(set(OUTPUT_MAPPERS[case.output_mapper][1].values())))
     nearest = reference.shortest(lambda symbol: symbol == output)
     path = await session.get("query_model", kind="path", experiment_id=experiment_id, output=f"^{output}$", regex=True)
     assert (path["word"] and len(path["word"])) == nearest
@@ -162,7 +162,7 @@ async def check_histories(case, experiment_id, reference):
 async def check_suspicious(case, experiment_id, reference):
     """Take one output as the error: every state is found in which it comes with another state, or in which an input
     without it changes the state again when repeated."""
-    error = case.rng.choice(sorted(set(MAPPERS[case.mapper][1].values())))
+    error = case.rng.choice(sorted(set(OUTPUT_MAPPERS[case.output_mapper][1].values())))
     _, groups = await case.session.judge_all("check_model", kind="suspicious", experiment_id=experiment_id,
                                              error=f"^{error}$", limit=15)
     states, expected, found = reference.states(), set(), []
@@ -277,7 +277,7 @@ async def check_properties(case, experiment_id, reference):
     """Check a random property of each kind, a few places per call, and judge each violation."""
     session, rng = case.session, case.rng
     names = sorted(reference.table[reference.initial])
-    outputs = sorted(set(MAPPERS[case.mapper][1].values()))
+    outputs = sorted(set(OUTPUT_MAPPERS[case.output_mapper][1].values()))
 
     def event():
         name, output = re.escape(rng.choice(names)), rng.choice(outputs)
@@ -364,11 +364,12 @@ def judge_comparison(result, groups, reference, other):
 
 
 async def check_comparison(case, experiment_id, reference, file):
-    """Learn a second adapter and compare the two models as the reference machines compare: one that serves the other
+    """Learn a second input mapper and compare the two models as the reference machines compare: one that serves the
+    other
     machine, or one that serves the same machine with an input more or less. Judge every difference on the way."""
     session = case.session
     second = case.rng.choice(["other.py", "other.py", "wider.py" if file == "base.py" else "base.py"])
-    await session.get("set_input_adapter", path=case.path(second))
+    await session.get("set_input_mapper", path=case.path(second))
     other_id, _, other = await case.learn(second)
     result, groups = await session.judge_all("compare_models", experiment_ids=[experiment_id, other_id], limit=15)
     judge_comparison(result, groups, reference, other)
@@ -393,8 +394,8 @@ async def scenario(seed, folder):
     case = Case(seed, folder)
     async with case.session as session:
         file = case.rng.choice(["base.py", "wider.py"])
-        await session.get("set_input_adapter", path=case.path(file), validate=case.rng.random() < 0.5)
-        await session.get("set_output_mapper", path=case.path(case.mapper))
+        await session.get("set_input_mapper", path=case.path(file), validate=case.rng.random() < 0.5)
+        await session.get("set_output_mapper", path=case.path(case.output_mapper))
         await case.split()
         for _ in range(case.rng.randint(0, 3)):
             await case.disturb(file)

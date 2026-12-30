@@ -444,9 +444,9 @@ def timeline(events: list[dict], finals: dict[str, dict], experiment_feature: di
             last_states = d["states"]
     if card:
         frames.append(Frame(card=card, duration=2.8))
-    cur = Frame(phase="the agent reads the API description and writes an adapter", duration=0.6)
+    cur = Frame(phase="the agent reads the API description and writes an input mapper", duration=0.6)
     frames.append(cur)
-    mapper_n, adapter_n, learned = 0, 0, False
+    output_mapper_n, input_mapper_n, learned = 0, 0, False
 
     def push(**kw):
         nonlocal cur
@@ -490,13 +490,13 @@ def timeline(events: list[dict], finals: dict[str, dict], experiment_feature: di
                 else:
                     log(f"  ✗ {name}: {err}", RED, duration=1.2)
                 continue
-            if name in ("set_input_adapter", "load_adapter"):  # the second is its name in earlier recordings
-                adapter_n += 1
+            if name in ("set_input_mapper", "set_input_adapter", "load_adapter"):
+                input_mapper_n += 1
                 n = len(res["inputs"]) if isinstance(res, dict) else "?"
                 inputs = sorted(res["inputs"]) if isinstance(res, dict) else []
-                log(f"adapter v{adapter_n}  ·  {n} abstract inputs", BLUE, True,
-                    phase="the agent writes an adapter: abstract inputs → HTTP requests",
-                    info=[("abstract inputs (agent's adapter)", inputs)])
+                log(f"input mapper v{input_mapper_n}  ·  {n} abstract inputs", BLUE, True,
+                    phase="the agent writes an input mapper: abstract inputs → HTTP requests",
+                    info=[("abstract inputs (agent's input mapper)", inputs)])
             elif name == "validate_adapter":
                 ok = '"all_ok": true' in json.dumps(res)
                 log("  validate  ✓ every input works" if ok else "  validate  ✗ some inputs fail", GREEN if ok else RED)
@@ -507,16 +507,18 @@ def timeline(events: list[dict], finals: dict[str, dict], experiment_feature: di
                 if paths:
                     log(f"  volatile: {', '.join(paths[:4])}{'…' if len(paths) > 4 else ''}", MUTED)
             elif name in ("set_output_mapper", "set_mapper"):
-                mapper_n += 1
+                output_mapper_n += 1
                 if isinstance(res, dict) and "distinct_outputs" in res:
                     c = res.get("conflicts", 0)
-                    log(f"mapper v{mapper_n}  ·  {res['distinct_outputs']} output symbols", BLUE, True,
-                        phase="the agent writes a mapper: responses → abstract outputs",
-                        info=cur.info[:1] + [("output symbols (agent's mapper)", sorted(res.get("outputs", {})))])
+                    log(f"output mapper v{output_mapper_n}  ·  {res['distinct_outputs']} output symbols", BLUE, True,
+                        phase="the agent writes an output mapper: responses → abstract outputs",
+                        info=cur.info[:1]
+                        + [("output symbols (agent's output mapper)", sorted(res.get("outputs", {})))],
+                    )
                     if c:
                         log(f"  {c} conflict(s) in stored traces", RED)
                 else:
-                    log(f"mapper v{mapper_n}", BLUE, True)
+                    log(f"output mapper v{output_mapper_n}", BLUE, True)
             elif name in ("query_sul", "run_word") and isinstance(res, dict):
                 word = [s["input"] for s in res.get("steps", [])]
                 if learned:

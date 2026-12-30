@@ -1,7 +1,7 @@
-"""Parallel adapter workers, and the evidence that they are independent.
+"""Parallel input mapper workers, and the evidence that they are independent.
 
-Equivalence tests can run on several copies of the adapter at once (``start_learning(oracle={'workers': N})``),
-but only if the copies cannot see each other. Two Git adapters sharing a directory, two web clients sharing a
+Equivalence tests can run on several copies of the input mapper at once (``start_learning(oracle={'workers': N})``),
+but only if the copies cannot see each other. Two Git input mappers sharing a directory, two web clients sharing a
 server-side cart, or a ``reset()`` that wipes a shared database would let one worker's queries change another's
 answers. Learning would then see nondeterminism the system does not have, or learn a wrong model.
 
@@ -25,27 +25,28 @@ from typing import Any
 from aalpy.base import SUL
 from aalpy.oracles import ParallelOracleWrapper, RandomWMethodEqOracle
 
-from otchri.adapter.host import AdapterHost
 from otchri.core.bounds import Bounds, not_taken
 from otchri.core.inputs import InputAbstraction
 from otchri.core.project.budget import BudgetExceeded
 from otchri.core.project.project import Project
 from otchri.core.project.query import Query
 from otchri.core.store import INTERFERED
+from otchri.input_mapper.host import InputMapperHost
 
 MAX_WORKERS = 32
 
 
 class WorkerSUL(SUL):
-    """One adapter worker during the check. Every word runs, whatever is stored, with the same parameter classes each
+    """One input mapper worker during the check. Every word runs, whatever is stored, with the same parameter
+    classes each
     time. The queries stay out of the evidence until the check has passed."""
 
-    def __init__(self, project: Project, host: AdapterHost, abstraction: InputAbstraction, bounds: Bounds | None,
+    def __init__(self, project: Project, host: InputMapperHost, abstraction: InputAbstraction, bounds: Bounds | None,
                  check_running: Callable[[], None], experiment_id: str | None):
         """Run words on a worker.
 
         :param project: Project that records the queries.
-        :param host: The adapter worker.
+        :param host: The input mapper worker.
         :param abstraction: Input abstraction that gives each input's concrete step.
         :param bounds: Inputs not taken past a depth, if any: they are not sent.
         :param check_running: Raises when the experiment should stop.
@@ -94,14 +95,14 @@ class WorkerSUL(SUL):
             self.current.finish(RuntimeError("the isolation check ended while another worker ran"))
 
 
-def check(project: Project, abstraction: InputAbstraction, hosts: list[AdapterHost], alphabet: list[str],
+def check(project: Project, abstraction: InputAbstraction, hosts: list[InputMapperHost], alphabet: list[str],
           walk_len: int, check_running: Callable[[], None] = lambda: None, *, experiment_id: str | None = None,
           bounds: Bounds | None = None) -> dict[str, Any]:
     """Check that the workers behave the same and do not influence each other.
 
     :param project: Project that runs and records the words.
     :param abstraction: Input abstraction.
-    :param hosts: Adapter hosts checked together.
+    :param hosts: Input mapper hosts checked together.
     :param alphabet: Abstract inputs available for the check.
     :param walk_len: Length of each word.
     :param check_running: Raises when the experiment should stop.
@@ -119,11 +120,14 @@ def check(project: Project, abstraction: InputAbstraction, hosts: list[AdapterHo
         raise  # says nothing about the workers: the queries stay pending
     except RuntimeError as exc:  # the outputs differ, or a worker failed next to the others
         project.evidence.discard(project.store.pending_parallel_queries(experiment_id), INTERFERED)
-        out |= {"ok": False, "error": str(exc),
-                "next": "Give each worker its own resources, chosen by self.worker (0..N-1) in the adapter: its own "
-                        "temporary directory, user account, server instance or port. Then set_input_adapter and "
-                        "start_learning with workers again. If the outputs differ one copy at a time too, the system "
-                        "is nondeterministic on its own (see the conflict reports when learning)."}
+        out |= {
+            "ok": False,
+            "error": str(exc),
+            "next": "Give each worker its own resources, chosen by self.worker (0..N-1) in the input mapper: its own "
+            "temporary directory, user account, server instance or port. Then set_input_mapper and "
+            "start_learning with workers again. If the outputs differ one copy at a time too, the system "
+            "is nondeterministic on its own (see the conflict reports when learning).",
+        }
     else:
         project.evidence.accept_parallel(project.store.pending_parallel_queries(experiment_id))
     finally:

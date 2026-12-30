@@ -3,6 +3,13 @@
 Newest first. One entry per bug found, fix, or feature added, changed or removed: what and why, and the affected tool
 or module. Bugs that are still open are in [AGENTS.md](AGENTS.md#open-bugs).
 
+## 2026-12-30
+
+- change: use input mapper and output mapper throughout Otchri. The MCP tool is now `set_input_mapper`, the guide
+  topics are `input_mapper` and `output_mapper`, and tool arguments and results use names such as
+  `input_mappers`, `input_mapper_id` and `output_mapper_id`. New Python sources subclass
+  `otchri.input_mapper.InputMapper`. Existing projects keep their version IDs and can still load their saved sources.
+
 ## 2026-12-24
 
 - change: `start_learning(verify=...)` loads the adapter version the model was learned with, from its saved source. It was

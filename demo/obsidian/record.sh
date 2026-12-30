@@ -12,7 +12,7 @@ LAST_RUN="$HERE/project/last-run"
 export PATH="$REPO_ROOT/.venv/bin:$PATH"
 command -v node >/dev/null || { echo "Node.js is required. Run uv sync --all-extras." >&2; exit 1; }
 
-# Give Otchri, its adapter, and the target servers a network namespace with only loopback.
+# Give Otchri, its input mapper, and the target servers a network namespace with only loopback.
 NOLAN='ip link set lo up && exec "$0" "$@"'
 [ "$(unshare -rn sh -c "$NOLAN" sh -c 'tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d " "')" = "lo" ] \
   || { echo "unshare -rn is required to isolate the Obsidian servers." >&2; exit 1; }

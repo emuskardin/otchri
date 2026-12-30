@@ -7,13 +7,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import CONN_MAPPER, MAPPER, VAULT, load_conn, load_counter, wait_experiment
+from conftest import CONN_OUTPUT_MAPPER, OUTPUT_MAPPER, VAULT, load_conn, load_counter, wait_experiment
 
-from otchri.adapter.host import AdapterError
 from otchri.analysis.model import model_to_dict
 from otchri.core.project.budget import BudgetExceeded
 from otchri.core.project.project import Project
 from otchri.core.store import PARALLEL_PENDING
+from otchri.input_mapper.host import WorkerError
 from otchri.learning.experiments import experiment as experiment_module
 from otchri.learning.experiments import stop_reports
 from otchri.learning.experiments.registry import ExperimentRegistry
@@ -199,9 +199,9 @@ def test_parallel_independence_honors_query_budget(project, tmp_path):
 def test_scenario_replays_a_concrete_class_and_feature_view_ignores_other_inputs(project, tmp_path):
     # Verify a scenario replays the chosen class and a narrower feature excludes that scenario.
     (tmp_path / "vault.py").write_text(VAULT)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.set_input_adapter(tmp_path / "vault.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text(OUTPUT_MAPPER)
+    project.set_input_mapper(tmp_path / "vault.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     project.query_sul(["open(code=right)", "take"])
     project.add_scenarios([{"inputs": ["open(code=wrong)"]}])
     status = wait_experiment(ExperimentRegistry(project).start(alphabet=["open"], oracle="scenarios"))
@@ -237,9 +237,9 @@ def _load_worker_dependent(project, tmp_path, monkeypatch):
     """Load a target whose additional workers answer differently, past an independence check that missed it. Real
     workers and replays still run."""
     (tmp_path / "workers.py").write_text(textwrap.dedent("""
-        from otchri.adapter import Adapter, action
+        from otchri.input_mapper import InputMapper, action
 
-        class WorkerDependent(Adapter):
+        class WorkerDependent(InputMapper):
             def reset(self):
                 pass
 
@@ -247,9 +247,9 @@ def _load_worker_dependent(project, tmp_path, monkeypatch):
             def ping(self):
                 return 'other' if self.worker else 'main'
     """))
-    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw\n")
-    project.set_input_adapter(tmp_path / "workers.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw):\n    return raw\n")
+    project.set_input_mapper(tmp_path / "workers.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     monkeypatch.setattr(parallel, "check", lambda *a, **k: {"ok": True, "workers": 4})
 
 
@@ -271,7 +271,7 @@ def test_a_stop_during_the_replays_keeps_parallel_queries_out_of_the_evidence(pr
     assert wait_experiment(experiment)["status"] == "stopped"
     pending = project.store.pending_parallel_queries(experiment.id)
     assert pending and set(pending).isdisjoint(r.trace.query_id for r in project.view().queries)
-    assert project.store.get_meta("independence")[project.adapter_id]["ok"] is False
+    assert project.store.get_meta("independence")[project.input_mapper_id]["ok"] is False
 
 
 def test_budget_interrupted_replays_preserve_the_conflict_across_restart(tmp_path, monkeypatch):
@@ -319,8 +319,8 @@ def test_budget_interrupted_replays_preserve_the_conflict_across_restart(tmp_pat
         reopened.close()
 
 
-@pytest.mark.parametrize("error", [BudgetExceeded("query budget exhausted"), AdapterError("no reply")],
-                         ids=["budget", "adapter"])
+@pytest.mark.parametrize("error", [BudgetExceeded("query budget exhausted"), WorkerError("no reply")],
+                         ids=["budget", "input_mapper"])
 def test_a_conflict_goes_before_an_error_of_another_worker(project, tmp_path, monkeypatch, error):
     # The first worker of a batch fails and the second meets a conflict. The experiment replays and reports the
     # conflict, and the contradicted parallel query does not become evidence.
@@ -339,28 +339,28 @@ def test_a_conflict_goes_before_an_error_of_another_worker(project, tmp_path, mo
     assert not project.view().conflicts
 
 
-def test_a_mapper_failure_keeps_the_query_for_a_fixed_mapper(project, tmp_path):
-    # Fail mapping after a successful target response and verify a corrected mapper can reuse the raw query.
+def test_a_output_mapper_failure_keeps_the_query_for_a_fixed_output_mapper(project, tmp_path):
+    # Fail mapping after a successful target response and verify a corrected output mapper can reuse the raw query.
     load_conn(project, tmp_path, terminal=False)
-    (tmp_path / "strict.py").write_text(CONN_MAPPER.replace("raw['msg']", "{'HELLO': 'HELLO'}[raw['msg']]"))
+    (tmp_path / "strict.py").write_text(CONN_OUTPUT_MAPPER.replace("raw['msg']", "{'HELLO': 'HELLO'}[raw['msg']]"))
     project.set_output_mapper(tmp_path / "strict.py")  # fails on everything but HELLO
     st = wait_experiment(ExperimentRegistry(project).start(walks_per_state=5))
     assert st["status"] == "failed" and "abstract() failed" in st["error"]
     queries = project.store.list_queries(limit=1)
-    assert queries[0]["status"] == "complete"  # the system answered: only the mapper failed
-    project.set_output_mapper(tmp_path / "mapper.py")
+    assert queries[0]["status"] == "complete"  # the system answered: only the output mapper failed
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     assert queries[0]["query_id"] in [r.trace.query_id for r in project.view().queries]
 
 
 def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
     # Repeat a coarse input with one fixed class and verify class differences are excluded from volatility.
     (tmp_path / "vault.py").write_text(VAULT)
-    (tmp_path / "mapper.py").write_text(MAPPER)
-    project.set_input_adapter(tmp_path / "vault.py")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    (tmp_path / "output_mapper.py").write_text(OUTPUT_MAPPER)
+    project.set_input_mapper(tmp_path / "vault.py")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     report = volatility(project, ["open", "take"], repeats=10)
     assert all(step["volatile"] == {} for step in report["steps"])
-    assert report["mapper_stable"]
+    assert report["output_mapper_stable"]
     classes = {project.store.query(r)["steps"][0]["params"]["code"] for r in report["query_ids"]}
     assert len(classes) == 1
     assert report["steps"][0]["sent"] == f"open(code={classes.pop()})" and "sent" not in report["steps"][1]
@@ -369,7 +369,7 @@ def test_volatility_repeats_the_same_concrete_steps(project, tmp_path):
 def test_volatility_reports_a_failing_query(project, tmp_path):
     # Force an action to fail during volatility probing and verify the report includes the error and all query IDs.
     (tmp_path / "vault.py").write_text(VAULT.replace("return {\"ok\": self.open_}", "raise KeyError('x')"))
-    project.set_input_adapter(tmp_path / "vault.py")
+    project.set_input_mapper(tmp_path / "vault.py")
     report = volatility(project, ["take"])
     assert "KeyError" in report["error"] and len(report["query_ids"]) == 3
 
@@ -444,14 +444,15 @@ def test_verify_reports_an_observed_counterexample_when_recheck_has_no_budget(va
     assert result["last_counterexample"] == word and result["system_queries"] == 0
 
 
-# A door that opens with `enter` after `knock`, unless the file CHANGED exists: a target that changes while its adapter
+# A door that opens with `enter` after `knock`, unless the file CHANGED exists: a target that changes while its input
+# mapper
 # stays the same version.
 DOOR = textwrap.dedent("""
     from pathlib import Path
 
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Door(Adapter):
+    class Door(InputMapper):
         def reset(self):
             self.knocked = False
 
@@ -468,12 +469,12 @@ DOOR = textwrap.dedent("""
 
 
 def _load_door(project, tmp_path):
-    """Load the door adapter; returns the file whose existence changes the target."""
+    """Load the door input mapper; returns the file whose existence changes the target."""
     changed = tmp_path / "changed"
     (tmp_path / "door.py").write_text(DOOR.format(changed=str(changed)))
-    project.set_input_adapter(tmp_path / "door.py")
-    (tmp_path / "mapper.py").write_text("def abstract(raw):\n    return raw['msg']\n")
-    project.set_output_mapper(tmp_path / "mapper.py")
+    project.set_input_mapper(tmp_path / "door.py")
+    (tmp_path / "output_mapper.py").write_text("def abstract(raw):\n    return raw['msg']\n")
+    project.set_output_mapper(tmp_path / "output_mapper.py")
     return changed
 
 
@@ -505,7 +506,7 @@ def test_verify_notices_that_the_target_changed(project, tmp_path):
                                                                                                  "needs_refinement")
 
 
-def test_a_new_adapter_version_learns_a_changed_target_in_one_experiment(project, tmp_path):
+def test_a_new_input_mapper_version_learns_a_changed_target_in_one_experiment(project, tmp_path):
     # After a change, the stored traces stop the next experiment, whose report says to load a new version. That one
     # starts without them, so a single experiment learns what the target does now.
     changed = _load_door(project, tmp_path)
@@ -515,7 +516,7 @@ def test_a_new_adapter_version_learns_a_changed_target_in_one_experiment(project
     stopped = wait_experiment(experiments.start(walks_per_state=5, seed=2))
     assert stopped["refinement_report"]["cause"] == "not_reproduced"
     assert "without same_as" in stopped["refinement_report"]["next"]
-    project.set_input_adapter(tmp_path / "door.py", {"deployment": 2})
+    project.set_input_mapper(tmp_path / "door.py", {"deployment": 2})
     relearned = wait_experiment(experiments.start(walks_per_state=5))
     assert relearned["status"] == "done" and relearned["hypothesis_states"] == 1
 
@@ -601,7 +602,7 @@ def test_restored_legacy_experiment_keeps_saved_live_totals(project, tmp_path, a
     project.store.log_event("learning", legacy | {"type": "started", "params": source.params | {"verify": source.id},
                                                   "seeded_traces": 1})
     project.store.log_event("learning", legacy | {"type": "hypothesis", "round": 1, "states": 1, "model": source.model})
-    project.store.add_query(project.adapter_id, ["hello"], [{"msg": "HELLO"}], purpose="equivalence",
+    project.store.add_query(project.input_mapper_id, ["hello"], [{"msg": "HELLO"}], purpose="equivalence",
                             experiment_id=legacy["experiment"] if attributed else None)
     project.store.log_event("learning", legacy | {"type": "verified", "model": source.model, "queries": 3,
                                                   "steps": 4, "reused": 1})

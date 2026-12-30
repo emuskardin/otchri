@@ -1,4 +1,4 @@
-"""Break the target, the mapper or the budget at every point inside each tool call that takes several steps."""
+"""Break the target, the output mapper or the budget at every point inside each tool call that takes several steps."""
 
 import random
 import shutil
@@ -16,12 +16,12 @@ from seeds import run_seeds
 TIMEOUT = 2  # seconds a worker may take to answer, which each fault that hangs costs
 SEED = 3  # of the target: its two machines differ and answer `low` somewhere
 
-# the calls that take several steps, on the project that `prepare` saves; `ids` has its adapters, suspected bugs and
-# experiment
+# The calls that take several steps on the project saved by `prepare`. The IDs identify input mappers, suspected bugs
+# and experiments.
 CALLS = {
-    "load": lambda path, ids: ("set_input_adapter", {"path": path("wider.py")}),
-    "load again": lambda path, ids: ("set_input_adapter", {"path": path("other.py")}),
-    "same_as": lambda path, ids: ("set_input_adapter", {"path": path("same.py"), "same_as": ids["base.py"], "sample": 3,
+    "load": lambda path, ids: ("set_input_mapper", {"path": path("wider.py")}),
+    "load again": lambda path, ids: ("set_input_mapper", {"path": path("other.py")}),
+    "same_as": lambda path, ids: ("set_input_mapper", {"path": path("same.py"), "same_as": ids["base.py"], "sample": 3,
                                                    "validate": False}),
     "set_output_mapper": lambda path, ids: ("set_output_mapper", {"path": path("upper.py")}),
     "split": lambda path, ids: ("input_partitioning", {"split": "send[two]"}),
@@ -45,7 +45,7 @@ CALLS = {
                                                          "oracle": {"walks_per_state": 3, "seed": 7}}),
     "batch": lambda path, ids: ("start_learning", {
         "alphabet": ["left"], "oracle": {"walks_per_state": 0},
-        "adapters": [{"path": path("wider.py")}, {"path": path("base.py")}]}),
+        "input_mappers": [{"path": path("wider.py")}, {"path": path("base.py")}]}),
     "fuzz": lambda path,
          ids: ("fuzz_values", {"experiment_id": ids["experiment"], "values": {"kind": ["z"]}, "mutations": [],
                                                "max_queries": 4}),
@@ -53,8 +53,8 @@ CALLS = {
 STORED_ONLY = {"set_output_mapper", "split", "merge"}  # these read the stored queries and leave the target alone
 # each fault, and how a reply names it
 FAULTS = {
-    "adapter raises": "tripped", "adapter exits": "exited", "adapter hangs": "did not answer",
-    "mapper raises": "tripped", "mapper exits": "exited", "mapper hangs": "did not answer",
+    "input_mapper raises": "tripped", "input_mapper exits": "exited", "input_mapper hangs": "did not answer",
+    "output_mapper raises": "tripped", "output_mapper exits": "exited", "output_mapper hangs": "did not answer",
     "budget queries": "budget exhausted", "budget steps": "budget exhausted",
 }
 
@@ -74,7 +74,7 @@ async def prepare(folder):
     async with LiveSession(folder / "project", timeout=TIMEOUT) as live:
         await live.get("set_output_mapper", path=path("plain.py"))
         for file in ("other.py", "base.py"):
-            ids[file] = (await live.get("set_input_adapter", path=path(file)))["adapter_id"]
+            ids[file] = (await live.get("set_input_mapper", path=path(file)))["input_mapper_id"]
             await live.get("input_partitioning", split="send",
                            groups={"one": {"kind": ["a"]}, "two": {"kind": ["b", "c"]}})
             experiment = await live.get("start_learning", alphabet=["left", "right", "send[one]"],

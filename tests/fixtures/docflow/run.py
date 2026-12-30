@@ -27,9 +27,15 @@ def show(summary: dict) -> None:
     print(f"\n== {summary['level']}: {summary['states']} states, {summary['learning_queries']} learning queries "
           f"({summary['level_queries']} for the level), {summary['seconds']} s")
     if summary["inherited_traces"] is not None:
-        print(f"   adapter: {summary['adapter_id']}, a later version: {summary['inherited_traces']} traces inherited")
-    elif summary["new_adapter"] is not None:
-        print(f"   adapter: {summary['adapter_id']}, a new adapter with {summary['new_adapter']}, no stored traces")
+        print(
+            f"   input mapper: {summary['input_mapper_id']}, a later version: {summary['inherited_traces']} "
+            "traces inherited"
+        )
+    elif summary["new_input_mapper"] is not None:
+        print(
+            f"   input mapper: {summary['input_mapper_id']}, a new input mapper with "
+            f"{summary['new_input_mapper']}, no stored traces"
+        )
     print(f"   inputs:  {', '.join(summary['inputs'])}")
     print(f"   outputs: {', '.join(summary['outputs'])}")
     for change in summary["refinements"]:

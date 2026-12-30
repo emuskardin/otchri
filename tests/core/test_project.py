@@ -1,4 +1,4 @@
-"""The project: budgets, scenarios, the abstracted view of stored traces, and adapter versions, on a fast local
+"""The project: budgets, scenarios, the abstracted view of stored traces, and input mapper versions, on a fast local
 target."""
 
 import subprocess
@@ -10,7 +10,7 @@ from conftest import CONN, call_tools, load_conn
 
 from otchri.core.project import project as project_module
 from otchri.core.project.budget import BudgetExceeded
-from otchri.core.project.current import NoMapper
+from otchri.core.project.current import NoOutputMapper
 from otchri.core.project.project import Project
 from otchri.core.project.target import ProjectBusy
 from otchri.core.store import INTERFERED, PARALLEL_PENDING
@@ -18,9 +18,9 @@ from otchri.core.store import INTERFERED, PARALLEL_PENDING
 # resets fail while the file named in config exists
 FLAKY = textwrap.dedent("""
     from pathlib import Path
-    from otchri.adapter import Adapter, action
+    from otchri.input_mapper import InputMapper, action
 
-    class Flaky(Adapter):
+    class Flaky(InputMapper):
         def reset(self):
             if Path(self.config["broken"]).exists():
                 raise ConnectionError("target down")
@@ -76,41 +76,65 @@ def test_the_view_picks_up_new_queries_and_drops_discarded_ones(project, tmp_pat
     assert project.store.query(a)["status"] == INTERFERED  # kept, but no longer evidence
 
 
-def test_the_view_needs_a_mapper(project, tmp_path):
-    # Open an adapter without a mapper and verify that installing one makes an empty evidence view available.
+def test_the_view_needs_a_output_mapper(project, tmp_path):
+    # Open an input mapper without an output mapper and verify that installing one makes an empty evidence view
+    # available.
     (tmp_path / "conn.py").write_text(CONN.format(reopens=False))
-    project.set_input_adapter(tmp_path / "conn.py")
-    with pytest.raises(NoMapper):
+    project.set_input_mapper(tmp_path / "conn.py")
+    with pytest.raises(NoOutputMapper):
         project.view()
     assert project.set_output_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))["traces"] == 0
 
 
-def test_a_mapper_without_an_adapter_reports_no_traces(project, tmp_path):
-    # Install a mapper before loading an adapter and verify that it reports zero traces.
+def test_an_output_mapper_without_an_input_mapper_reports_no_traces(project, tmp_path):
+    # Install an output mapper before loading an input mapper and verify that it reports zero traces.
     summary = project.set_output_mapper(_write(tmp_path, "m.py", "def abstract(raw):\n    return 'x'\n"))
-    assert summary == {"mapper_id": project.mapper_id, "traces": 0}
+    assert summary == {"output_mapper_id": project.output_mapper_id, "traces": 0}
 
 
 def test_a_failed_reset_is_recorded(project, tmp_path):
     # Force a reset failure and verify that the query record contains the error and zero steps.
     broken = tmp_path / "broken"
-    project.set_input_adapter(_write(tmp_path, "flaky.py", FLAKY), {"broken": str(broken)})
+    project.set_input_mapper(_write(tmp_path, "flaky.py", FLAKY), {"broken": str(broken)})
     broken.touch()
     res = project.query_sul(["ping"])
     assert res["status"] == "error" and res["steps"] == []
     assert res["error"].startswith("reset: ConnectionError: target down")
 
 
-def test_reopened_adapter_retries_setup_before_executing(tmp_path):
-    # Reopen a project with failing adapter setup and verify that a later command recovers once setup succeeds.
+def test_an_earlier_input_mapper_snapshot_can_run(tmp_path):
+    # Reopen an input mapper kept in the old snapshot directory with the original Python import.
+    root = tmp_path / "project"
+    project = Project(root)
+    path = tmp_path / "original.py"
+    source = CONN.format(reopens=False)
+    source = source.replace("otchri.input_mapper", "otchri.adapter").replace("InputMapper", "Adapter")
+    path.write_text(source)
+    try:
+        aid = project.set_input_mapper(path)["input_mapper_id"]
+    finally:
+        project.close()
+    path.unlink()
+    (root / "input_mappers").rename(root / "adapters")
+    reopened = Project(root)
+    try:
+        result = reopened.query_sul(["hello"])
+        assert result["steps"] == [{"input": "hello", "raw": {"msg": "HELLO"}}]
+        assert str(root / "adapters" / f"{aid}.py") in reopened.call_to_load(aid)
+    finally:
+        reopened.close()
+
+
+def test_reopened_input_mapper_retries_setup_before_executing(tmp_path):
+    # Reopen a project with failing input mapper setup and verify that a later command recovers once setup succeeds.
     marker = tmp_path / "blocked"
-    adapter = tmp_path / "adapter.py"
-    adapter.write_text(FLAKY.replace("def reset(self):", "def setup(self):")
+    input_mapper = tmp_path / "input_mapper.py"
+    input_mapper.write_text(FLAKY.replace("def reset(self):", "def setup(self):")
                        .replace("    @action()", "    def reset(self): pass\n\n    @action()"))
     root = tmp_path / "project"
     first = Project(root)
     try:
-        first.set_input_adapter(adapter, {"broken": str(marker)})
+        first.set_input_mapper(input_mapper, {"broken": str(marker)})
     finally:
         first.close()
     marker.touch()
@@ -203,31 +227,31 @@ def test_a_query_is_recorded_once(project, tmp_path):
 
 
 def test_same_as_errors(project, tmp_path):
-    # Check that an unknown parent is rejected before anything is loaded, and that using the current adapter as its
+    # Check that an unknown parent is rejected before anything is loaded, and that using the current input mapper as its
     # own parent is a no-op.
     load_conn(project, tmp_path, terminal=False)
-    old = project.adapter_id
+    old = project.input_mapper_id
     project.query_sul(["hello", "data"])
     other = _write(tmp_path, "conn2.py", CONN.format(reopens=True))
-    with pytest.raises(ValueError, match="no adapter ad_nope.*nothing was loaded"):
-        project.set_input_adapter(other, same_as="ad_nope")
-    assert [a["id"] for a in project.adapters()] == [old] and project.adapter_id == old
-    same = project.set_input_adapter(tmp_path / "conn.py", same_as=old)["same_as"]
+    with pytest.raises(ValueError, match="no input mapper ad_nope.*nothing was loaded"):
+        project.set_input_mapper(other, same_as="ad_nope")
+    assert [a["id"] for a in project.input_mappers()] == [old] and project.input_mapper_id == old
+    same = project.set_input_mapper(tmp_path / "conn.py", same_as=old)["same_as"]
     assert same["ok"] and same["inherited_traces"] == 0 and "same version" in same["note"]
 
 
 def test_a_new_version_that_fails_inherits_nothing(project, tmp_path):
-    # Fail a replay step on the new adapter and verify the report identifies the step and leaves no inheritance.
+    # Fail a replay step on the new input mapper and verify the report identifies the step and leaves no inheritance.
     load_conn(project, tmp_path, terminal=False)
-    old = project.adapter_id
+    old = project.input_mapper_id
     project.query_sul(["hello", "data"])
     data = 'return {"msg": "DATA"'
     failing = CONN.format(reopens=False).replace(data, 'raise OSError("gone")\n        ' + data)
-    res = project.set_input_adapter(_write(tmp_path, "conn2.py", failing), same_as=old)["same_as"]
+    res = project.set_input_mapper(_write(tmp_path, "conn2.py", failing), same_as=old)["same_as"]
     assert not res["ok"] and res["inherited_traces"] == 0
     assert res["reason"] == "the new version failed: step 1 (data): OSError: gone"
-    versions = {a["id"]: a for a in project.adapters()}
-    assert versions[project.adapter_id]["inherits"] is None and versions[old]["current"] is False
+    versions = {a["id"]: a for a in project.input_mappers()}
+    assert versions[project.input_mapper_id]["inherits"] is None and versions[old]["current"] is False
 
 
 def _write(tmp_path, name, text):

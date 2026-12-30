@@ -32,7 +32,7 @@ class ExperimentRecord:
         """Start an empty record.
 
         :param project: Project whose event log keeps it.
-        :param params: Validated learning options and adapter and mapper IDs.
+        :param params: Validated learning options and input mapper and output mapper IDs.
         """
         self.id = "experiment_" + uuid.uuid4().hex[:8]
         self.project, self.params = project, params
@@ -51,7 +51,7 @@ class ExperimentRecord:
         self.abstraction: InputAbstraction | None = None
         specs = params.get("bounds")
         self.bounds = Bounds(specs, params.get("alphabet")) if specs else None  # validated when the experiment started
-        self.workers = 1  # adapter workers in use (params["workers"] is what was asked for)
+        self.workers = 1  # input mapper workers in use (params["workers"] is what was asked for)
         self.independence: dict[str, Any] | None = None
         self.violations_reported = 0  # confirmed property violations that experiment_status has returned
         # models
@@ -92,9 +92,9 @@ class ExperimentRecord:
         if experiment.status in FINISHED and "model" in last:
             experiment.model = last["model"]
         experiment.report, experiment.error = last.get("report"), last.get("error")
-        adapter = project.store.adapter(first["params"]["adapter_id"])
-        if adapter is not None:  # merge candidates and the hint to fuzz need the inputs as they were
-            experiment.abstraction = InputAbstraction(adapter["inputs"], adapter["params"],
+        input_mapper = project.store.input_mapper(first["params"]["input_mapper_id"])
+        if input_mapper is not None:  # merge candidates and the hint to fuzz need the inputs as they were
+            experiment.abstraction = InputAbstraction(input_mapper["inputs"], input_mapper["params"],
                                                       first["params"].get("input_partition"))
         return experiment
 

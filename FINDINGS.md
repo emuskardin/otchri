@@ -90,7 +90,7 @@ A local app with two planted bugs; nothing to report upstream.
 **Version 0.2.0**, 2026-12-24: eight findings, all fixed: [demo/bootstrapping/v0.2.0/FINDINGS.md](demo/bootstrapping/v0.2.0/FINDINGS.md).
 
 - Failed queries count as behaviour in `probe`, and as "the bug is gone" when a suspected bug is sent again.
-- `compare_models` takes different mappers for different implementations.
+- `compare_models` takes different output mappers for different implementations.
 - A restart loses `merge_candidates`.
 
 **Version 0.0.1**, 2026-12-17: seven other behaviours, fifteen issues:

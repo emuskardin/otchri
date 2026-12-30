@@ -5,7 +5,7 @@ transactions, and seven of the eight were compared with a reference, with 0 diff
 
 **Target:** the official Docker image [`redis:7-alpine`](https://hub.docker.com/_/redis), unmodified; there is no
 Dockerfile. The tag moves: the runs used Redis 7.4.12, digest `sha256:7f7d30b7fdd0...`. Redis 7.4 is source-available (RSALv2 or SSPLv1), not open source. The
-demo runs it locally as a test target and contains none of it. The adapter speaks the protocol with a small client of its
+demo runs it locally as a test target and contains none of it. The input mapper speaks the protocol with a small client of its
 own.
 
 | model (`*_8_inputs`) | inputs | states |
@@ -45,10 +45,10 @@ were small Python programs of our own that state the documented rules. They are 
 
 ## Files
 
-[redis_adapter.py](redis_adapter.py), [redis_mapper.py](redis_mapper.py), [learned_models/](learned_models), and
+[redis_input_mapper.py](redis_input_mapper.py), [redis_output_mapper.py](redis_output_mapper.py), [learned_models/](learned_models), and
 [task.md](task.md). The task was written after the runs, which were directed in chat; no agent has been given it.
 
-The adapter needs Docker. It starts one container per worker, without network, and removes it. After a hard kill a
+The input mapper needs Docker. It starts one container per worker, without network, and removes it. After a hard kill a
 container stops by itself within two hours; to remove it sooner:
 
 ```bash
